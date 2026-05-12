@@ -1,0 +1,20 @@
+{
+  "buildCommand": "prisma generate && vite build",
+  "outputDirectory": "dist",
+  "framework": "vite",
+  "rewrites": [
+    { "source": "/api/auth/login", "destination": "/api/login" },
+    { "source": "/api/auth/me", "destination": "/api/login" },
+    { "source": "/api/bookings", "destination": "/api/bookings" },
+    { "source": "/api/bookings/(.*)", "destination": "/api/bookings" },
+    { "source": "/api/approve", "destination": "/api/approve" },
+    { "source": "/api/facilities", "destination": "/api/facilities" },
+    { "source": "/api/facilities/(.*)", "destination": "/api/facilities" },
+    { "source": "/api/notifications", "destination": "/api/notifications" },
+    { "source": "/api/equipment", "destination": "/api/equipment" },
+    { "source": "/api/blocked-dates", "destination": "/api/blocked-dates" },
+    { "source": "/api/payments", "destination": "/api/payments" },
+    { "source": "/api/users", "destination": "/api/users" },
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
+  ]
+}

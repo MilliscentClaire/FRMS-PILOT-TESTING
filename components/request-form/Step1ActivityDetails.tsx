@@ -1,0 +1,416 @@
+import { Plus, Trash2 } from 'lucide-react';
+import { Label } from '../ui/label';
+import { Input } from '../ui/input';
+import { Textarea } from '../ui/textarea';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
+import { Calendar } from '../ui/calendar';
+import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
+import { Button } from '../ui/button';
+import { Badge } from '../ui/badge';
+import { Checkbox } from '../ui/checkbox';
+import { Separator } from '../ui/separator';
+import type { User } from '../../App';
+import type { InvitedPerson } from './types';
+
+interface Step1Props {
+  isGuestUser: boolean;
+  currentUser: User;
+  activityType: string;
+  setActivityType: (val: string) => void;
+  eventName: string;
+  setEventName: (val: string) => void;
+  programDetails: string;
+  setProgramDetails: (val: string) => void;
+  dates: Date | undefined;
+  setDates: (val: Date | undefined) => void;
+  selectedDates: Date[];
+  handleDateSelect: (date: Date | undefined) => void;
+  removeDate: (dateToRemove: Date) => void;
+  isDateDisabled?: (date: Date) => boolean;
+  timeStart: string;
+  setTimeStart: (val: string) => void;
+  timeEnd: string;
+  setTimeEnd: (val: string) => void;
+  suspendClasses: boolean;
+  setSuspendClasses: (val: boolean) => void;
+  offsetDetails: string;
+  setOffsetDetails: (val: string) => void;
+  hasExternalGuests: boolean;
+  setHasExternalGuests: (val: boolean) => void;
+  invitedPersons: InvitedPerson[];
+  addInvitedPerson: () => void;
+  updateInvitedPerson: (id: string, field: keyof InvitedPerson, value: string) => void;
+  removeInvitedPerson: (id: string) => void;
+  requestingDept: string;
+  setRequestingDept: (val: string) => void;
+  customOrganization: string;
+  setCustomOrganization: (val: string) => void;
+  participants: string;
+  setParticipants: (val: string) => void;
+  contactPerson: string;
+  setContactPerson: (val: string) => void;
+  contactPhone: string;
+  setContactPhone: (val: string) => void;
+  contactEmail: string;
+  setContactEmail: (val: string) => void;
+}
+
+export function Step1ActivityDetails({
+  isGuestUser, currentUser, activityType, setActivityType, eventName, setEventName,
+  programDetails, setProgramDetails, dates, setDates, selectedDates, handleDateSelect, removeDate,
+  isDateDisabled,
+  timeStart, setTimeStart, timeEnd, setTimeEnd, suspendClasses, setSuspendClasses,
+  offsetDetails, setOffsetDetails, hasExternalGuests, setHasExternalGuests,
+  invitedPersons, addInvitedPerson, updateInvitedPerson, removeInvitedPerson,
+  requestingDept, setRequestingDept, customOrganization, setCustomOrganization,
+  participants, setParticipants, contactPerson, setContactPerson, contactPhone, setContactPhone,
+  contactEmail, setContactEmail
+}: Step1Props) {
+  return (
+    <div className="space-y-6">
+      <div>
+        <h3 className="text-[#C41E3A] mb-4">Activity Details</h3>
+        <p className="text-sm text-gray-600 mb-6">
+          {isGuestUser 
+            ? "Please provide details about your proposed event or activity."
+            : "Please provide the basic information about your activity or event."}
+        </p>
+      </div>
+
+      {!isGuestUser && (
+        <div className="space-y-2">
+          <Label htmlFor="activityType">
+            Activity Type <span className="text-red-600">*</span>
+          </Label>
+          <Select value={activityType} onValueChange={setActivityType}>
+            <SelectTrigger>
+              <SelectValue placeholder="Select type" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="university">University Sponsored</SelectItem>
+              <SelectItem value="student">Student Sponsored</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
+      {isGuestUser && (
+        <div className="space-y-4 p-4 border rounded-lg bg-gray-50">
+          <h4 className="font-medium text-gray-900 border-b pb-2 mb-4">Contact Information</h4>
+          
+          <div className="space-y-2">
+            <Label htmlFor="contactPerson">
+              Contact Person <span className="text-red-600">*</span>
+            </Label>
+            <Input
+              id="contactPerson"
+              value={contactPerson}
+              onChange={(e) => setContactPerson(e.target.value)}
+              placeholder="Full Name"
+            />
+          </div>
+          
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="contactPhone">
+                Contact Phone <span className="text-red-600">*</span>
+              </Label>
+              <Input
+                id="contactPhone"
+                value={contactPhone}
+                onChange={(e) => setContactPhone(e.target.value)}
+                placeholder="e.g. 09123456789"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="contactEmail">
+                Contact Email <span className="text-red-600">*</span>
+              </Label>
+              <Input
+                id="contactEmail"
+                type="email"
+                value={contactEmail}
+                onChange={(e) => setContactEmail(e.target.value)}
+                placeholder="email@example.com"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="space-y-2">
+        <Label htmlFor="eventName">
+          Name of Event/Activity <span className="text-red-600">*</span>
+        </Label>
+        <Input
+          id="eventName"
+          value={eventName}
+          onChange={(e) => setEventName(e.target.value)}
+          placeholder="Enter event name"
+        />
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="programDetails">
+          Program/Nature of Activity <span className="text-red-600">*</span>
+        </Label>
+        <Textarea
+          id="programDetails"
+          value={programDetails}
+          onChange={(e) => setProgramDetails(e.target.value)}
+          placeholder="Describe the nature and program of the activity"
+          rows={3}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 2xl:grid-cols-3 gap-4">
+        <div className="space-y-2">
+          <Label>
+            Inclusive Date(s) <span className="text-red-600">*</span>
+          </Label>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                variant="outline"
+                className="w-full justify-start text-left font-normal"
+              >
+                {selectedDates.length > 0
+                  ? `${selectedDates.length} date(s) selected`
+                  : "Select date(s)"}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-auto p-0" align="start">
+              <div className="p-3">
+                <Calendar
+                  mode="single"
+                  selected={dates}
+                  onSelect={handleDateSelect}
+                  initialFocus
+                  disabled={(date) => isDateDisabled ? isDateDisabled(date) : date < new Date()}
+                />
+                {selectedDates.length > 0 && (
+                  <div className="mt-4 pt-4 border-t">
+                    <p className="text-sm font-medium mb-2">Selected Dates:</p>
+                    <div className="max-h-[150px] overflow-y-auto space-y-2">
+                      {selectedDates.map((date, index) => (
+                        <div key={index} className="flex items-center justify-between bg-gray-50 p-2 rounded text-sm">
+                          <span>{date.toLocaleDateString()}</span>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => removeDate(date)}
+                            className="h-6 w-6 p-0 hover:bg-red-100"
+                          >
+                            ×
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </PopoverContent>
+          </Popover>
+          <p className="text-xs text-gray-500 mt-1">Requests must be submitted at least 5 days before the event.</p>
+          
+          {selectedDates.length > 0 && (
+            <div className="flex flex-wrap gap-2 mt-2">
+              {selectedDates.slice(0, 2).map((date, index) => (
+                <Badge key={index} variant="secondary" className="bg-[#C41E3A] text-white">
+                  {date.toLocaleDateString()}
+                </Badge>
+              ))}
+              {selectedDates.length > 2 && (
+                <Badge variant="secondary">+{selectedDates.length - 2} more</Badge>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="timeStart">
+            Start Time <span className="text-red-600">*</span>
+          </Label>
+          <Input
+            id="timeStart"
+            type="time"
+            value={timeStart}
+            onChange={(e) => setTimeStart(e.target.value)}
+          />
+          <p className="text-xs text-gray-500 mt-1">Type directly or click the clock icon</p>
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="timeEnd">
+            End Time <span className="text-red-600">*</span>
+          </Label>
+          <Input
+            id="timeEnd"
+            type="time"
+            value={timeEnd}
+            onChange={(e) => setTimeEnd(e.target.value)}
+          />
+          <p className="text-xs text-gray-500 mt-1">Type directly or click the clock icon</p>
+        </div>
+      </div>
+
+      <div className="space-y-3 p-4 border rounded-lg bg-gray-50">
+        <div className="flex items-center space-x-2">
+          <Checkbox 
+            id="suspend-classes"
+            checked={suspendClasses}
+            onCheckedChange={(checked) => setSuspendClasses(checked as boolean)}
+          />
+          <Label htmlFor="suspend-classes" className="cursor-pointer">
+            Request for suspension of classes
+          </Label>
+        </div>
+        
+        {suspendClasses && (
+          <div className="ml-6 space-y-2">
+            <Label htmlFor="offset">Offset (specify):</Label>
+            <Input
+              id="offset"
+              value={offsetDetails}
+              onChange={(e) => setOffsetDetails(e.target.value)}
+              placeholder="Specify offset details"
+            />
+          </div>
+        )}
+      </div>
+
+      <Separator />
+
+      <div className="space-y-3">
+        <div className="flex items-center space-x-2">
+          <Checkbox 
+            id="external-guests"
+            checked={hasExternalGuests}
+            onCheckedChange={(checked) => setHasExternalGuests(checked as boolean)}
+          />
+          <Label htmlFor="external-guests" className="cursor-pointer">
+            Will you be inviting external participants (not from UNC)?
+          </Label>
+        </div>
+
+        {hasExternalGuests && (
+          <div className="ml-6 space-y-3">
+            <div className="flex items-center justify-between">
+              <Label>Invited Persons Details</Label>
+              <Button type="button" onClick={addInvitedPerson} size="sm" variant="outline">
+                <Plus className="w-4 h-4 mr-1" />
+                Add Person
+              </Button>
+            </div>
+            
+            <div className="border rounded-lg overflow-hidden">
+              <table className="w-full">
+                <thead className="bg-gray-100">
+                  <tr>
+                    <th className="text-left p-3 text-sm border-b">Name</th>
+                    <th className="text-left p-3 text-sm border-b">Office / Institution</th>
+                    <th className="text-left p-3 text-sm border-b">Position / Designation</th>
+                    <th className="w-12 p-3 border-b"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {invitedPersons.map((person) => (
+                    <tr key={person.id}>
+                      <td className="p-2 border-b">
+                        <Input
+                          value={person.name}
+                          onChange={(e) => updateInvitedPerson(person.id, 'name', e.target.value)}
+                          placeholder="Name"
+                          className="h-9"
+                        />
+                      </td>
+                      <td className="p-2 border-b">
+                        <Input
+                          value={person.office}
+                          onChange={(e) => updateInvitedPerson(person.id, 'office', e.target.value)}
+                          placeholder="Office / Institution"
+                          className="h-9"
+                        />
+                      </td>
+                      <td className="p-2 border-b">
+                        <Input
+                          value={person.position}
+                          onChange={(e) => updateInvitedPerson(person.id, 'position', e.target.value)}
+                          placeholder="Position / Designation"
+                          className="h-9"
+                        />
+                      </td>
+                      <td className="p-2 border-b">
+                        {invitedPersons.length > 1 && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => removeInvitedPerson(person.id)}
+                          >
+                            <Trash2 className="w-4 h-4 text-red-600" />
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <Separator />
+
+      <div className="grid grid-cols-1 2xl:grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <Label htmlFor="requestingDept">
+            Requesting Department / Organization <span className="text-red-600">*</span>
+          </Label>
+          <Select value={requestingDept} onValueChange={setRequestingDept}>
+            <SelectTrigger id="requestingDept">
+              <SelectValue placeholder="Select your department or organization" />
+            </SelectTrigger>
+            <SelectContent>
+              {currentUser.role !== 'student' && (
+                <SelectItem value="Elementary">Elementary</SelectItem>
+              )}
+              <SelectItem value="Junior High School">Junior High School</SelectItem>
+              <SelectItem value="Senior High School">Senior High School</SelectItem>
+              <SelectItem value="School of Computer and Information Sciences (SCIS)">School of Computer and Information Sciences (SCIS)</SelectItem>
+              <SelectItem value="School of Law">School of Law</SelectItem>
+              <SelectItem value="School of Social and Natural Sciences (SSNS)">School of Social and Natural Sciences (SSNS)</SelectItem>
+              <SelectItem value="School of Business and Accountancy (SBA)">School of Business and Accountancy (SBA)</SelectItem>
+              <SelectItem value="School of Teacher Education (STED)">School of Teacher Education (STED)</SelectItem>
+              <SelectItem value="School of Nursing and Allied Health Sciences (SNAHS)">School of Nursing and Allied Health Sciences (SNAHS)</SelectItem>
+              <SelectItem value="College of Criminal Justice Education (CCJE)">College of Criminal Justice Education (CCJE)</SelectItem>
+              <SelectItem value="College of Engineering and Architecture (CEA)">College of Engineering and Architecture (CEA)</SelectItem>
+              <SelectItem value="Others">Others</SelectItem>
+            </SelectContent>
+          </Select>
+          
+          {requestingDept === 'Others' && (
+            <Input
+              id="customOrganization"
+              value={customOrganization}
+              onChange={(e) => setCustomOrganization(e.target.value)}
+              placeholder="Specify your organization"
+              className="mt-2"
+            />
+          )}
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="participants">Participants / Audiences</Label>
+          <Input
+            id="participants"
+            value={participants}
+            onChange={(e) => setParticipants(e.target.value)}
+            placeholder="e.g., All students, Faculty members"
+          />
+        </div>
+      </div>
+    </div>
+  );
+}

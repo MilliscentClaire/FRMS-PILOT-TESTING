@@ -1,0 +1,150 @@
+erDiagram
+    USER ||--o{ RESERVATION_REQUEST : "submits"
+    USER ||--o{ NOTIFICATION : "receives"
+    USER ||--o{ AUDIT_LOG : "generates"
+    
+    FACILITY ||--o{ RESERVATION_REQUEST : "hosts"
+    FACILITY ||--o{ BLOCKED_DATE : "has"
+    
+    RESERVATION_REQUEST ||--o{ WORKFLOW_STAGE : "undergoes"
+    RESERVATION_REQUEST |o--o{ NOTIFICATION : "triggers"
+    RESERVATION_REQUEST ||--o{ PAYMENT : "requires"
+    RESERVATION_REQUEST ||--o{ EQUIPMENT_REQUEST : "includes"
+    RESERVATION_REQUEST ||--o{ RESERVATION_PERSONNEL : "needs"
+    
+    EQUIPMENT ||--o{ EQUIPMENT_REQUEST : "is requested in"
+
+    USER {
+        String id PK
+        String email UK
+        String name
+        String role "student, faculty, staff, admin, guest"
+        String subtype "optional: venue_coord, accountant, etc."
+        String department "optional"
+        String idNumber "optional"
+        String passwordHash
+        DateTime createdAt
+        DateTime updatedAt
+    }
+    
+    FACILITY {
+        String id PK
+        String name UK
+        String type "sports, events, academic"
+        Int capacity
+        Boolean isAvailable
+        DateTime createdAt
+    }
+    
+    RESERVATION_REQUEST {
+        String id PK
+        String purpose "form field"
+        String activityType "form field"
+        String status "pending, approved, etc."
+        Int expectedAttendees "form field"
+        Boolean suspendClasses "form field"
+        DateTime timeStart "form field"
+        DateTime timeEnd "form field"
+        DateTime createdAt
+        DateTime updatedAt
+        String userId FK
+        String facilityId FK
+    }
+    
+    WORKFLOW_STAGE {
+        String id PK
+        Int stageOrder
+        String stageName
+        String roleType "vp-admin, accountant, final-admin-final, etc."
+        String status
+        String comments "optional"
+        DateTime approvedAt "optional"
+        String reservationRequestId FK
+    }
+    
+    NOTIFICATION {
+        String id PK
+        String type "approval, personnel, payment_reminder, etc."
+        String title
+        String message
+        Boolean read
+        DateTime createdAt
+        String userId FK
+        String reservationRequestId FK "optional"
+    }
+    
+    EQUIPMENT {
+        String id PK
+        String name UK
+        String category
+        Int quantity
+        Int available
+        String condition
+        String location "optional"
+        Float rentalFee
+        String notes "optional"
+        DateTime createdAt
+        DateTime updatedAt
+    }
+    
+    EQUIPMENT_REQUEST {
+        String id PK
+        String reservationRequestId FK
+        String equipmentId FK
+        Int quantityRequested "form field"
+        Int quantityApproved "optional"
+        String specialInstructions "form field"
+        String status
+        String staffNote "optional"
+        String preparedBy "optional"
+        DateTime returnedAt "optional"
+        DateTime createdAt
+        DateTime updatedAt
+    }
+    
+    BLOCKED_DATE {
+        String id PK
+        String facilityId FK
+        DateTime dateStart
+        DateTime dateEnd
+        String reason
+        String blockedBy "email"
+        DateTime createdAt
+    }
+    
+    PAYMENT {
+        String id PK
+        String reservationRequestId FK
+        Float amountDue
+        Float amountPaid
+        String paymentStatus "unpaid, paid, overdue, etc."
+        String paymentMethod "optional"
+        DateTime paymentDate "optional"
+        String orNumber "optional form field"
+        String receiptPhotoUrl "optional form field"
+        DateTime paymentDeadline "optional"
+        String verifiedBy "optional"
+        DateTime verifiedAt "optional"
+        String rejectionReason "optional"
+        String notes "optional"
+        DateTime createdAt
+        DateTime updatedAt
+    }
+    
+    RESERVATION_PERSONNEL {
+        String id PK
+        String reservationRequestId FK
+        String role "janitorial, security, etc. form field"
+    }
+    
+    AUDIT_LOG {
+        String id PK
+        String action
+        String entityType
+        String entityId
+        String oldValue "optional"
+        String newValue "optional"
+        String performedBy "email"
+        DateTime createdAt
+        String userId FK
+    }

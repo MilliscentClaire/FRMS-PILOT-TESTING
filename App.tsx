@@ -1,0 +1,418 @@
+import { useState, useEffect } from "react";
+import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
+import { registerUnauthorizedHandler, clearToken, decodeToken, getToken, apiFetch } from "./lib/apiClient";
+import { SignIn } from "./components/SignIn";
+import { SignUp } from "./components/SignUp";
+import { Dashboard } from "./components/Dashboard";
+import { StaffDashboard } from "./components/StaffDashboard";
+import { RequestForm } from "./components/RequestForm";
+import { CalendarView } from "./components/CalendarView";
+import { AdminApprovals } from "./components/AdminApprovals";
+import { FacultyApprovals } from "./components/FacultyApprovals";
+import { Reports } from "./components/Reports";
+import { UserManagement } from "./components/UserManagement";
+import { FacilityBlocking } from "./components/FacilityBlocking";
+import { EquipmentManagement } from "./components/EquipmentManagement";
+import { RequestTracking } from "./components/RequestTracking";
+import { AllBookings } from "./components/AllBookings";
+import { PaymentManagement } from "./components/PaymentManagement";
+import { EquipmentDashboard } from "./components/EquipmentDashboard";
+import { Profile } from "./components/Profile";
+import { Layout } from "./components/Layout";
+import { Toaster } from "./components/ui/sonner";
+import { ResetPassword } from "./components/ResetPassword";
+import type { Notification } from "./components/NotificationCenter";
+
+export type UserRole =
+  | "student"
+  | "faculty"
+  | "staff"
+  | "admin"
+  | "guest";
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  subtype?: string; // admin: 'gbmo'|'vp_administration' | staff: 'venue_coordinator'|'technical'|'janitorial'|'security'|'electrician'|...
+  // Specific approver ID for faculty/admin - matches approver IDs in WorkflowEngine
+  approverId?: string;
+  // Department affiliation for faculty
+  department?: string;
+  // Organization for guests
+  organization?: string;
+  // Phone number (required for guests)
+  phone?: string;
+  // Optional Student/Faculty ID number
+  idNumber?: string;
+  // Account creation timestamp
+  createdAt?: string;
+}
+
+export interface ApprovalStageData {
+  stage: number; // Sequential position in the approval chain (1, 2, 3, ...)
+  stageName: string; // Display name for the stage
+  roleType:
+    | "initial-faculty"
+    | "venue-coordinator"
+    | "final-admin"; // Type of approval stage
+  approverRole: string; // Specific role (e.g., "Dean of Engineering", "Sports Palace Coordinator")
+  approverId: string;
+  approverName: string;
+  approverEmail: string;
+  status: "waiting" | "pending" | "approved" | "rejected";
+  reviewedAt?: string;
+  comments?: string;
+  rejectionReason?: string;
+}
+
+export interface PaymentRecord {
+  amountDue: number;
+  amountPaid?: number;
+  paymentStatus: "unpaid" | "partial" | "paid";
+  paymentMethod?: string;
+  paymentDate?: string;
+  receiptNumber?: string;
+  notes?: string;
+}
+
+export interface FacilityRequest {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  userRole: UserRole;
+  requestingDepartment: string;
+  facility: string;
+  date: string;
+  timeStart: string;
+  timeEnd: string;
+  purpose: string;
+  expectedAttendees?: number;
+  equipmentNeeded?: string[];
+  status: "pending" | "approved" | "rejected";
+  currentStage: number;
+  approvalStages: ApprovalStageData[];
+  submittedAt: string;
+  finalizedAt?: string;
+  // Guest-specific fields
+  isGuest?: boolean;
+  contactPhone?: string;
+  organization?: string;
+  paymentInfo?: PaymentRecord;
+}
+
+export type Page =
+  | "dashboard"
+  | "request"
+  | "calendar"
+  | "approvals"
+  | "reports"
+  | "users"
+  | "blocking"
+  | "tracking"
+  | "bookings"
+  | "profile"
+  | "payments"
+  | "equipment"
+  | "equipment-dashboard";
+
+// Sample notifications data for demonstration
+const generateSampleNotifications = (
+  userId: string,
+): Notification[] => {
+  return [
+    {
+      id: "1",
+      type: "approval",
+      title: "Request Approved",
+      message:
+        "Your facility reservation request has been approved by the Dean.",
+      requestId: "REQ-2025-001",
+      requestName: "Annual Engineering Summit",
+      timestamp: new Date(Date.now() - 2 * 60 * 60 * 1000), // 2 hours ago
+      read: false,
+    },
+    {
+      id: "2",
+      type: "approval",
+      title: "Request Approved",
+      message:
+        "Your Social Hall reservation has been fully approved.",
+      requestId: "REQ-2025-003",
+      requestName: "Student Council Meeting",
+      timestamp: new Date(Date.now() - 5 * 60 * 60 * 1000), // 5 hours ago
+      read: false,
+    },
+    {
+      id: "3",
+      type: "rejection",
+      title: "Request Rejected",
+      message:
+        "Your request was rejected. Reason: Facility already booked for selected dates.",
+      requestId: "REQ-2025-002",
+      requestName: "Basketball Tournament",
+      timestamp: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000), // 1 day ago
+      read: true,
+    },
+    {
+      id: "4",
+      type: "pending",
+      title: "Pending Approval",
+      message:
+        "Your request is now pending review by the GBMO Administrator.",
+      requestId: "REQ-2025-004",
+      requestName: "Workshop on Digital Marketing",
+      timestamp: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000), // 3 days ago
+      read: true,
+    },
+    {
+      id: "5",
+      type: "payment",
+      title: "Payment Required",
+      message:
+        "Your event has been approved. Please proceed with payment processing.",
+      requestId: "REQ-2025-005",
+      requestName: "Corporate Training Event",
+      timestamp: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000), // 4 days ago
+      read: true,
+    },
+  ];
+};
+
+function App() {
+  const navigate = useNavigate();
+  const [currentUser, setCurrentUser] = useState<User | null>(
+    null,
+  );
+  const [notifications, setNotifications] = useState<
+    Notification[]
+  >([]);
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [showSignUp, setShowSignUp] = useState(false);
+  const [authRestored, setAuthRestored] = useState(false);
+
+  // ── JWT: Restore session from token on page refresh ──────────────
+  useEffect(() => {
+    const token = getToken();
+    if (token) {
+      const payload = decodeToken(token);
+      if (payload) {
+        // Restore the user object from the token payload
+        setCurrentUser({
+          id: payload.id,
+          name: payload.name,
+          email: payload.email,
+          role: payload.role as UserRole,
+          subtype: payload.subtype,
+        });
+        // We don't need to setCurrentPage since React Router handles the URL automatically
+      }
+    }
+    setAuthRestored(true);
+  }, []);
+
+  // ── JWT: Register auto-logout on any 401 response ────────────────
+  useEffect(() => {
+    registerUnauthorizedHandler(() => {
+      setCurrentUser(null);
+      navigate('/dashboard');
+      setNotifications([]);
+    });
+  }, [navigate]);
+  // ─────────────────────────────────────────────────────────────────
+
+  // Load notifications from API on mount and periodically
+  const fetchNotifications = async () => {
+    if (!currentUser) return;
+    try {
+      const res = await apiFetch('/api/notifications', {
+        params: { userEmail: currentUser.email }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const mapped = data.map((n: any) => ({
+          id: n.id,
+          type: n.type,
+          title: n.title,
+          message: n.message,
+          requestId: n.reservationId,
+          requestName: 'Reservation Update',
+          timestamp: new Date(n.createdAt),
+          read: n.read,
+        }));
+        setNotifications(mapped);
+      }
+    } catch (e) {
+      console.error('Failed to fetch notifications', e);
+    }
+  };
+
+  useEffect(() => {
+    fetchNotifications();
+    
+    // Poll every 10 seconds for new notifications
+    const interval = setInterval(fetchNotifications, 10000);
+    return () => clearInterval(interval);
+  }, [currentUser]);
+
+  const handleLogin = (user: User) => {
+    setCurrentUser(user);
+    if (user.department === 'Unassigned') {
+      navigate('/profile');
+      toast.info("Please complete your profile to continue.", {
+        description: "Set your Department and ID Number."
+      });
+    } else {
+      navigate('/dashboard');
+    }
+  };
+
+  const handleLogout = () => {
+    clearToken(); // ── JWT: Remove token from localStorage on logout
+    setCurrentUser(null);
+    navigate('/dashboard');
+    setNotifications([]);
+  };
+
+  const handleMarkNotificationAsRead = async (notificationId: string) => {
+    // Optimistic UI update
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notificationId ? { ...n, read: true } : n))
+    );
+    try {
+      await apiFetch('/api/notifications', {
+        method: 'PATCH',
+        body: { id: notificationId }
+      });
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleMarkAllNotificationsAsRead = async () => {
+    if (!currentUser) return;
+    // Optimistic update
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    try {
+      await apiFetch('/api/notifications', {
+        method: 'PATCH',
+        body: { markAll: true, userEmail: currentUser.email }
+      });
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleClearAllNotifications = async () => {
+    if (!currentUser) return;
+    setNotifications([]);
+    try {
+      await apiFetch('/api/notifications', {
+        method: 'DELETE',
+        body: { userEmail: currentUser.email }
+      });
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  // Don't render anything until we've tried to restore auth from token
+  if (!authRestored) return null;
+
+  if (!currentUser) {
+    if (showSignUp) {
+      return (
+        <>
+          <SignUp 
+            onSignUpComplete={() => setShowSignUp(false)} 
+            onNavigateToLogin={() => setShowSignUp(false)} 
+          />
+          <Toaster />
+        </>
+      );
+    }
+
+    return (
+      <>
+        <SignIn 
+          onLogin={handleLogin} 
+          onShowResetPassword={() => setShowResetPassword(true)} 
+          onShowSignUp={() => setShowSignUp(true)}
+        />
+        {showResetPassword && <ResetPassword onResetComplete={() => setShowResetPassword(false)} />}
+        <Toaster />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <Layout
+        currentUser={currentUser}
+        onLogout={handleLogout}
+        notifications={notifications}
+        onMarkNotificationAsRead={handleMarkNotificationAsRead}
+        onMarkAllNotificationsAsRead={handleMarkAllNotificationsAsRead}
+        onClearAllNotifications={handleClearAllNotifications}
+      >
+        <Routes>
+          <Route path="/dashboard" element={
+            (currentUser.role === 'staff' && currentUser.subtype === 'accountant')
+              ? <Navigate to="/payments" replace />
+              : (currentUser.role === 'staff' && currentUser.subtype !== 'venue_coordinator')
+              ? <StaffDashboard currentUser={currentUser} />
+              : <Dashboard currentUser={currentUser} onNavigate={(p) => navigate(`/${p}`)} />
+          } />
+          <Route path="/request" element={
+            // Internal users + guests can submit; accountant staff cannot
+            currentUser.subtype === 'accountant'
+              ? <Navigate to="/dashboard" replace />
+              : <RequestForm currentUser={currentUser} />
+          } />
+          <Route path="/calendar" element={<CalendarView currentUser={currentUser} />} />
+          <Route path="/approvals" element={
+            currentUser.role === "admin" || (currentUser.role === 'staff' && currentUser.subtype === 'accountant') ? (
+              <AdminApprovals currentUser={currentUser} />
+            ) : (currentUser.role === "faculty" || (currentUser.role === "staff" && currentUser.subtype === 'venue_coordinator')) ? (
+              <FacultyApprovals currentUser={currentUser} />
+            ) : <Navigate to="/dashboard" replace />
+          } />
+          <Route path="/reports" element={<Reports currentUser={currentUser} />} />
+          <Route path="/users" element={<UserManagement currentUser={currentUser} />} />
+          <Route path="/blocking" element={<FacilityBlocking currentUser={currentUser} />} />
+          <Route path="/tracking" element={<RequestTracking currentUser={currentUser} />} />
+          <Route path="/bookings" element={<AllBookings currentUser={currentUser} />} />
+          <Route path="/payments" element={
+            // SRS: Guest submits proof; Accountant verifies; GBMO admin oversees
+            (
+              currentUser.role === 'guest' ||
+              (currentUser.role === 'admin' && currentUser.subtype === 'gbmo') ||
+              (currentUser.role === 'staff' && currentUser.subtype === 'accountant')
+            )
+              ? <PaymentManagement currentUser={currentUser} />
+              : <Navigate to="/dashboard" replace />
+          } />
+          <Route path="/profile" element={<Profile currentUser={currentUser} />} />
+          <Route path="/equipment" element={
+            <EquipmentManagement
+              currentUser={currentUser}
+              categoryFilter={currentUser.role === 'staff' && currentUser.subtype === 'technical' ? 'technical' : undefined}
+            />
+          } />
+          {/* SRS 2.1.1: Daily Equipment Dashboard — GBMO/admin staff only */}
+          <Route path="/equipment-dashboard" element={
+            currentUser.role === 'admin' || (currentUser.role === 'staff' && currentUser.subtype === 'venue_coordinator')
+              ? <EquipmentDashboard currentUser={currentUser} />
+              : <Navigate to="/dashboard" replace />
+          } />
+          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        </Routes>
+      </Layout>
+      <Toaster />
+    </>
+  );
+}
+
+export default App;

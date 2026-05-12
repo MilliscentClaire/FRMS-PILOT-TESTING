@@ -1,0 +1,194 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------------------
+// ENTITY MODELS FOR F.R.E.A.S PROTOTYPE BACKEND
+// Resource Allocation & Payment Management Module
+// ----------------------------------------------------
+
+model User {
+  id           String        @id @default(uuid())
+  email        String        @unique
+  name         String
+  role         String        // 'student', 'faculty', 'staff', 'admin', 'guest'
+  subtype      String?       // admin: 'gbmo','vp_administration' | staff: 'venue_coordinator','technical','janitorial','security','electrician','operator','ict_technician','sound_operator','generator_operator'
+  department   String?       // "Computer Science", "Engineering", etc.
+  idNumber     String?       // Optional Student/Faculty ID number
+  passwordHash String        // Hashed password for local auth
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  reservations      Reservation[]
+  notifications     Notification[]
+  auditLogs         AuditLog[]
+}
+
+model Facility {
+  id          String        @id @default(uuid())
+  name        String        @unique
+  type        String        // 'sports', 'events', 'academic'
+  capacity    Int           @default(0)
+  isAvailable Boolean       @default(true)
+  createdAt   DateTime      @default(now())
+
+  reservations Reservation[]
+  blockedDates BlockedDate[]
+}
+
+model Reservation {
+  id                String   @id @default(uuid())
+  purpose           String
+  activityType      String   // 'student', 'university', 'guest'
+  status            String   @default("pending") // pending, approved, rejected, confirmed, completed, expired
+  expectedAttendees Int      @default(0)
+  suspendClasses    Boolean  @default(false)
+  personnel         ReservationPersonnel[]
+  timeStart         DateTime
+  timeEnd           DateTime
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Foreign Keys
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  facilityId String
+  facility   Facility @relation(fields: [facilityId], references: [id])
+
+  // Relations
+  workflowStages    WorkflowStage[]
+  notifications     Notification[]
+  payments          Payment[]
+  equipmentRequests EquipmentRequest[]  // SRS: Key Feature 1 - equipment per reservation
+}
+
+model WorkflowStage {
+  id            String      @id @default(uuid())
+  stageOrder    Int         // 1, 2, 3..
+  stageName     String      // "Noter", "Recommending Approval", "Final Approval"
+  roleType      String      // e.g. "Dean", "GBMO"
+  status        String      @default("waiting") // waiting, pending, approved, rejected
+  comments      String?
+  approvedAt    DateTime?
+
+  // Foreign Keys
+  reservationId String
+  reservation   Reservation @relation(fields: [reservationId], references: [id])
+}
+
+model Notification {
+  id              String      @id @default(uuid())
+  type            String      // 'approval', 'rejection', 'pending', 'submission', 'payment', 'equipment', 'payment_reminder'
+  title           String
+  message         String
+  read            Boolean     @default(false)
+  createdAt       DateTime    @default(now())
+
+  // Who receives this notification
+  userId          String
+  user            User        @relation(fields: [userId], references: [id])
+
+  // Optional link to reservation
+  reservationId   String?
+  reservation     Reservation? @relation(fields: [reservationId], references: [id])
+}
+
+model Equipment {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  category    String   // 'audio_visual', 'furniture', 'sports', 'technical', 'electrical', 'other'
+  quantity    Int      @default(1)    // SRS 2.1.3: total stock
+  available   Int      @default(1)    // SRS 1.1.2: real-time available count
+  condition   String   @default("good") // 'good', 'fair', 'damaged_under_maintenance', 'out_of_service'
+  location    String?
+  rentalFee   Float    @default(0)    // SRS 3.1.1: fee per item for billing calculation
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  equipmentRequests EquipmentRequest[]
+}
+
+// SRS Key Feature 1: Equipment requests linked to a specific reservation
+model EquipmentRequest {
+  id              String      @id @default(uuid())
+  reservationId   String
+  reservation     Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  equipmentId     String
+  equipment       Equipment   @relation(fields: [equipmentId], references: [id])
+  quantityRequested Int       // SRS 1.1.4: specific quantity per item
+  quantityApproved  Int?      // SRS 2.2: staff-validated quantity
+  specialInstructions String? // SRS 1.1.6: e.g. "Place 50 chairs in a semi-circle"
+  // SRS 2.1.2: Status filter (Pending, Prepared, Issued, Returned)
+  status          String      @default("pending") // 'pending','prepared','issued','returned_good','returned_damaged'
+  staffNote       String?     // SRS 2.1.4: note if item unavailable
+  preparedBy      String?     // SRS 2.1.6: staff name who prepared
+  returnedAt      DateTime?   // SRS 2.1.5: when equipment was returned
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+}
+
+model BlockedDate {
+  id          String   @id @default(uuid())
+  facilityId  String
+  facility    Facility @relation(fields: [facilityId], references: [id])
+  dateStart   DateTime
+  dateEnd     DateTime
+  reason      String
+  blockedBy   String   // email of the admin who blocked it
+  createdAt   DateTime @default(now())
+}
+
+// SRS Key Feature 3: Payment Management for External Clients only
+model Payment {
+  id              String      @id @default(uuid())
+  reservationId   String
+  reservation     Reservation @relation(fields: [reservationId], references: [id])
+  amountDue       Float       @default(0)    // SRS 3.1.1: auto-calculated total
+  amountPaid      Float       @default(0)
+  paymentStatus   String      @default("unpaid") // 'unpaid', 'paid', 'overdue', 'verified', 'rejected'
+  paymentMethod   String?     // 'cash' (manual at cashier)
+  paymentDate     DateTime?
+  // SRS 3.1.3: Payment Evidence fields
+  orNumber        String?     // Official Receipt Number entered by client
+  receiptPhotoUrl String?     // SRS 3.1.4: uploaded receipt image URL/path
+  paymentDeadline DateTime?   // SRS 3.1.7: auto-set deadline (48/72h after approval)
+  // SRS 3.1.5: Staff verification
+  verifiedBy      String?     // GBMO staff name who verified
+  verifiedAt      DateTime?
+  rejectionReason String?     // SRS 3.1.5: reason if rejected
+  notes           String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+}
+
+model ReservationPersonnel {
+  id            String      @id @default(uuid())
+  reservationId String
+  reservation   Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  role          String      // e.g., "janitorial", "security"
+}
+
+// SRS Non-Functional Req 6: Audit log - every change logged with date, time, user
+model AuditLog {
+  id          String   @id @default(uuid())
+  action      String   // e.g. "PAYMENT_VERIFIED", "EQUIPMENT_STOCK_UPDATED", "EQUIPMENT_RETURNED_DAMAGED"
+  entityType  String   // e.g. "Payment", "Equipment", "EquipmentRequest"
+  entityId    String   // ID of the entity changed
+  oldValue    String?  // JSON snapshot before change
+  newValue    String?  // JSON snapshot after change
+  performedBy String   // email of user who made the change
+  createdAt   DateTime @default(now())
+
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+}

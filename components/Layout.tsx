@@ -1,0 +1,223 @@
+import { useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Menu, Home, FileText, Calendar, CheckSquare, BarChart3, Users, LogOut, Ban, ClipboardList, BookOpen, UserCircle, DollarSign, Package, ChevronLeft, ChevronRight, LayoutDashboard } from 'lucide-react';
+import { Button } from './ui/button';
+import { Sheet, SheetContent, SheetTrigger, SheetTitle, SheetDescription } from './ui/sheet';
+import type { User, Page } from '../App';
+import logoImage from '../imports/asset/seal.png';
+import { NotificationCenter, type Notification } from './NotificationCenter';
+
+interface LayoutProps {
+  currentUser: User;
+  onLogout: () => void;
+  children: React.ReactNode;
+  notifications: Notification[];
+  onMarkNotificationAsRead: (notificationId: string) => void;
+  onMarkAllNotificationsAsRead: () => void;
+  onClearAllNotifications: () => void;
+}
+
+export function Layout({ 
+  currentUser, 
+  onLogout, 
+  children, 
+  notifications,
+  onMarkNotificationAsRead,
+  onMarkAllNotificationsAsRead,
+  onClearAllNotifications
+}: LayoutProps) {
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+  
+  const currentPage = location.pathname.substring(1) || 'dashboard';
+
+  const isVenueCoordStaff = currentUser.role === 'staff' && currentUser.subtype === 'venue_coordinator';
+  const isTechnicalStaff = currentUser.role === 'staff' && currentUser.subtype === 'technical';
+  const isAccountant = currentUser.role === 'staff' && currentUser.subtype === 'accountant';
+  const isSupportOnlyStaff = currentUser.role === 'staff' && !['venue_coordinator', 'technical', 'accountant'].includes(currentUser.subtype || '');
+
+  const isGBMO = currentUser.role === 'admin' && currentUser.subtype === 'gbmo';
+
+  const menuItems = [
+    { id: 'dashboard',           label: 'Dashboard',             icon: Home,           roles: ['student', 'faculty', 'staff', 'admin', 'guest'] },
+    { id: 'request',             label: 'New Request',           icon: FileText,       roles: ['student', 'faculty', 'admin', 'guest'] },
+    { id: 'tracking',            label: 'My Requests',           icon: ClipboardList,  roles: ['student', 'faculty', 'guest'] },
+    { id: 'calendar',            label: 'Calendar',              icon: Calendar,       roles: ['student', 'faculty', 'staff', 'admin', 'guest'] },
+    { id: 'approvals',           label: 'Approvals',             icon: CheckSquare,    roles: ['faculty', 'admin'] },
+    { id: 'bookings',            label: 'All Bookings',          icon: BookOpen,       roles: ['admin'] },
+    // SRS 3.1.5: GBMO oversees; Accountant verifies payments; guest submits proof
+    { id: 'payments',            label: 'Payment Verification',  icon: DollarSign,     roles: ['admin', 'guest', 'staff'] },
+    // SRS 2.1.1: Daily Equipment Release Form — GBMO/admin + venue coordinator
+    { id: 'equipment-dashboard', label: 'Equipment Dashboard',   icon: LayoutDashboard,roles: ['admin', 'staff'] },
+    // SRS 2.1.3: Inventory management — admin only (or technical staff)
+    { id: 'equipment',           label: 'Equipment Inventory',   icon: Package,        roles: ['admin', 'staff'] },
+    { id: 'blocking',            label: 'Block Dates',           icon: Ban,            roles: ['admin'] },
+    { id: 'reports',             label: 'Reports',               icon: BarChart3,      roles: ['admin'] },
+    { id: 'users',               label: 'User Management',       icon: Users,          roles: ['admin'] },
+    { id: 'profile',             label: 'Profile',               icon: UserCircle,     roles: ['student', 'faculty', 'staff', 'admin', 'guest'] },
+  ];
+
+  const visibleItems = menuItems.filter(item => {
+    if (currentUser.role === 'staff') {
+      // Accountant: Dashboard, Payment Verification, Calendar, Approvals, Profile
+      if (isAccountant) {
+        return ['payments', 'calendar', 'approvals', 'profile'].includes(item.id);
+      }
+      // Venue Coordinator: Dashboard, New Request, My Requests, Calendar, Approvals, Equipment Dashboard, Profile
+      if (isVenueCoordStaff) {
+        return ['dashboard', 'request', 'tracking', 'calendar', 'approvals', 'equipment-dashboard', 'profile'].includes(item.id);
+      }
+      // Technical Staff: Dashboard, Calendar, Equipment Inventory, Profile
+      if (isTechnicalStaff) {
+        return ['dashboard', 'calendar', 'equipment', 'profile'].includes(item.id);
+      }
+      // Support-only (janitorial, security, etc.): Dashboard, Calendar, Profile
+      if (isSupportOnlyStaff) {
+        return ['dashboard', 'calendar', 'profile'].includes(item.id);
+      }
+    }
+    // GBMO admin: sees Equipment Dashboard, Payment Management, and all admin items
+    // Other admins: no Equipment Dashboard or Payments (those are GBMO-specific)
+    if (currentUser.role === 'admin' && !isGBMO) {
+      return !['payments', 'equipment-dashboard'].includes(item.id) && item.roles.includes('admin');
+    }
+    // Guest: only see guest-role items (no internal admin tools)
+    if (currentUser.role === 'guest') {
+      return item.roles.includes('guest');
+    }
+    return item.roles.includes(currentUser.role);
+  });
+
+  const NavigationContent = ({ isMobile = false }) => (
+    <nav className="space-y-0.5 w-full">
+      {visibleItems.map((item) => {
+        const Icon = item.icon;
+        const collapsed = !isMobile && isSidebarCollapsed;
+        return (
+          <button
+            key={item.id}
+            title={collapsed ? item.label : undefined}
+            onClick={() => navigate(`/${item.id}`)}
+            className={`w-full flex items-center ${collapsed ? 'justify-center px-1' : 'justify-start px-4'} gap-3 py-2.5 rounded-lg transition-all duration-300 ${
+              currentPage === item.id
+                ? 'bg-rose-600 text-white shadow-md'
+                : 'text-gray-300 hover:bg-[#2a2426] hover:text-white'
+            }`}
+          >
+            <Icon className="w-5 h-5 flex-shrink-0" />
+            {(!collapsed) && (
+              <span className="font-medium tracking-wide truncate">{item.label}</span>
+            )}
+          </button>
+        );
+      })}
+    </nav>
+  );
+
+  return (
+    <div className="h-screen bg-gray-50 flex flex-col overflow-hidden">
+      {/* Header */}
+      <header className="bg-[#1e1b1e] border-b border-[#2a2426] sticky top-0 z-[60] shadow-lg">
+        <div className="flex items-center justify-between px-4 py-3">
+          <div className="flex items-center gap-3">
+            {/* Mobile Menu */}
+            <Sheet>
+              <SheetTrigger asChild>
+                <Button variant="ghost" size="icon" className="xl:hidden text-white hover:bg-neutral-800" aria-label="Open navigation menu">
+                  <Menu className="w-5 h-5" />
+                </Button>
+              </SheetTrigger>
+              <SheetContent side="left" className="w-[280px] p-4 bg-[#1e1b1e] border-r-neutral-800 text-white z-[70]">
+                <SheetTitle className="sr-only">Navigation Menu</SheetTitle>
+                <SheetDescription className="sr-only">
+                  Access the main navigation options for the F.R.E.A.S.-UNC system
+                </SheetDescription>
+                <div className="mb-6 flex flex-col items-center">
+                  <img src={logoImage} alt="UNC Logo" className="h-16 w-16 mb-4 filter drop-shadow-md" />
+                  <h2 className="freas-brand-title text-rose-500 tracking-widest text-xl">F.R.E.A.S.</h2>
+                  <p className="text-sm text-gray-400 mt-1 uppercase tracking-wider">UNC Facility System</p>
+                </div>
+                <NavigationContent isMobile={true} />
+                <div className="mt-6 pt-6 border-t border-[#2a2426]">
+                  <Button 
+                    onClick={onLogout}
+                    variant="ghost" 
+                    className="w-full justify-start text-red-500 hover:text-red-400 hover:bg-red-950/30 transition-colors"
+                  >
+                    <LogOut className="w-5 h-5 mr-3" />
+                    Logout
+                  </Button>
+                </div>
+              </SheetContent>
+            </Sheet>
+
+            {/* Logo and Title */}
+            <div className="flex items-center gap-4">
+              <img src={logoImage} alt="UNC Logo" className="h-10 w-10 filter drop-shadow-sm" />
+              <div>
+                <h1 className="freas-brand-title text-lg text-white tracking-widest">F.R.E.A.S.-UNC</h1>
+                <p className="text-xs text-gray-400 hidden sm:block uppercase tracking-wider">Facility Reservation System</p>
+              </div>
+            </div>
+          </div>
+
+          {/* User Info and Actions */}
+          <div className="flex items-center gap-4">
+            <div className="text-gray-300 hover:text-white transition-colors">
+              <NotificationCenter
+                notifications={notifications}
+                onMarkAsRead={onMarkNotificationAsRead}
+                onMarkAllAsRead={onMarkAllNotificationsAsRead}
+                onClearAll={onClearAllNotifications}
+              />
+            </div>
+            <div className="text-right hidden sm:block border-l border-[#2a2426] pl-4">
+              <p className="text-sm font-medium text-white">{currentUser.name}</p>
+              <p className="text-xs text-rose-500 font-semibold uppercase tracking-wider">{currentUser.role}</p>
+              {currentUser.approverId && (
+                <p className="text-[10px] text-gray-500 font-mono mt-1">{currentUser.approverId}</p>
+              )}
+            </div>
+            <Button 
+              onClick={onLogout}
+              variant="ghost"
+              className="text-gray-400 hover:text-rose-500 hover:bg-red-950/20 flex items-center gap-2 transition-colors ml-2"
+            >
+              <LogOut className="w-5 h-5" />
+              <span className="font-semibold text-sm hidden md:block tracking-wide">LOGOUT</span>
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <div className="flex flex-1 overflow-hidden">
+        {/* Sidebar - Desktop */}
+        <aside className={`hidden xl:flex flex-col bg-[#1e1b1e] border-r border-[#2a2426] ${isSidebarCollapsed ? 'w-20 px-2' : 'w-[280px] px-5'} py-5 shadow-[4px_0_24px_rgba(0,0,0,0.2)] z-[60] transition-all duration-300 flex-shrink-0 relative`}>
+          <button 
+            onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+            className="absolute -right-3 top-1/2 -translate-y-1/2 bg-[#2a2426] text-gray-300 hover:text-white rounded-full p-1 border border-zinc-700 shadow-md z-40 transition-colors"
+          >
+            {isSidebarCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+          </button>
+          
+          <div className="flex flex-col flex-1 overflow-y-auto overflow-x-hidden pb-8 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+            <div className={`mb-8 pt-2 ${isSidebarCollapsed ? 'items-center' : ''}`}>
+              {!isSidebarCollapsed && (
+                <p className="text-xs font-semibold text-neutral-500 uppercase tracking-widest mb-4 px-2">Navigation</p>
+              )}
+              <NavigationContent isMobile={false} />
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Content */}
+        <main id="main-scroll-container" className="flex-1 overflow-y-auto bg-gray-50 p-4 sm:p-6 lg:p-8">
+          <div className="max-w-7xl mx-auto">
+            {children}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
