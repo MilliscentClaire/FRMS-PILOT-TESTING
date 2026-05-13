@@ -1,4 +1,4 @@
-﻿import { fetchWithAuth } from '../lib/apiClient';
+import { fetchWithAuth } from '../lib/apiClient';
 import { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Badge } from './ui/badge';
@@ -51,12 +51,15 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
         const mapped: EventDetails[] = active.map((b: any) => {
           const startDate = new Date(b.timeStart);
           const endDate = new Date(b.timeEnd);
+          // Use local time (getHours) not UTC so weekly grid slots match displayed hours
+          const padHM = (d: Date) =>
+            String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
           return {
             id: b.id,
             facility: b.facility?.name || 'Unknown',
             date: startDate,
-            timeStart: String(startDate.getHours()).padStart(2, '0') + ':' + String(startDate.getMinutes()).padStart(2, '0'),
-            timeEnd: String(endDate.getHours()).padStart(2, '0') + ':' + String(endDate.getMinutes()).padStart(2, '0'),
+            timeStart: padHM(startDate),
+            timeEnd: padHM(endDate),
             purpose: b.purpose,
             status: b.status as 'approved' | 'pending' | 'rejected',
             requester: b.user?.name || 'Unknown',
@@ -98,6 +101,7 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
     '12:00', '13:00', '14:00', '15:00', '16:00', '17:00',
     '18:00', '19:00', '20:00', '21:00', '22:00'
   ];
+
   // Get the start of the week for a given date (Sunday)
   const getWeekStart = (date: Date): Date => {
     const d = new Date(date);
@@ -122,57 +126,50 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
   const getMonthDays = (date: Date): Date[] => {
     const year = date.getFullYear();
     const month = date.getMonth();
-    
-    // First day of the month
+
     const firstDay = new Date(year, month, 1);
     const startingDayOfWeek = firstDay.getDay();
-    
-    // Last day of the month
+
     const lastDay = new Date(year, month + 1, 0);
     const endingDayOfWeek = lastDay.getDay();
-    
+
     const days: Date[] = [];
-    
-    // Add days from previous month
+
+    // Days from previous month
     const prevMonthLastDay = new Date(year, month, 0).getDate();
     for (let i = startingDayOfWeek - 1; i >= 0; i--) {
       days.push(new Date(year, month - 1, prevMonthLastDay - i));
     }
-    
-    // Add days from current month
+
+    // Days from current month
     for (let i = 1; i <= lastDay.getDate(); i++) {
       days.push(new Date(year, month, i));
     }
-    
-    // Add days from next month
+
+    // Days from next month
     for (let i = 1; i <= 6 - endingDayOfWeek; i++) {
       days.push(new Date(year, month + 1, i));
     }
-    
+
     return days;
   };
 
   // Check if a date has events
   const hasEvents = (date: Date): boolean => {
-    return events.some(event => 
-      event.date.toDateString() === date.toDateString()
-    );
+    return events.some(event => event.date.toDateString() === date.toDateString());
   };
 
   // Get events for a specific date
   const getEventsForDate = (date: Date) => {
-    return events.filter(event => 
-      event.date.toDateString() === date.toDateString()
-    );
+    return events.filter(event => event.date.toDateString() === date.toDateString());
   };
 
-  // Get events for a specific date and time slot
+  // Get events for a specific date and time slot (HH:MM string comparison)
   const getEventForTimeSlot = (date: Date, timeSlot: string) => {
-    return events.find(event => 
-      event.date.toDateString() === date.toDateString() &&
-      event.timeStart <= timeSlot &&
-      event.timeEnd > timeSlot
-    );
+    return events.find(event => {
+      if (event.date.toDateString() !== date.toDateString()) return false;
+      return event.timeStart <= timeSlot && event.timeEnd > timeSlot;
+    });
   };
 
   // Check if event starts at this time slot
@@ -180,11 +177,11 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
     return event.timeStart === timeSlot;
   };
 
-  // Calculate event span in time slots
+  // Calculate event span in time slots (minimum 1)
   const getEventSpan = (event: any): number => {
     const startHour = parseInt(event.timeStart.split(':')[0]);
     const endHour = parseInt(event.timeEnd.split(':')[0]);
-    return endHour - startHour;
+    return Math.max(1, endHour - startHour);
   };
 
   // Navigate week
@@ -244,7 +241,7 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
         <CardHeader className="flex flex-col md:flex-row items-start md:items-center justify-between pb-3 pt-4 gap-4">
           <div className="flex-1">
             <h2 className="text-xl font-bold tracking-tight uppercase">
-              {viewMode === 'week' 
+              {viewMode === 'week'
                 ? `${weekStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} – ${weekEnd.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`
                 : currentMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
               }
@@ -357,57 +354,57 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                               const endDate = new Date(event.date);
                               endDate.setHours(parseInt(endHour) || 0, parseInt(endMinute) || 0, 0, 0);
                               const isPast = endDate < now;
-                              const bgColorClass = isPast 
-                                ? 'bg-gray-400 hover:bg-gray-500' 
-                                : event.status === 'approved' 
+                              const bgColorClass = isPast
+                                ? 'bg-gray-400 hover:bg-gray-500'
+                                : event.status === 'approved'
                                   ? 'bg-[#4CAF50] hover:bg-[#45a049]'
                                   : event.status === 'rejected'
                                     ? 'bg-zinc-600 hover:bg-zinc-700'
                                     : 'bg-[#2196F3] hover:bg-[#1e88e5]';
 
                               return (
-                              <div 
-                                role="button"
-                                tabIndex={0}
-                                className={`absolute inset-0 ${bgColorClass} text-white p-2 rounded-sm overflow-hidden m-0.5 cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2`}
-                                style={{ 
-                                  height: `${getEventSpan(event) * 60 - 2}px`,
-                                  zIndex: 10
-                                }}
-                                onMouseEnter={() => setHoveredEventId(event.id)}
-                                onMouseLeave={() => setHoveredEventId(null)}
-                                onClick={() => {
-                                  setSelectedEvent(event);
-                                  setIsModalOpen(true);
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter' || e.key === ' ') {
-                                    e.preventDefault();
+                                <div
+                                  role="button"
+                                  tabIndex={0}
+                                  className={`absolute inset-0 ${bgColorClass} text-white p-2 rounded-sm overflow-hidden m-0.5 cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2`}
+                                  style={{
+                                    height: `${getEventSpan(event) * 60 - 2}px`,
+                                    zIndex: 10
+                                  }}
+                                  onMouseEnter={() => setHoveredEventId(event.id)}
+                                  onMouseLeave={() => setHoveredEventId(null)}
+                                  onClick={() => {
                                     setSelectedEvent(event);
                                     setIsModalOpen(true);
-                                  }
-                                }}
-                                aria-label={`View details for ${event.purpose} at ${event.facility}`}
-                              >
-                                <p className="text-xs truncate">{event.purpose}</p>
-                                <p className="text-[10px] opacity-90 mt-1">
-                                  <Clock className="w-3 h-3 inline mr-1" />
-                                  {formatTime(event.timeStart)} - {formatTime(event.timeEnd)}
-                                </p>
-                                <p className="text-[10px] opacity-90 truncate">
-                                  {event.facility}
-                                </p>
-                                
-                                {/* Tooltip */}
-                                <EventTooltip
-                                  purpose={event.purpose}
-                                  facility={event.facility}
-                                  timeStart={event.timeStart}
-                                  timeEnd={event.timeEnd}
-                                  requester={event.requester}
-                                  isVisible={hoveredEventId === event.id}
-                                />
-                              </div>
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      setSelectedEvent(event);
+                                      setIsModalOpen(true);
+                                    }
+                                  }}
+                                  aria-label={`View details for ${event.purpose} at ${event.facility}`}
+                                >
+                                  <p className="text-xs truncate">{event.purpose}</p>
+                                  <p className="text-[10px] opacity-90 mt-1">
+                                    <Clock className="w-3 h-3 inline mr-1" />
+                                    {formatTime(event.timeStart)} - {formatTime(event.timeEnd)}
+                                  </p>
+                                  <p className="text-[10px] opacity-90 truncate">
+                                    {event.facility}
+                                  </p>
+
+                                  {/* Tooltip */}
+                                  <EventTooltip
+                                    purpose={event.purpose}
+                                    facility={event.facility}
+                                    timeStart={event.timeStart}
+                                    timeEnd={event.timeEnd}
+                                    requester={event.requester}
+                                    isVisible={hoveredEventId === event.id}
+                                  />
+                                </div>
                               );
                             })()}
                           </div>
@@ -440,7 +437,6 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                   const dayHasEvents = hasEvents(day);
                   const dayEvents = getEventsForDate(day);
 
-                  // Staff needed check — matching by date string
                   const staffNeededToday = staffNeededDates.filter(
                     sn => new Date(sn.date).toDateString() === day.toDateString()
                   );
@@ -484,23 +480,10 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                         }`}>
                           {day.getDate()}
                         </div>
-                        {/* Secondary Date indicator (like image) could go here if wanted, keeping it clean for now */}
                       </div>
 
                       {/* Events Container */}
                       <div className="flex-1 flex flex-col gap-0.5 px-0.5 pb-1">
-                        {/* Staff "needed" markers */}
-                        {false && staffNeededToday.slice(0, 2).map((sn, i) => (
-                          <div
-                            key={`staff-${i}`}
-                            className="bg-yellow-300 text-yellow-900 text-[10px] px-1.5 py-0.5 rounded-sm truncate font-bold w-full"
-                            title={`You are needed: ${sn.eventName} at ${sn.facility}`}
-                          >
-                            Staff Need: {sn.facility}
-                          </div>
-                        ))}
-
-                        {/* Event indicators block */}
                         {dayHasEvents && dayEvents.slice(0, 3).map((event, eventIndex) => {
                           const now = new Date();
                           const [endHour, endMinute] = event.timeEnd.split(':');
@@ -509,28 +492,29 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                           const isPast = endDate < now;
                           const isThisEventNeeded = isStaff && staffNeededToday.some(sn => sn.reservationId === event.id);
                           return (
-                          <div
-                            key={`ev-${eventIndex}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedEvent(event);
-                              setIsModalOpen(true);
-                            }}
-                            className={`${
-                              isPast ? 'bg-gray-400 hover:bg-gray-500' : isThisEventNeeded ? 'bg-yellow-400 hover:bg-yellow-500 !text-yellow-900 font-medium'
-                              : event.status === 'approved' ? 'bg-[#4CAF50] hover:bg-[#45a049]'
-                              : event.status === 'rejected' ? 'bg-zinc-600 hover:bg-zinc-700'
-                              : 'bg-[#2196F3] hover:bg-[#1e88e5]'
-                            } cursor-pointer text-white text-[10px] px-1.5 py-0.5 rounded-sm truncate transition-colors w-full`}
-                            title={`${event.purpose} - ${event.facility}${isThisEventNeeded ? ' (You are needed!)' : isPast ? ' (Past)' : ''}`}
-                          >
-                            {event.facility} - {event.purpose}
-                          </div>
-                        )})}
+                            <div
+                              key={`ev-${eventIndex}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedEvent(event);
+                                setIsModalOpen(true);
+                              }}
+                              className={`${
+                                isPast ? 'bg-gray-400 hover:bg-gray-500' : isThisEventNeeded ? 'bg-yellow-400 hover:bg-yellow-500 !text-yellow-900 font-medium'
+                                : event.status === 'approved' ? 'bg-[#4CAF50] hover:bg-[#45a049]'
+                                : event.status === 'rejected' ? 'bg-zinc-600 hover:bg-zinc-700'
+                                : 'bg-[#2196F3] hover:bg-[#1e88e5]'
+                              } cursor-pointer text-white text-[10px] px-1.5 py-0.5 rounded-sm truncate transition-colors w-full`}
+                              title={`${event.purpose} - ${event.facility}${isThisEventNeeded ? ' (You are needed!)' : isPast ? ' (Past)' : ''}`}
+                            >
+                              {event.facility} - {event.purpose}
+                            </div>
+                          );
+                        })}
 
-                        {(staffNeededToday.length > 2 || dayEvents.length > 3) && (
+                        {dayEvents.length > 3 && (
                           <div className="text-[10px] text-gray-500 px-1 font-medium mt-auto">
-                            +{(Math.max(0, staffNeededToday.length - 2)) + (Math.max(0, dayEvents.length - 3))} more
+                            +{dayEvents.length - 3} more
                           </div>
                         )}
                       </div>
@@ -637,4 +621,3 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
     </div>
   );
 }
-

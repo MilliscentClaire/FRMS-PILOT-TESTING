@@ -238,8 +238,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (existing.userId !== tokenUser.id) return res.status(403).json({ error: 'Forbidden: not your reservation' });
       if (existing.status !== 'pending') return res.status(400).json({ error: 'Only pending reservations can be cancelled' });
 
-      // Cascade delete handled by schema; also clean up notifications
+      // Manually clean up all relations because some don't have onDelete: Cascade in schema
       await prisma.notification.deleteMany({ where: { reservationId: id as string } });
+      await prisma.workflowStage.deleteMany({ where: { reservationId: id as string } });
+      await prisma.equipmentRequest.deleteMany({ where: { reservationId: id as string } });
+      await prisma.reservationPersonnel.deleteMany({ where: { reservationId: id as string } });
+      await prisma.payment.deleteMany({ where: { reservationId: id as string } });
+      
       await prisma.reservation.delete({ where: { id: id as string } });
 
       return res.status(200).json({ success: true, message: 'Reservation cancelled' });

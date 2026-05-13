@@ -650,11 +650,11 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
             </div>
           )}
 
-          <DialogFooter>
+          <DialogFooter className="flex flex-row justify-end gap-2 pt-2">
             <Button onClick={() => setShowCancelDialog(false)} variant="outline" disabled={isCancelling}>
               Keep Request
             </Button>
-            <Button 
+            <Button
               onClick={confirmCancelRequest}
               variant="destructive"
               disabled={isCancelling}
