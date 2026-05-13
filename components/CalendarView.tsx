@@ -97,7 +97,7 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
   }, [isStaff, currentUser.email]);
 
   const timeSlots = [
-    '06:00', '07:00', '08:00', '09:00', '10:00', '11:00',
+    '05:00', '06:00', '07:00', '08:00', '09:00', '10:00', '11:00',
     '12:00', '13:00', '14:00', '15:00', '16:00', '17:00',
     '18:00', '19:00', '20:00', '21:00', '22:00'
   ];
@@ -172,9 +172,16 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
     });
   };
 
-  // Check if event starts at this time slot
+  // Check if event starts at this time slot (or should be rendered here as the first visible slot)
   const isEventStart = (event: any, timeSlot: string): boolean => {
-    return event.timeStart === timeSlot;
+    const slotIndex = timeSlots.indexOf(timeSlot);
+    if (slotIndex === 0) {
+      // Render here if event starts at or before the first visible slot
+      return event.timeStart <= timeSlot;
+    }
+    const prevSlot = timeSlots[slotIndex - 1];
+    // Render here if event starts after the previous slot and at/before this slot
+    return event.timeStart > prevSlot && event.timeStart <= timeSlot;
   };
 
   // Calculate event span in time slots (minimum 1)

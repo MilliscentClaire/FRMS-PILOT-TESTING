@@ -602,8 +602,8 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
 
       {/* Cancel Request Dialog */}
       <Dialog open={showCancelDialog} onOpenChange={setShowCancelDialog}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
+        <DialogContent className="max-w-md flex flex-col max-h-[90vh]">
+          <DialogHeader className="flex-shrink-0">
             <DialogTitle className="flex items-center gap-2 text-red-600">
               <AlertTriangle className="w-5 h-5" />
               Cancel Request
@@ -613,44 +613,48 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
             </DialogDescription>
           </DialogHeader>
           
-          {requestToCancel && (
-            <div className="space-y-4 py-4">
-              <div className="bg-gray-50 p-4 rounded-lg space-y-2">
-                <div>
-                  <span className="text-sm text-gray-600">Facility:</span>
-                  <p className="font-medium">{requestToCancel.facility}</p>
+          {/* Scrollable body */}
+          <div className="overflow-y-auto flex-1 min-h-0">
+            {requestToCancel && (
+              <div className="space-y-4 py-4">
+                <div className="bg-gray-50 p-4 rounded-lg space-y-2">
+                  <div>
+                    <span className="text-sm text-gray-600">Facility:</span>
+                    <p className="font-medium">{requestToCancel.facility}</p>
+                  </div>
+                  <div>
+                    <span className="text-sm text-gray-600">Date:</span>
+                    <p className="font-medium">
+                      {new Date(requestToCancel.date).toLocaleDateString('en-US', {
+                        month: 'long',
+                        day: 'numeric',
+                        year: 'numeric',
+                      })}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-sm text-gray-600">Time:</span>
+                    <p className="font-medium">
+                      {requestToCancel.timeStart ? new Date(requestToCancel.timeStart).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''} - {requestToCancel.timeEnd ? new Date(requestToCancel.timeEnd).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-sm text-gray-600">Purpose:</span>
+                    <p className="font-medium">{requestToCancel.purpose}</p>
+                  </div>
                 </div>
-                <div>
-                  <span className="text-sm text-gray-600">Date:</span>
-                  <p className="font-medium">
-                    {new Date(requestToCancel.date).toLocaleDateString('en-US', {
-                      month: 'long',
-                      day: 'numeric',
-                      year: 'numeric',
-                    })}
+
+                <div className="bg-red-50 border border-red-200 p-3 rounded-lg">
+                  <p className="text-sm text-red-800">
+                    <strong>Warning:</strong> Canceling this request will notify all approvers and remove it from the approval workflow. You will need to submit a new request if you change your mind.
                   </p>
                 </div>
-                <div>
-                  <span className="text-sm text-gray-600">Time:</span>
-                  <p className="font-medium">
-                    {requestToCancel.timeStart} - {requestToCancel.timeEnd}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-sm text-gray-600">Purpose:</span>
-                  <p className="font-medium">{requestToCancel.purpose}</p>
-                </div>
               </div>
+            )}
+          </div>
 
-              <div className="bg-red-50 border border-red-200 p-3 rounded-lg">
-                <p className="text-sm text-red-800">
-                  <strong>Warning:</strong> Canceling this request will notify all approvers and remove it from the approval workflow. You will need to submit a new request if you change your mind.
-                </p>
-              </div>
-            </div>
-          )}
-
-          <DialogFooter className="flex flex-row justify-end gap-2 pt-2">
+          {/* Footer always visible */}
+          <div className="flex-shrink-0 flex flex-row justify-end gap-2 pt-4 border-t">
             <Button onClick={() => setShowCancelDialog(false)} variant="outline" disabled={isCancelling}>
               Keep Request
             </Button>
@@ -663,7 +667,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
               {isCancelling ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
               {isCancelling ? 'Cancelling...' : 'Cancel Request'}
             </Button>
-          </DialogFooter>
+          </div>
         </DialogContent>
       </Dialog>
 
