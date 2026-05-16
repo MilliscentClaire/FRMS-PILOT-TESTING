@@ -38,14 +38,19 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
       .then(data => {
         if (!Array.isArray(data)) { setLoading(false); return; }
 
-        if (isSafetyOfficer) {
-          // Count requests at Stage 1 waiting for safety officer
+        if (isSafetyOfficer || currentUser.subtype === 'venue_coordinator' || currentUser.subtype === 'accountant') {
+          // Determine which roleType we're looking for
+          const myRoleType =
+            currentUser.subtype === 'safety_officer' ? 'safety-officer' :
+            currentUser.subtype === 'venue_coordinator' ? 'venue-coordinator' :
+            'accountant';
+
           const waiting = data.filter((b: any) => {
             if (b.status !== 'pending') return false;
             const stages = b.workflowStages || [];
             return stages.some((s: any) =>
               s.status === 'pending' &&
-              (s.roleType === 'safety-officer' || (s.stageName || '').toLowerCase().includes('safety'))
+              (s.roleType === myRoleType || (s.stageName || '').toLowerCase().includes(currentUser.subtype!.replace('_', ' ')))
             );
           });
           setPendingApprovals(waiting.length);
@@ -76,6 +81,117 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
   };
 
   if (loading) return <div className="text-center py-12 text-gray-500">Loading...</div>;
+
+  const isVenueCoordinator = currentUser.subtype === 'venue_coordinator';
+  const isAccountantStaff = currentUser.subtype === 'accountant';
+
+  // ── VENUE COORDINATOR DASHBOARD ──────────────────────────────────────────
+  if (isVenueCoordinator) {
+    return (
+      <div className="space-y-6">
+        <div className="bg-gradient-to-r from-[#C41E3A] to-[#8B1538] rounded-2xl p-6 text-white">
+          <div className="flex items-center gap-4">
+            <div className="w-14 h-14 rounded-full bg-white/20 flex items-center justify-center text-2xl font-bold">
+              {currentUser.name.charAt(0)}
+            </div>
+            <div>
+              <h2 className="text-xl font-bold">{currentUser.name}</h2>
+              <p className="text-white/80 text-sm">Venue Coordinator · {currentUser.department}</p>
+            </div>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-4">
+            <div className="bg-white/10 rounded-xl p-3 text-center">
+              <div className="text-2xl font-bold">{pendingApprovals}</div>
+              <div className="text-xs text-white/70 mt-0.5">Awaiting Your Review</div>
+            </div>
+            <div className="bg-white/10 rounded-xl p-3 text-center">
+              <div className="text-2xl font-bold">Stage 3</div>
+              <div className="text-xs text-white/70 mt-0.5">Your Position</div>
+            </div>
+          </div>
+        </div>
+        <Card className={`border-2 ${pendingApprovals > 0 ? 'border-amber-400 bg-amber-50' : 'border-green-200 bg-green-50'}`}>
+          <CardContent className="pt-4 pb-4">
+            <div className="flex items-start gap-3">
+              {pendingApprovals > 0
+                ? <AlertCircle className="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0" />
+                : <CheckCircle className="w-5 h-5 text-green-600 mt-0.5 flex-shrink-0" />
+              }
+              <div className="flex-1">
+                <p className="text-sm font-semibold text-gray-900">
+                  {pendingApprovals > 0
+                    ? `${pendingApprovals} request${pendingApprovals > 1 ? 's' : ''} awaiting your venue review`
+                    : 'No pending requests — all clear!'}
+                </p>
+                <p className="text-sm text-gray-600 mt-0.5">
+                  As Stage 3 Venue Coordinator, you confirm facility availability and scheduling before GBMO final approval.
+                </p>
+              </div>
+            </div>
+            <Button onClick={() => navigate('/approvals')} className={`mt-3 w-full text-white ${pendingApprovals > 0 ? 'bg-amber-600 hover:bg-amber-700' : 'bg-gray-500 hover:bg-gray-600'}`}>
+              <Shield className="w-4 h-4 mr-2" />
+              {pendingApprovals > 0 ? `Review Requests (${pendingApprovals})` : 'Go to Approvals'}
+              <ChevronRight className="w-4 h-4 ml-auto" />
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  // ── ACCOUNTANT DASHBOARD ──────────────────────────────────────────────────
+  if (isAccountantStaff) {
+    return (
+      <div className="space-y-6">
+        <div className="bg-gradient-to-r from-[#C41E3A] to-[#8B1538] rounded-2xl p-6 text-white">
+          <div className="flex items-center gap-4">
+            <div className="w-14 h-14 rounded-full bg-white/20 flex items-center justify-center text-2xl font-bold">
+              {currentUser.name.charAt(0)}
+            </div>
+            <div>
+              <h2 className="text-xl font-bold">{currentUser.name}</h2>
+              <p className="text-white/80 text-sm">Accountant · {currentUser.department}</p>
+            </div>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-4">
+            <div className="bg-white/10 rounded-xl p-3 text-center">
+              <div className="text-2xl font-bold">{pendingApprovals}</div>
+              <div className="text-xs text-white/70 mt-0.5">Payments to Verify</div>
+            </div>
+            <div className="bg-white/10 rounded-xl p-3 text-center">
+              <div className="text-2xl font-bold">Guest Only</div>
+              <div className="text-xs text-white/70 mt-0.5">Your Workflow</div>
+            </div>
+          </div>
+        </div>
+        <Card className={`border-2 ${pendingApprovals > 0 ? 'border-blue-400 bg-blue-50' : 'border-green-200 bg-green-50'}`}>
+          <CardContent className="pt-4 pb-4">
+            <div className="flex items-start gap-3">
+              {pendingApprovals > 0
+                ? <AlertCircle className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
+                : <CheckCircle className="w-5 h-5 text-green-600 mt-0.5 flex-shrink-0" />
+              }
+              <div className="flex-1">
+                <p className="text-sm font-semibold text-gray-900">
+                  {pendingApprovals > 0
+                    ? `${pendingApprovals} guest payment${pendingApprovals > 1 ? 's' : ''} awaiting verification`
+                    : 'No pending payments to verify'}
+                </p>
+                <p className="text-sm text-gray-600 mt-0.5">
+                  You verify payments for external guest reservations (Stage 4 in guest workflow). Go to Payment Verification to process OR numbers and receipts.
+                </p>
+              </div>
+            </div>
+            <Button onClick={() => navigate('/payments')} className="mt-3 w-full bg-blue-600 hover:bg-blue-700 text-white">
+              <Shield className="w-4 h-4 mr-2" />
+              Go to Payment Verification
+              <ChevronRight className="w-4 h-4 ml-auto" />
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   // ── SAFETY OFFICER DASHBOARD ─────────────────────────────────────────────
   if (isSafetyOfficer) {

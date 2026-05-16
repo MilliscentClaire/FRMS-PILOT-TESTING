@@ -377,10 +377,13 @@ function App() {
       >
         <Routes>
           <Route path="/dashboard" element={
+            // Accountant → redirect straight to payments
             (currentUser.role === 'staff' && currentUser.subtype === 'accountant')
               ? <Navigate to="/payments" replace />
-              : (currentUser.role === 'staff' && currentUser.subtype !== 'venue_coordinator')
+              // Safety Officer, Venue Coordinator, and all other staff → StaffDashboard (branches per subtype)
+              : (currentUser.role === 'staff')
               ? <StaffDashboard currentUser={currentUser} />
+              // Everyone else (student, faculty, admin, guest) → main Dashboard
               : <Dashboard currentUser={currentUser} onNavigate={(p) => navigate(`/${p}`)} />
           } />
           <Route path="/request" element={
@@ -391,9 +394,15 @@ function App() {
           } />
           <Route path="/calendar" element={<CalendarView currentUser={currentUser} />} />
           <Route path="/approvals" element={
-            currentUser.role === "admin" || (currentUser.role === 'staff' && currentUser.subtype === 'accountant') ? (
+            // Admin roles → AdminApprovals
+            currentUser.role === 'admin' ? (
               <AdminApprovals currentUser={currentUser} />
-            ) : (currentUser.role === "faculty" || (currentUser.role === "staff" && (currentUser.subtype === 'venue_coordinator' || currentUser.subtype === 'safety_officer'))) ? (
+            // Accountant staff (Guest payment stage) → AdminApprovals
+            ) : (currentUser.role === 'staff' && currentUser.subtype === 'accountant') ? (
+              <AdminApprovals currentUser={currentUser} />
+            // Safety Officer (Stage 1) & Venue Coordinator (Stage 3) & Faculty (Stage 2) → FacultyApprovals
+            ) : (currentUser.role === 'faculty' ||
+                (currentUser.role === 'staff' && (currentUser.subtype === 'safety_officer' || currentUser.subtype === 'venue_coordinator'))) ? (
               <FacultyApprovals currentUser={currentUser} />
             ) : <Navigate to="/dashboard" replace />
           } />

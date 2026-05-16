@@ -59,37 +59,42 @@ export function Layout({
   ];
 
   const visibleItems = menuItems.filter(item => {
+    const sub = currentUser.subtype || '';
+
     if (currentUser.role === 'staff') {
-      // Accountant: Dashboard, Payment Verification, Calendar, Approvals, Profile
-      if (isAccountant) {
-        return ['payments', 'calendar', 'approvals', 'profile'].includes(item.id);
-      }
-      // Venue Coordinator: Dashboard, New Request, My Requests, Calendar, Approvals, Profile
-      if (isVenueCoordStaff) {
-        return ['dashboard', 'request', 'tracking', 'calendar', 'approvals', 'profile'].includes(item.id);
-      }
-      // Safety Officer: Dashboard, Calendar, Approvals, Profile
-      if (isSafetyOfficer) {
+      // ── SAFETY OFFICER (Stage 1 Approver) ──────────────────────────────
+      if (sub === 'safety_officer') {
         return ['dashboard', 'calendar', 'approvals', 'profile'].includes(item.id);
       }
-      // Technical Staff: Dashboard, Calendar, Equipment Inventory, Resource Tracking, Profile
-      if (isTechnicalStaff) {
+      // ── VENUE COORDINATOR (Stage 3 Approver) ────────────────────────────
+      if (sub === 'venue_coordinator') {
+        return ['dashboard', 'request', 'tracking', 'calendar', 'approvals', 'profile'].includes(item.id);
+      }
+      // ── ACCOUNTANT (Guest payment verifier) ─────────────────────────────
+      if (sub === 'accountant') {
+        return ['payments', 'calendar', 'approvals', 'profile'].includes(item.id);
+      }
+      // ── TECHNICAL STAFF ─────────────────────────────────────────────────
+      if (sub === 'technical') {
         return ['dashboard', 'calendar', 'equipment', 'resource-calendar', 'profile'].includes(item.id);
       }
-      // Support-only (janitorial, security, etc.): Dashboard, Calendar, Profile
-      if (isSupportOnlyStaff) {
-        return ['dashboard', 'calendar', 'profile'].includes(item.id);
-      }
+      // ── SUPPORT ONLY (janitorial, security, etc.) ───────────────────────
+      return ['dashboard', 'calendar', 'profile'].includes(item.id);
     }
-    // GBMO admin: sees Payment Management, and all admin items
-    // Other admins: no Payments (those are GBMO-specific)
-    if (currentUser.role === 'admin' && !isGBMO) {
+
+    if (currentUser.role === 'admin') {
+      // GBMO sees payments too; VP Admin and others do not
+      if (currentUser.subtype === 'gbmo') {
+        return item.roles.includes('admin'); // gbmo sees all admin items incl. payments
+      }
       return !['payments'].includes(item.id) && item.roles.includes('admin');
     }
-    // Guest: only see guest-role items (no internal admin tools)
+
     if (currentUser.role === 'guest') {
       return item.roles.includes('guest');
     }
+
+    // Student, Faculty: use roles array
     return item.roles.includes(currentUser.role);
   });
 
