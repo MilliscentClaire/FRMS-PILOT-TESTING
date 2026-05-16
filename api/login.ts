@@ -50,6 +50,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       role: user.role,
       subtype: user.subtype,
       name: user.name,
+      department: user.department,
     });
     // ────────────────────────────────────────────────────────────────────────
 

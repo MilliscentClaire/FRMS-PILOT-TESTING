@@ -17,6 +17,7 @@ export interface TokenPayload {
   role: string;
   subtype?: string | null;
   name: string;
+  department?: string | null;
 }
 
 // ------------------------------------------------------------------

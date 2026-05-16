@@ -14,18 +14,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!tokenUser) return res.status(401).json({ error: 'Unauthorized' });
   }
 
-  // GET: Fetch all users
+  // GET: Fetch all users or a specific user
   if (req.method === 'GET') {
     try {
+      const { email } = req.query;
       const users = await prisma.user.findMany({
+        where: email ? { email: String(email) } : undefined,
         select: {
           id: true, name: true, email: true,
-          role: true, subtype: true, department: true, idNumber: true, organizations: true, isVerified: true, createdAt: true,
+          role: true, subtype: true, department: true, idNumber: true, organizations: true, isVerified: true, createdAt: true, phone: true,
           _count: { select: { reservations: true } }
         },
         orderBy: [{ role: 'asc' }, { name: 'asc' }],
       });
-      return res.json(users);
+      return res.json(email && users.length > 0 ? users[0] : (email ? null : users));
     } catch (error) {
       return res.status(500).json({ error: 'Failed to fetch users' });
     }

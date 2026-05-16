@@ -133,8 +133,10 @@ export function ResourceCalendar({ currentUser }: ResourceCalendarProps) {
                 if (!date) return <div key={`empty-${i}`} className="p-2 border border-transparent" />;
                 
                 const dayRequests = requests.filter(r => isSameDay(new Date(r.reservation.timeStart), date));
-                const pendingReturns = dayRequests.filter(r => !r.status.startsWith('returned'));
-                const hasPending = pendingReturns.length > 0;
+                const pendingReturns = dayRequests.filter(r => r.reservation.status === 'approved' && !r.status.startsWith('returned'));
+                const pendingApprovals = dayRequests.filter(r => r.reservation.status === 'pending');
+                const hasPendingReturns = pendingReturns.length > 0;
+                const hasPendingApprovals = pendingApprovals.length > 0;
                 
                 const isSelected = isSameDay(date, selectedDate);
                 const isToday = isSameDay(date, new Date());
@@ -151,14 +153,20 @@ export function ResourceCalendar({ currentUser }: ResourceCalendarProps) {
                       <span className={`font-medium ${isToday ? 'text-blue-600' : ''} ${isSelected ? 'text-rose-600' : ''}`}>
                         {date.getDate()}
                       </span>
-                      {hasPending && (
-                        <span className="flex h-2 w-2 rounded-full bg-yellow-500"></span>
-                      )}
+                      <div className="flex gap-1">
+                        {hasPendingApprovals && (
+                          <span className="flex h-2 w-2 rounded-full bg-blue-500" title="Pending Approval"></span>
+                        )}
+                        {hasPendingReturns && (
+                          <span className="flex h-2 w-2 rounded-full bg-yellow-500" title="Pending Return"></span>
+                        )}
+                      </div>
                     </div>
                     {dayRequests.length > 0 && (
-                      <div className="mt-1 text-xs text-left">
-                        <div className="text-gray-600 font-semibold">{dayRequests.length} items</div>
-                        {hasPending && <div className="text-yellow-600">{pendingReturns.length} pending</div>}
+                      <div className="mt-1 text-xs text-left flex flex-col gap-0.5">
+                        <div className="text-gray-600 font-semibold">{dayRequests.length} items total</div>
+                        {hasPendingApprovals && <div className="text-blue-600 font-medium">{pendingApprovals.length} pending apprv</div>}
+                        {hasPendingReturns && <div className="text-yellow-600 font-medium">{pendingReturns.length} to return</div>}
                       </div>
                     )}
                   </div>

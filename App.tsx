@@ -200,15 +200,32 @@ function App() {
     if (token) {
       const payload = decodeToken(token);
       if (payload) {
-        // Restore the user object from the token payload
-        setCurrentUser({
+        // Restore basic user object from token first (fast)
+        const basicUser: User = {
           id: payload.id,
           name: payload.name,
           email: payload.email,
           role: payload.role as UserRole,
           subtype: payload.subtype,
-        });
-        // We don't need to setCurrentPage since React Router handles the URL automatically
+          department: payload.department,
+        };
+        setCurrentUser(basicUser);
+        // Then fetch full profile to get department, phone, idNumber etc.
+        apiFetch('/api/users', { params: { email: payload.email } })
+          .then(res => res.ok ? res.json() : null)
+          .then(data => {
+            if (data) {
+              setCurrentUser(prev => prev ? {
+                ...prev,
+                department: data.department || prev.department,
+                phone: data.phone,
+                idNumber: data.idNumber,
+                organization: data.organization,
+                subtype: data.subtype || prev.subtype,
+              } : prev);
+            }
+          })
+          .catch(() => {}); // Silently ignore if profile fetch fails
       }
     }
     setAuthRestored(true);
