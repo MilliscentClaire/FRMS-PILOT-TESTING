@@ -150,6 +150,7 @@ export function RequestForm({ currentUser }: RequestFormProps) {
 
   // Additional Back-of-Sheet Fields
   const [adviserName, setAdviserName] = useState('');
+  const [isFundraising, setIsFundraising] = useState(false); // student-sponsored fundraising
   const [layoutFileUrl, setLayoutFileUrl] = useState('');
   const [layoutDescription, setLayoutDescription] = useState('');
   const [agreedToGuidelines, setAgreedToGuidelines] = useState(false);
@@ -420,6 +421,7 @@ const confirmSubmit = async () => {
       expectedAttendees: parseInt(expectedNumber) || undefined,
       suspendClasses: suspendClasses,
       isGuest: isGuestUser,
+      isFundraising: !isGuestUser && activityType === 'student' && isFundraising,
     });
     
     // Convert workflow chain to Prisma format
@@ -659,6 +661,7 @@ const confirmSubmit = async () => {
               contactPerson={contactPerson} setContactPerson={setContactPerson} contactPhone={contactPhone} setContactPhone={setContactPhone}
               contactEmail={contactEmail} setContactEmail={setContactEmail}
               adviserName={adviserName} setAdviserName={setAdviserName}
+              isFundraising={isFundraising} setIsFundraising={setIsFundraising}
             />
           )}
 

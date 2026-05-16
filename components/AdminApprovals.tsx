@@ -549,7 +549,9 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
           </DialogHeader>
           <div className="space-y-4 py-4 max-h-[70vh] overflow-y-auto px-1">
             {/* Admin Stage 3 Invoice Builder */}
-            {selectedRequest && isGBMO && selectedRequest.user?.role === 'guest' && selectedRequest.workflowStages?.length === 5 && selectedRequest.workflowStages?.find((s: any) => s.status === 'pending')?.roleType === 'final-admin' && (
+            {selectedRequest && isGBMO && 
+              (selectedRequest.user?.role === 'guest' || selectedRequest.activityType === 'guest') &&
+              selectedRequest.workflowStages?.find((s: any) => s.status === 'pending')?.roleType === 'final-admin' && (
               <div className="space-y-3 p-3 bg-indigo-50 border border-indigo-200 rounded-lg">
                 <p className="text-sm font-semibold text-indigo-800">📝 Generate Guest Invoice</p>
                 <p className="text-xs text-indigo-600 mb-2">Create the official fee breakdown for the guest to pay manually.</p>
@@ -570,7 +572,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             )}
 
             {/* Accountant Payment Fields — guest bookings only */}
-            {isAccountantStaff && selectedRequest?.user?.role === 'guest' && (
+            {isAccountantStaff && (selectedRequest?.user?.role === 'guest' || selectedRequest?.activityType === 'guest') && (
               <div className="space-y-3 p-3 bg-blue-50 border border-blue-200 rounded-lg">
                 <p className="text-sm font-semibold text-blue-800">💰 Record Manual Payment Evidence</p>
                 

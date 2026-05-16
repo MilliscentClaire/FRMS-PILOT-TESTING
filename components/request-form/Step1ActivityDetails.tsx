@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Plus, Trash2, Search, ChevronDown } from 'lucide-react';
+import { Plus, Trash2, Search, ChevronDown, AlertTriangle } from 'lucide-react';
 import { Label } from '../ui/label';
 import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
@@ -13,6 +13,7 @@ import { Separator } from '../ui/separator';
 import type { User } from '../../App';
 import type { InvitedPerson } from './types';
 import { internalActivityTypes, guestActivityTypes } from './constants';
+import { isPhHoliday, isWeekend, isAfterHours } from '../../lib/philippineHolidays';
 
 interface Step1Props {
   isGuestUser: boolean;
@@ -59,6 +60,8 @@ interface Step1Props {
   setContactEmail: (val: string) => void;
   adviserName?: string;
   setAdviserName?: (val: string) => void;
+  isFundraising?: boolean;
+  setIsFundraising?: (val: boolean) => void;
 }
 
 export function Step1ActivityDetails({
@@ -70,7 +73,8 @@ export function Step1ActivityDetails({
   invitedPersons, addInvitedPerson, updateInvitedPerson, removeInvitedPerson,
   requestingDept, setRequestingDept, requestingOrg, setRequestingOrg, customOrganization, setCustomOrganization,
   participants, setParticipants, contactPerson, setContactPerson, contactPhone, setContactPhone,
-  contactEmail, setContactEmail, adviserName, setAdviserName
+  contactEmail, setContactEmail, adviserName, setAdviserName,
+  isFundraising = false, setIsFundraising
 }: Step1Props) {
   const [orgsList, setOrgsList] = useState<{type: string, name: string}[]>([]);
   const [isOtherDeptOrg, setIsOtherDeptOrg] = useState(false);
@@ -183,6 +187,34 @@ export function Step1ActivityDetails({
         </Select>
       </div>
 
+      {/* Fundraising checkbox — only for Student Sponsored */}
+      {activityType === 'student' && setIsFundraising && (
+        <div className="p-4 rounded-lg border border-zinc-200 bg-zinc-50 space-y-2">
+          <div className="flex items-start gap-3">
+            <Checkbox
+              id="isFundraising"
+              checked={isFundraising}
+              onCheckedChange={(v) => setIsFundraising(!!v)}
+              className="mt-0.5"
+            />
+            <div>
+              <Label htmlFor="isFundraising" className="cursor-pointer font-medium text-zinc-900">
+                This is a <span className="text-[#C41E3A]">fundraising activity</span> (Student-Sponsored)
+              </Label>
+              <p className="text-xs text-zinc-500 mt-0.5">
+                Per Rule 7 of UNC General Guidelines — fundraising activities are subject to facility fees and require Chief Financial Officer (CFO) payment verification before final approval.
+              </p>
+            </div>
+          </div>
+          {isFundraising && (
+            <div className="ml-7 mt-1 flex items-center gap-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+              <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
+              <span>Your approval route will include a <strong>CFO payment verification step</strong> (6 stages total).</span>
+            </div>
+          )}
+        </div>
+      )}
+
       {activityType === 'student' && setAdviserName && (
         <div className="space-y-2" ref={adviserRef}>
           <Label htmlFor="adviserSearch">
@@ -235,7 +267,25 @@ export function Step1ActivityDetails({
         </div>
       )}
 
-      {isGuestUser && (
+      {/* Night / Holiday Warning */}
+      {(() => {
+        const firstDate = selectedDates[0];
+        const holiday = firstDate ? isPhHoliday(firstDate) : null;
+        const weekend = firstDate ? isWeekend(firstDate) : false;
+        const afterHrs = isAfterHours(timeStart);
+        if (!holiday && !weekend && !afterHrs) return null;
+        return (
+          <div className="flex items-start gap-3 p-3 bg-amber-50 border border-amber-200 rounded-lg">
+            <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+            <div className="text-sm text-amber-800 space-y-0.5">
+              {holiday && <p><strong>{holiday.name}</strong> ({holiday.type === 'regular' ? 'Regular Holiday' : 'Special Non-Working Day'}) — extra approval may apply.</p>}
+              {weekend && !holiday && <p><strong>Weekend reservation</strong> — confirm availability with GBMO before submitting.</p>}
+              {afterHrs && <p><strong>Night/after-hours reservation</strong> — per guidelines, participants must remain inside the venue. Loitering is prohibited.</p>}
+            </div>
+          </div>
+        );
+      })()}
+
         <div className="space-y-4 p-4 border rounded-lg bg-gray-50">
           <h4 className="font-medium text-gray-900 border-b pb-2 mb-4">Contact Information</h4>
           
