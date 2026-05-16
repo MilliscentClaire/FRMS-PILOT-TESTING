@@ -379,7 +379,7 @@ function App() {
           <Route path="/dashboard" element={
             (currentUser.role === 'staff' && currentUser.subtype === 'accountant')
               ? <Navigate to="/payments" replace />
-              : (currentUser.role === 'staff' && currentUser.subtype !== 'venue_coordinator')
+              : (currentUser.role === 'staff' && !['venue_coordinator', 'safety_officer'].includes(currentUser.subtype || ''))
               ? <StaffDashboard currentUser={currentUser} />
               : <Dashboard currentUser={currentUser} onNavigate={(p) => navigate(`/${p}`)} />
           } />

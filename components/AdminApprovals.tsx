@@ -364,10 +364,10 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
 
           {/* Current Stage Info */}
           {request.status === 'pending' && currentStageData && (
-            <div className="bg-blue-50 border border-blue-200 p-3 rounded-lg">
-              <div className="flex items-start justify-between">
-                <div className="text-sm space-y-1">
-                  <p className="font-medium text-blue-900">
+            <div className="bg-blue-50 border border-blue-200 p-3 rounded-lg overflow-hidden">
+              <div className="flex items-start justify-between gap-2 flex-wrap">
+                <div className="text-sm space-y-1 min-w-0 flex-1">
+                  <p className="font-medium text-blue-900 break-words">
                     Stage {currentStageIndex} of {request.workflowStages.length}: {currentStageData.stageName}
                   </p>
                   <p className="text-blue-700 text-xs">
@@ -375,7 +375,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                   </p>
                 </div>
                 {canApprove && (
-                  <Badge className="bg-green-100 text-green-800 border-green-300">
+                  <Badge className="bg-green-100 text-green-800 border-green-300 shrink-0">
                     Your Turn
                   </Badge>
                 )}
