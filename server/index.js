@@ -103,17 +103,32 @@ app.post('/api/login', async (req, res) => {
       return res.status(401).json({ error: 'Invalid role selected for this account' });
     }
 
-    const validPassword = await bcrypt.compare(password, user.passwordHash);
-    if (!validPassword) {
-      return res.status(401).json({ error: 'Invalid credentials' });
+    if (!user.isVerified) {
+      return res.status(403).json({ error: 'Account pending Admin approval. Please contact the GBMO.' });
     }
 
+    // Sign JWT — same shape as api/login.ts (Vercel)
+    const token = jwt.sign(
+      {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+        subtype: user.subtype,   // ← critical for role-based UI
+        name: user.name,
+        department: user.department,
+      },
+      JWT_SECRET,
+      { expiresIn: '8h' }
+    );
+
     res.json({
+      token,
       user: {
         id: user.id,
         name: user.name,
         email: user.email,
         role: user.role,
+        subtype: user.subtype,        // ← was MISSING — this caused the "Support Staff" bug
         department: user.department,
       },
     });
@@ -122,6 +137,7 @@ app.post('/api/login', async (req, res) => {
     res.status(500).json({ error: 'Internal server error' });
   }
 });
+
 
 // POST /api/users - Registration Endpoint
 app.post('/api/users', async (req, res) => {
