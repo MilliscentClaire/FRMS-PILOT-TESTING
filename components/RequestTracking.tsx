@@ -476,16 +476,17 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
 
       {/* Request Details Dialog */}
       <Dialog open={showDetailsDialog} onOpenChange={setShowDetailsDialog}>
-        <DialogContent className="max-w-4xl max-h-[80vh] overflow-y-auto">
-          <DialogHeader>
+        <DialogContent className="w-[95vw] max-w-3xl max-h-[90dvh] flex flex-col p-0 overflow-hidden">
+          <DialogHeader className="p-6 pb-3 shrink-0 border-b border-gray-100">
             <DialogTitle>Request Details</DialogTitle>
             <DialogDescription>
               Full information about your facility reservation request
             </DialogDescription>
           </DialogHeader>
           
+          <div className="flex-1 overflow-y-auto p-6 pt-4">
           {selectedRequest && (
-            <div className="space-y-6 py-4">
+            <div className="space-y-6 py-2">
               {/* Status Badge */}
               <div className="flex items-center justify-between">
                 <h3 className="font-medium">Status</h3>
@@ -564,8 +565,9 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
               </div>
             </div>
           )}
+          </div>
 
-          <DialogFooter>
+          <DialogFooter className="p-6 pt-3 shrink-0 border-t border-gray-100 bg-white">
             {selectedRequest && selectedRequest.status === 'pending' && (
               <>
                 <Button 

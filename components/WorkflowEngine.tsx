@@ -82,7 +82,7 @@ export class WorkflowEngine {
     ];
   }
 
-  /** Guest 6-stage chain: same 5 + payment verification before final VP sign-off */
+  /** Guest 5-stage chain: Safety → Venue Coord → GBMO Superintendent → Accountant (payment) → VP Admin (final) */
   private generateGuestApprovalChain(): ApprovalStageDefinition[] {
     return [
       {
@@ -92,34 +92,28 @@ export class WorkflowEngine {
         priority: 0,
       },
       {
-        roleType: 'initial-faculty',
-        stageName: 'Dean / Department Head',
-        approver: { id: 'dean-dept-head', name: 'Dean / Department Head', role: 'Dean / Department Head', email: 'coordinator.sa@unc.edu.ph' },
-        priority: 1,
-      },
-      {
         roleType: 'venue-coordinator',
         stageName: 'Venue Coordinator (GBMO Staff)',
         approver: { id: 'venue-coordinator', name: 'Venue Coordinator', role: 'Venue Coordinator', email: 'coord.sportspalace@unc.edu.ph' },
-        priority: 2,
+        priority: 1,
       },
       {
         roleType: 'final-admin',
         stageName: 'Grounds and Buildings Superintendent (Initial Check)',
         approver: { id: 'admin-gbmo', name: 'Engr. Christian R. Encila', role: 'Grounds and Buildings Superintendent', email: 'admin.gbmo@unc.edu.ph' },
-        priority: 3,
+        priority: 2,
       },
       {
         roleType: 'accountant',
-        stageName: 'Chief Financial Officer (Payment Verification)',
-        approver: { id: 'accountant', name: 'Sheryl M. Bascuña', role: 'Chief Financial Officer', email: 'accountant@unc.edu.ph' },
-        priority: 4,
+        stageName: 'University Accountant (Payment Verification)',
+        approver: { id: 'accountant', name: 'Sheryl M. Bascuña', role: 'University Accountant', email: 'accountant@unc.edu.ph' },
+        priority: 3,
       },
       {
         roleType: 'vp-admin',
         stageName: 'VP for Administration & Auxiliary Services (Final Confirmation)',
         approver: { id: 'vp-admin', name: 'Engr. Leon B. Palmiero IV', role: 'VP for Administration & Auxiliary Services', email: 'admin.vp@unc.edu.ph' },
-        priority: 5,
+        priority: 4,
       },
     ];
   }

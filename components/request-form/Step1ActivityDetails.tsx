@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { Plus, Trash2, Search, ChevronDown } from 'lucide-react';
 import { Label } from '../ui/label';
 import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
@@ -75,6 +75,44 @@ export function Step1ActivityDetails({
   const [orgsList, setOrgsList] = useState<{type: string, name: string}[]>([]);
   const [isOtherDeptOrg, setIsOtherDeptOrg] = useState(false);
 
+  // Adviser searchable dropdown state
+  const [facultyList, setFacultyList] = useState<{id: string, name: string, department: string, subtype: string}[]>([]);
+  const [adviserSearch, setAdviserSearch] = useState('');
+  const [adviserDropdownOpen, setAdviserDropdownOpen] = useState(false);
+  const adviserRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    // Fetch faculty users for adviser dropdown
+    fetch('/api/users')
+      .then(r => r.json())
+      .then((data: any[]) => {
+        if (Array.isArray(data)) {
+          setFacultyList(
+            data
+              .filter(u => u.role === 'faculty')
+              .map(u => ({ id: u.id, name: u.name, department: u.department || '', subtype: u.subtype || '' }))
+          );
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Close adviser dropdown on outside click
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (adviserRef.current && !adviserRef.current.contains(e.target as Node)) {
+        setAdviserDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
+
+  const filteredFaculty = facultyList.filter(f =>
+    f.name.toLowerCase().includes(adviserSearch.toLowerCase()) ||
+    f.department.toLowerCase().includes(adviserSearch.toLowerCase())
+  );
+
   useEffect(() => {
     try {
       if (currentUser.organizations) {
@@ -146,16 +184,51 @@ export function Step1ActivityDetails({
       </div>
 
       {activityType === 'student' && setAdviserName && (
-        <div className="space-y-2">
-          <Label htmlFor="adviserName">
+        <div className="space-y-2" ref={adviserRef}>
+          <Label htmlFor="adviserSearch">
             Name of Adviser <span className="text-red-600">*</span>
           </Label>
-          <Input
-            id="adviserName"
-            value={adviserName || ''}
-            onChange={(e) => setAdviserName(e.target.value)}
-            placeholder="Dr. Jane Doe"
-          />
+          {/* Searchable Adviser Dropdown */}
+          <div className="relative">
+            <div
+              className="flex items-center border border-zinc-200 rounded-md px-3 h-11 cursor-pointer bg-white hover:border-zinc-400 focus-within:ring-2 focus-within:ring-[#C41E3A] focus-within:ring-offset-1"
+              onClick={() => setAdviserDropdownOpen(true)}
+            >
+              <Search className="w-4 h-4 text-gray-400 mr-2 flex-shrink-0" />
+              <input
+                id="adviserSearch"
+                className="flex-1 outline-none bg-transparent text-sm placeholder:text-gray-400"
+                placeholder={adviserName || 'Search by name or department...'}
+                value={adviserDropdownOpen ? adviserSearch : (adviserName || '')}
+                onChange={e => { setAdviserSearch(e.target.value); setAdviserDropdownOpen(true); }}
+                onFocus={() => setAdviserDropdownOpen(true)}
+                autoComplete="off"
+              />
+              <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />
+            </div>
+            {adviserDropdownOpen && (
+              <div className="absolute z-50 mt-1 w-full bg-white border border-zinc-200 rounded-md shadow-lg max-h-52 overflow-y-auto">
+                {filteredFaculty.length === 0 ? (
+                  <p className="px-4 py-3 text-sm text-gray-500">No faculty found</p>
+                ) : (
+                  filteredFaculty.map(f => (
+                    <div
+                      key={f.id}
+                      className="px-4 py-2.5 hover:bg-rose-50 cursor-pointer border-b border-gray-50 last:border-0"
+                      onClick={() => {
+                        setAdviserName(f.name);
+                        setAdviserSearch('');
+                        setAdviserDropdownOpen(false);
+                      }}
+                    >
+                      <p className="text-sm font-medium text-gray-900">{f.name}</p>
+                      <p className="text-xs text-gray-500">{f.department}{f.subtype === 'dean' ? ' · Dean' : f.subtype === 'sac' ? ' · SAC Coordinator' : ' · Faculty'}</p>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
           <p className="text-xs text-gray-500">
             The Adviser should be present during the whole duration of the activity and recommends its approval.
           </p>
