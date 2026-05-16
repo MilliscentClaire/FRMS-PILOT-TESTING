@@ -116,7 +116,7 @@ export function RequestForm({ currentUser }: RequestFormProps) {
   const initialDept = getMappedDepartment(currentUser.department);
   const [requestingDept, setRequestingDept] = useState(initialDept);
   const [requestingOrg, setRequestingOrg] = useState('');
-  const [customOrganization, setCustomOrganization] = useState(initialDept === 'Others' && currentUser.department !== 'School of Law' ? (currentUser.department || '') : '');
+  const [customOrganization, setCustomOrganization] = useState('');
   const [participants, setParticipants] = useState('');
   
   // Guest user specific fields
@@ -400,7 +400,7 @@ const confirmSubmit = async () => {
 
   const handleSubmit = async (): Promise<boolean> => {
     const facilityValue = getVenueDisplay();
-    const finalOrganization = requestingDept === 'Others' ? customOrganization : requestingDept;
+    const finalOrganization = (requestingDept === 'Others' || requestingDept === 'External Organization') ? customOrganization : requestingDept;
     
     // Generate dynamic approval workflow based on request data
     const workflowChain = workflowEngine.generateApprovalChain({
