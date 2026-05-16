@@ -310,28 +310,40 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
                 <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1">Staff</p>
                 <div className="space-y-1">
                   <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
-                    <span className="font-semibold">Chief Financial Officer</span>
-                    <span>accountant@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                    <span className="font-semibold">Accountant</span>
+                    <span>accountant@unc.edu.ph / <code className="text-rose-600 font-bold">accountant123</code></span>
                   </div>
                   <div className="flex justify-between px-3 py-2">
                     <span className="font-semibold">Venue Coord.</span>
-                    <span>coordinator.venue@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                    <span>coord.sportspalace@unc.edu.ph / <code className="text-rose-600 font-bold">coord123</code></span>
                   </div>
                   <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
                     <span className="font-semibold">Safety Officer</span>
-                    <span>safety@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                    <span>safety.officer@unc.edu.ph / <code className="text-rose-600 font-bold">safety123</code></span>
                   </div>
                   <div className="flex justify-between px-3 py-2">
-                    <span className="font-semibold">Technical</span>
-                    <span>technical@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                    <span className="font-semibold">ICT Technician</span>
+                    <span>staff.ict@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
                   </div>
                   <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
                     <span className="font-semibold">Janitorial</span>
-                    <span>janitorial@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                    <span>staff.janitorial@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
                   </div>
                   <div className="flex justify-between px-3 py-2">
                     <span className="font-semibold">Security</span>
-                    <span>security@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                    <span>staff.security@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                  </div>
+                  <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
+                    <span className="font-semibold">Electrician</span>
+                    <span>staff.electrician@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                  </div>
+                  <div className="flex justify-between px-3 py-2">
+                    <span className="font-semibold">Sound Operator</span>
+                    <span>staff.sound@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                  </div>
+                  <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
+                    <span className="font-semibold">Generator</span>
+                    <span>staff.generator@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
                   </div>
                 </div>
               </div>
@@ -356,7 +368,7 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
                 <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1">Guest</p>
                 <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
                   <span className="font-semibold">External</span>
-                  <span>guest@gmail.com / <code className="text-rose-600 font-bold">guest123</code></span>
+                  <span>guest@example.com / <code className="text-rose-600 font-bold">guest123</code></span>
                 </div>
               </div>
             </div>
