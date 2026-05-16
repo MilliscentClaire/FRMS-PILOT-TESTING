@@ -2,7 +2,9 @@ import { fetchWithAuth } from '../lib/apiClient';
 import { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Badge } from './ui/badge';
-import { Bell, Calendar, Clock, MapPin, Users, CheckCircle } from 'lucide-react';
+import { Button } from './ui/button';
+import { Bell, Calendar, Clock, MapPin, Users, CheckCircle, Shield, AlertCircle, ChevronRight } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import type { User } from '../App';
 
 interface StaffDashboardProps {
@@ -11,6 +13,7 @@ interface StaffDashboardProps {
 
 const SUBTYPE_LABELS: Record<string, string> = {
   venue_coordinator: 'Venue Coordinator',
+  safety_officer: 'Safety Officer',
   technical: 'Technical Services',
   janitorial: 'Janitorial Services',
   security: 'Security',
@@ -23,20 +26,37 @@ const SUBTYPE_LABELS: Record<string, string> = {
 
 export function StaffDashboard({ currentUser }: StaffDashboardProps) {
   const [assignments, setAssignments] = useState<any[]>([]);
+  const [pendingApprovals, setPendingApprovals] = useState<number>(0);
   const [loading, setLoading] = useState(true);
+  const navigate = useNavigate();
+
+  const isSafetyOfficer = currentUser.subtype === 'safety_officer';
 
   useEffect(() => {
-    // Fetch bookings where personnel includes this user's subtype
     fetchWithAuth('/api/bookings')
       .then(r => r.json())
       .then(data => {
         if (!Array.isArray(data)) { setLoading(false); return; }
-        const mySubtype = currentUser.subtype;
-        const relevant = data.filter((b: any) => {
-          if (!b.personnel || !Array.isArray(b.personnel)) return false;
-          return b.personnel.some((p: any) => p.role === mySubtype);
-        });
-        setAssignments(relevant);
+
+        if (isSafetyOfficer) {
+          // Count requests at Stage 1 waiting for safety officer
+          const waiting = data.filter((b: any) => {
+            if (b.status !== 'pending') return false;
+            const stages = b.workflowStages || [];
+            return stages.some((s: any) =>
+              s.status === 'pending' &&
+              (s.roleType === 'safety-officer' || (s.stageName || '').toLowerCase().includes('safety'))
+            );
+          });
+          setPendingApprovals(waiting.length);
+        } else {
+          const mySubtype = currentUser.subtype;
+          const relevant = data.filter((b: any) => {
+            if (!b.personnel || !Array.isArray(b.personnel)) return false;
+            return b.personnel.some((p: any) => p.role === mySubtype);
+          });
+          setAssignments(relevant);
+        }
       })
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -55,11 +75,99 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
     }
   };
 
-  if (loading) return <div className="text-center py-12 text-gray-500">Loading your assignments...</div>;
+  if (loading) return <div className="text-center py-12 text-gray-500">Loading...</div>;
 
+  // ── SAFETY OFFICER DASHBOARD ─────────────────────────────────────────────
+  if (isSafetyOfficer) {
+    return (
+      <div className="space-y-6">
+        <div className="bg-gradient-to-r from-[#C41E3A] to-[#8B1538] rounded-2xl p-6 text-white">
+          <div className="flex items-center gap-4">
+            <div className="w-14 h-14 rounded-full bg-white/20 flex items-center justify-center">
+              <Shield className="w-7 h-7" />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold">{currentUser.name}</h2>
+              <p className="text-white/80 text-sm">Safety Officer · {currentUser.department}</p>
+            </div>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-4">
+            <div className="bg-white/10 rounded-xl p-3 text-center">
+              <div className="text-2xl font-bold">{pendingApprovals}</div>
+              <div className="text-xs text-white/70 mt-0.5">Awaiting Your Review</div>
+            </div>
+            <div className="bg-white/10 rounded-xl p-3 text-center">
+              <div className="text-2xl font-bold">Stage 1</div>
+              <div className="text-xs text-white/70 mt-0.5">Your Position</div>
+            </div>
+          </div>
+        </div>
+
+        {/* Approvals CTA */}
+        <Card className={`border-2 ${pendingApprovals > 0 ? 'border-amber-400 bg-amber-50' : 'border-green-200 bg-green-50'}`}>
+          <CardContent className="pt-4 pb-4">
+            <div className="flex items-start gap-3">
+              {pendingApprovals > 0
+                ? <AlertCircle className="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0" />
+                : <CheckCircle className="w-5 h-5 text-green-600 mt-0.5 flex-shrink-0" />
+              }
+              <div className="flex-1">
+                <p className="text-sm font-semibold text-gray-900">
+                  {pendingApprovals > 0
+                    ? `${pendingApprovals} request${pendingApprovals > 1 ? 's' : ''} awaiting your safety compliance review`
+                    : 'No pending requests — all clear!'}
+                </p>
+                <p className="text-sm text-gray-600 mt-0.5">
+                  As Stage 1 Safety Officer, you are the first approver. All new requests must pass your safety compliance check before proceeding.
+                </p>
+              </div>
+            </div>
+            <Button
+              onClick={() => navigate('/approvals')}
+              className={`mt-3 w-full text-white ${pendingApprovals > 0 ? 'bg-amber-600 hover:bg-amber-700' : 'bg-gray-500 hover:bg-gray-600'}`}
+            >
+              <Shield className="w-4 h-4 mr-2" />
+              {pendingApprovals > 0 ? `Review Pending Requests (${pendingApprovals})` : 'Go to Approvals'}
+              <ChevronRight className="w-4 h-4 ml-auto" />
+            </Button>
+          </CardContent>
+        </Card>
+
+        {/* Workflow overview */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Shield className="w-5 h-5 text-[#C41E3A]" />
+              Approval Workflow — Your Role
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="text-sm text-gray-600 space-y-3">
+            {[
+              { step: 1, label: 'Safety Officer (You)', desc: 'Reviews safety compliance', active: true },
+              { step: 2, label: 'Dean / Department Head', desc: 'Academic approval' },
+              { step: 3, label: 'Venue Coordinator', desc: 'Facility scheduling' },
+              { step: 4, label: 'GBMO Superintendent', desc: 'Final admin approval' },
+              { step: 5, label: 'VP for Administration', desc: 'Final sign-off' },
+            ].map(item => (
+              <div key={item.step} className="flex items-start gap-3">
+                <span className={`w-6 h-6 rounded-full text-xs flex items-center justify-center font-bold flex-shrink-0 mt-0.5 ${item.active ? 'bg-[#C41E3A] text-white' : 'bg-gray-200 text-gray-600'}`}>
+                  {item.step}
+                </span>
+                <div>
+                  <p className={`font-medium ${item.active ? 'text-[#C41E3A]' : 'text-gray-700'}`}>{item.label}</p>
+                  <p className="text-xs text-gray-500">{item.desc}</p>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  // ── SUPPORT STAFF DASHBOARD ───────────────────────────────────────────────
   return (
     <div className="space-y-6">
-      {/* Welcome */}
       <div className="bg-gradient-to-r from-[#C41E3A] to-[#8B1538] rounded-2xl p-6 text-white">
         <div className="flex items-center gap-4">
           <div className="w-14 h-14 rounded-full bg-white/20 flex items-center justify-center text-2xl font-bold">
@@ -86,7 +194,6 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
         </div>
       </div>
 
-      {/* Info Banner */}
       <Card className="border-blue-200 bg-blue-50">
         <CardContent className="pt-4 pb-4">
           <div className="flex items-start gap-3">
@@ -94,7 +201,7 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
             <div>
               <p className="text-sm font-medium text-blue-900">Notification-Only Role</p>
               <p className="text-sm text-blue-700 mt-0.5">
-                As {subtypeLabel}, you are automatically notified when your services are required for an event. 
+                As {subtypeLabel}, you are automatically notified when your services are required for an event.
                 No approval action is needed from you — just show up and be ready!
               </p>
             </div>
@@ -102,7 +209,6 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
         </CardContent>
       </Card>
 
-      {/* Upcoming Assignments */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Calendar className="w-5 h-5 text-[#C41E3A]" /> Upcoming Assignments</CardTitle>
@@ -136,7 +242,6 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
                         <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5" />{start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} – {end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                         <span className="flex items-center gap-1"><Users className="w-3.5 h-3.5" />{event.expectedAttendees} attendees</span>
                       </div>
-                      <p className="text-xs text-gray-400 mt-1">Requested by: {event.user?.name} ({event.user?.department})</p>
                     </div>
                   </div>
                 );
@@ -146,12 +251,9 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
         </CardContent>
       </Card>
 
-      {/* Past Assignments */}
       {past.length > 0 && (
         <Card>
-          <CardHeader>
-            <CardTitle className="text-gray-500">Past Assignments</CardTitle>
-          </CardHeader>
+          <CardHeader><CardTitle className="text-gray-500">Past Assignments</CardTitle></CardHeader>
           <CardContent>
             <div className="space-y-2">
               {past.slice(0, 5).map(event => (
