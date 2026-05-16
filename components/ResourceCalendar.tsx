@@ -1,0 +1,250 @@
+import { fetchWithAuth } from '../lib/apiClient';
+import { useState, useEffect } from 'react';
+import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
+import { Button } from './ui/button';
+import { Badge } from './ui/badge';
+import { ChevronLeft, ChevronRight, CheckCircle, Clock, AlertTriangle } from 'lucide-react';
+import { toast } from 'sonner';
+import type { User } from '../App';
+
+interface ResourceCalendarProps {
+  currentUser: User;
+}
+
+interface EquipmentReq {
+  id: string;
+  quantityRequested: number;
+  status: string;
+  equipment: { name: string };
+  reservation: {
+    purpose: string;
+    timeStart: string;
+    timeEnd: string;
+    facility: { name: string };
+    user: { name: string };
+  };
+}
+
+export function ResourceCalendar({ currentUser }: ResourceCalendarProps) {
+  const [currentMonth, setCurrentMonth] = useState<Date>(new Date());
+  const [requests, setRequests] = useState<EquipmentReq[]>([]);
+  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
+
+  const fetchRequests = async () => {
+    try {
+      const res = await fetchWithAuth('/api/equipment-requests');
+      if (res.ok) {
+        const data = await res.json();
+        // Only keep approved/issued/returned/etc, basically not rejected/pending events
+        // But the equipment-requests endpoint returns requests for active reservations
+        setRequests(data);
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  useEffect(() => {
+    fetchRequests();
+  }, []);
+
+  const getDaysInMonth = (date: Date) => {
+    const year = date.getFullYear();
+    const month = date.getMonth();
+    const firstDay = new Date(year, month, 1);
+    const lastDay = new Date(year, month + 1, 0);
+    const days = [];
+    
+    // Add empty slots for days before the 1st
+    for (let i = 0; i < firstDay.getDay(); i++) {
+      days.push(null);
+    }
+    
+    for (let i = 1; i <= lastDay.getDate(); i++) {
+      days.push(new Date(year, month, i));
+    }
+    
+    return days;
+  };
+
+  const nextMonth = () => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1));
+  const prevMonth = () => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1));
+
+  const isSameDay = (d1: Date, d2: Date) => {
+    return d1.getFullYear() === d2.getFullYear() &&
+           d1.getMonth() === d2.getMonth() &&
+           d1.getDate() === d2.getDate();
+  };
+
+  const handleReturnResource = async (id: string, condition: 'returned_good' | 'returned_damaged') => {
+    try {
+      const res = await fetchWithAuth('/api/equipment-requests', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id, 
+          status: condition,
+          performedBy: currentUser.email,
+        }),
+      });
+      if (res.ok) {
+        toast.success(condition === 'returned_good' ? 'Resource marked as returned (Good)' : 'Resource marked as returned (Damaged)');
+        fetchRequests();
+      } else {
+        toast.error('Failed to update status');
+      }
+    } catch (e) {
+      toast.error('Network error');
+    }
+  };
+
+  const selectedDayRequests = requests.filter(r => {
+    const d = new Date(r.reservation.timeStart);
+    return isSameDay(d, selectedDate);
+  });
+
+  return (
+    <div className="max-w-6xl mx-auto space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-serif text-[#1e1b1e]">Resource Return Tracker</h1>
+          <p className="text-gray-500 mt-1">Track and manage resources used on specific dates</p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Calendar */}
+        <Card className="lg:col-span-2">
+          <CardHeader className="flex flex-row items-center justify-between py-4">
+            <CardTitle className="text-lg">
+              {currentMonth.toLocaleString('default', { month: 'long', year: 'numeric' })}
+            </CardTitle>
+            <div className="flex gap-2">
+              <Button variant="outline" size="icon" onClick={prevMonth}><ChevronLeft className="h-4 w-4" /></Button>
+              <Button variant="outline" size="icon" onClick={nextMonth}><ChevronRight className="h-4 w-4" /></Button>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-7 gap-1 text-center font-medium text-sm text-gray-500 mb-2">
+              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => <div key={d}>{d}</div>)}
+            </div>
+            <div className="grid grid-cols-7 gap-1">
+              {getDaysInMonth(currentMonth).map((date, i) => {
+                if (!date) return <div key={`empty-${i}`} className="p-2 border border-transparent" />;
+                
+                const dayRequests = requests.filter(r => isSameDay(new Date(r.reservation.timeStart), date));
+                const pendingReturns = dayRequests.filter(r => !r.status.startsWith('returned'));
+                const hasPending = pendingReturns.length > 0;
+                
+                const isSelected = isSameDay(date, selectedDate);
+                const isToday = isSameDay(date, new Date());
+
+                return (
+                  <div
+                    key={date.toISOString()}
+                    onClick={() => setSelectedDate(date)}
+                    className={`min-h-[80px] p-2 border rounded-md cursor-pointer transition-colors ${
+                      isSelected ? 'border-rose-500 ring-1 ring-rose-500 bg-rose-50' : 'border-gray-200 hover:bg-gray-50'
+                    } ${isToday ? 'bg-blue-50' : ''}`}
+                  >
+                    <div className="flex justify-between items-start">
+                      <span className={`font-medium ${isToday ? 'text-blue-600' : ''} ${isSelected ? 'text-rose-600' : ''}`}>
+                        {date.getDate()}
+                      </span>
+                      {hasPending && (
+                        <span className="flex h-2 w-2 rounded-full bg-yellow-500"></span>
+                      )}
+                    </div>
+                    {dayRequests.length > 0 && (
+                      <div className="mt-1 text-xs text-left">
+                        <div className="text-gray-600 font-semibold">{dayRequests.length} items</div>
+                        {hasPending && <div className="text-yellow-600">{pendingReturns.length} pending</div>}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Selected Date Details */}
+        <Card className="h-fit">
+          <CardHeader className="bg-gray-50 border-b">
+            <CardTitle className="text-lg flex items-center gap-2">
+              <Clock className="w-5 h-5 text-gray-500" />
+              {selectedDate.toLocaleDateString('default', { month: 'short', day: 'numeric', year: 'numeric' })}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="max-h-[600px] overflow-y-auto p-4 space-y-4">
+              {selectedDayRequests.length === 0 ? (
+                <div className="text-center text-gray-500 py-8">
+                  No resources requested for this date.
+                </div>
+              ) : (
+                selectedDayRequests.map(req => {
+                  const isReturned = req.status.startsWith('returned');
+                  return (
+                    <div key={req.id} className={`p-4 rounded-lg border ${isReturned ? 'bg-gray-50 border-gray-200' : 'bg-white border-yellow-200 shadow-sm'}`}>
+                      <div className="flex justify-between items-start mb-2">
+                        <div>
+                          <h4 className="font-semibold text-gray-900">{req.equipment.name} <span className="text-gray-500 text-sm">(x{req.quantityRequested})</span></h4>
+                          <p className="text-xs text-gray-500">{req.reservation.facility.name}</p>
+                        </div>
+                        {(() => {
+                          const resStatus = req.reservation.status as any; // pending, approved, rejected, etc.
+                          const reqStatus = req.status; // pending, issued, returned_good, returned_damaged
+                          
+                          if (resStatus === 'rejected' || resStatus === 'cancelled') {
+                            return <Badge className="bg-gray-100 text-gray-500">Cancelled/Rejected</Badge>;
+                          }
+                          if (reqStatus === 'returned_good') {
+                            return <Badge className="bg-green-100 text-green-800">Returned (Good)</Badge>;
+                          }
+                          if (reqStatus === 'returned_damaged') {
+                            return <Badge className="bg-red-100 text-red-800">Returned (Damaged)</Badge>;
+                          }
+                          if (resStatus === 'pending') {
+                            return <Badge className="bg-blue-100 text-blue-800">Pending Approval</Badge>;
+                          }
+                          // If approved, but not returned
+                          const now = new Date();
+                          const endTime = new Date(req.reservation.timeEnd);
+                          if (now > endTime) {
+                            return <Badge className="bg-orange-100 text-orange-800">Not Returned (Overdue)</Badge>;
+                          }
+                          return <Badge className="bg-yellow-100 text-yellow-800">Currently Used / Reserved</Badge>;
+                        })()}
+                      </div>
+                      <div className="text-xs text-gray-600 mb-3">
+                        <span className="font-medium">Event:</span> {req.reservation.purpose}
+                        <br/>
+                        <span className="font-medium">Status:</span> <span className="capitalize">{req.reservation.status}</span>
+                        <br/>
+                        <span className="font-medium">Requester:</span> {req.reservation.user.name}
+                        <br/>
+                        <span className="font-medium">Time:</span> {new Date(req.reservation.timeStart).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})} - {new Date(req.reservation.timeEnd).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
+                      </div>
+
+                      {!isReturned && (
+                        <div className="flex gap-2 mt-2 pt-3 border-t">
+                          <Button size="sm" className="w-full bg-green-600 hover:bg-green-700" onClick={() => handleReturnResource(req.id, 'returned_good')}>
+                            <CheckCircle className="w-4 h-4 mr-1" /> Good
+                          </Button>
+                          <Button size="sm" variant="outline" className="w-full border-red-200 text-red-600 hover:bg-red-50" onClick={() => handleReturnResource(req.id, 'returned_damaged')}>
+                            <AlertTriangle className="w-4 h-4 mr-1" /> Damaged
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}

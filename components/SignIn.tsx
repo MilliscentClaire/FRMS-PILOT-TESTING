@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { toast } from 'sonner';
 import type { User, UserRole } from '../App';
+import { Eye, EyeOff, Lock, User as UserIcon, RefreshCw, KeyRound, X } from 'lucide-react';
 import imgSealOfUniversityOfNuevaCaceres1 from '../imports/asset/seal.png';
 import imgUnsplashEVgsAbL51Rk from '../imports/asset/cover.jpg';
 import { ForgotPassword } from './ForgotPassword';
@@ -18,6 +19,7 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [isForgotPasswordOpen, setIsForgotPasswordOpen] = useState(false);
+  const [showDemoAccounts, setShowDemoAccounts] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -164,97 +166,18 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
           </form>
         </div>
 
-        {/* Demo Credentials */}
-        <div className="mt-6 bg-white/50 backdrop-blur-sm border border-zinc-200 rounded-xl p-4 w-full max-w-[420px] shadow-sm">
-          <p className="text-xs text-zinc-500 mb-3 font-semibold uppercase tracking-wider text-center">
-            Demo Accounts for Prototype
-          </p>
-          <div className="space-y-2 text-[11px] text-zinc-600">
-            {/* Student */}
-            <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest px-1">Student</p>
-            <div className="flex justify-between px-2 py-1 bg-zinc-50 rounded">
-              <span className="font-semibold">College</span>
-              <span>student@unc.edu.ph / <code className="text-rose-600">student123</code></span>
-            </div>
-            <div className="flex justify-between px-2 py-1">
-              <span className="font-semibold">JHS</span>
-              <span>student.jhs@unc.edu.ph / <code className="text-rose-600">student123</code></span>
-            </div>
-            <div className="flex justify-between px-2 py-1 bg-zinc-50 rounded">
-              <span className="font-semibold">SHS</span>
-              <span>student.shs@unc.edu.ph / <code className="text-rose-600">student123</code></span>
-            </div>
-
-            {/* Faculty */}
-            <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest px-1 pt-1">Faculty</p>
-            <div className="flex justify-between px-2 py-1 bg-zinc-50 rounded">
-              <span className="font-semibold">SAC</span>
-              <span>coordinator.sa@unc.edu.ph / <code className="text-rose-600">faculty123</code></span>
-            </div>
-            <div className="flex justify-between px-2 py-1">
-              <span className="font-semibold">Dean (CS)</span>
-              <span>dean.cs@unc.edu.ph / <code className="text-rose-600">faculty123</code></span>
-            </div>
-            <div className="flex justify-between px-2 py-1 bg-zinc-50 rounded">
-              <span className="font-semibold">Elem Fac.</span>
-              <span>faculty.elem@unc.edu.ph / <code className="text-rose-600">faculty123</code></span>
-            </div>
-            <div className="flex justify-between px-2 py-1">
-              <span className="font-semibold">JHS Fac.</span>
-              <span>faculty.jhs@unc.edu.ph / <code className="text-rose-600">faculty123</code></span>
-            </div>
-            <div className="flex justify-between px-2 py-1 bg-zinc-50 rounded">
-              <span className="font-semibold">SHS Fac.</span>
-              <span>faculty.shs@unc.edu.ph / <code className="text-rose-600">faculty123</code></span>
-            </div>
-
-            {/* Staff — Venue Coordinator (Approver) & Accountant */}
-            <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest px-1 pt-1">Staff — Approver & Finance</p>
-            <div className="flex justify-between px-2 py-1 bg-zinc-50 rounded">
-              <span className="font-semibold">Venue Coord</span>
-              <span>coord.sportspalace@unc.edu.ph / <code className="text-rose-600">coord123</code></span>
-            </div>
-            <div className="flex justify-between px-2 py-1">
-              <span className="font-semibold">Accountant</span>
-              <span>accountant@unc.edu.ph / <code className="text-rose-600">accountant123</code></span>
-            </div>
-
-            {/* Staff — 7 Personnel Types (notification only) */}
-            <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest px-1 pt-1">Staff — Personnel (7 types)</p>
-            {[
-              ['Janitorial',  'staff.janitorial@unc.edu.ph'],
-              ['Security',    'staff.security@unc.edu.ph'],
-              ['Electrician', 'staff.electrician@unc.edu.ph'],
-              ['Operator',    'staff.operator@unc.edu.ph'],
-              ['ICT Tech',    'staff.ict@unc.edu.ph'],
-              ['Sound Opr',   'staff.sound@unc.edu.ph'],
-              ['Generator',   'staff.generator@unc.edu.ph'],
-            ].map(([label, email], i) => (
-              <div key={email} className={`flex justify-between px-2 py-1 ${i % 2 === 0 ? 'bg-zinc-50 rounded' : ''}`}>
-                <span className="font-semibold">{label}</span>
-                <span>{email} / <code className="text-rose-600">staff123</code></span>
-              </div>
-            ))}
-
-            {/* Admin */}
-            <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest px-1 pt-1">Admin</p>
-            <div className="flex justify-between px-2 py-1 bg-zinc-50 rounded">
-              <span className="font-semibold">VP for Admin</span>
-              <span>admin.vp@unc.edu.ph / <code className="text-rose-600">admin123</code></span>
-            </div>
-            <div className="flex justify-between px-2 py-1">
-              <span className="font-semibold">GBMO</span>
-              <span>admin.gbmo@unc.edu.ph / <code className="text-rose-600">admin123</code></span>
-            </div>
-
-            {/* Guest */}
-            <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest px-1 pt-1">Guest</p>
-            <div className="flex justify-between px-2 py-1 bg-zinc-50 rounded">
-              <span className="font-semibold">External</span>
-              <span>guest@example.com / <code className="text-rose-600">guest123</code></span>
-            </div>
-          </div>
+        {/* View Demo Accounts Button */}
+        <div className="mt-4 flex justify-center">
+          <button 
+            onClick={() => setShowDemoAccounts(true)}
+            className="flex items-center gap-2 px-4 py-2 bg-zinc-200 hover:bg-zinc-300 border border-zinc-300 rounded-full text-zinc-700 text-xs font-semibold transition-all"
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            View Demo Credentials
+          </button>
         </div>
+
+
       </div>{/* END Left Side */}
 
       {/* Right Side - Image with Overlay */}
@@ -285,6 +208,161 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
         onClose={() => setIsForgotPasswordOpen(false)}
         onShowResetPage={onShowResetPassword}
       />
+
+      {/* Demo Credentials Modal (Moved outside layout containers for z-index) */}
+      {showDemoAccounts && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto shadow-2xl animate-in fade-in zoom-in duration-200 relative z-[101]">
+            <div className="sticky top-0 bg-white/90 backdrop-blur-md border-b border-zinc-100 p-4 flex justify-between items-center z-10">
+              <h3 className="text-lg font-bold text-zinc-900">Demo Accounts for Prototype</h3>
+              <button 
+                onClick={() => setShowDemoAccounts(false)}
+                className="text-zinc-400 hover:text-zinc-600 p-1 rounded-full hover:bg-zinc-100 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            
+            <div className="p-5 space-y-4 text-xs text-zinc-600">
+              {/* Student */}
+              <div>
+                <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1">Student</p>
+                <div className="space-y-1">
+                  <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
+                    <span className="font-semibold">College</span>
+                    <span>student@unc.edu.ph / <code className="text-rose-600 font-bold">student123</code></span>
+                  </div>
+                  <div className="flex justify-between px-3 py-2">
+                    <span className="font-semibold">JHS</span>
+                    <span>student.jhs@unc.edu.ph / <code className="text-rose-600 font-bold">student123</code></span>
+                  </div>
+                  <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
+                    <span className="font-semibold">SHS</span>
+                    <span>student.shs@unc.edu.ph / <code className="text-rose-600 font-bold">student123</code></span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Faculty — Deans & Approvers */}
+              <div>
+                <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1">Faculty — Deans (Approvers)</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                  <div className="flex flex-col bg-zinc-50 px-3 py-2 rounded-lg">
+                    <span className="font-semibold">Dean (CS)</span>
+                    <span>dean.cs@unc.edu.ph</span>
+                  </div>
+                  <div className="flex flex-col border border-zinc-100 px-3 py-2 rounded-lg">
+                    <span className="font-semibold">Dean (EA)</span>
+                    <span>dean.ea@unc.edu.ph</span>
+                  </div>
+                  <div className="flex flex-col bg-zinc-50 px-3 py-2 rounded-lg">
+                    <span className="font-semibold">Dean (BA)</span>
+                    <span>dean.ba@unc.edu.ph</span>
+                  </div>
+                  <div className="flex flex-col border border-zinc-100 px-3 py-2 rounded-lg">
+                    <span className="font-semibold">Dean (AS)</span>
+                    <span>dean.as@unc.edu.ph</span>
+                  </div>
+                  <div className="flex flex-col bg-zinc-50 px-3 py-2 rounded-lg">
+                    <span className="font-semibold">Dean (NUR)</span>
+                    <span>dean.nur@unc.edu.ph</span>
+                  </div>
+                  <div className="flex flex-col border border-zinc-100 px-3 py-2 rounded-lg">
+                    <span className="font-semibold">Dean (CJE)</span>
+                    <span>dean.cje@unc.edu.ph</span>
+                  </div>
+                  <div className="flex flex-col bg-zinc-50 px-3 py-2 rounded-lg">
+                    <span className="font-semibold">Dean (EDU)</span>
+                    <span>dean.edu@unc.edu.ph</span>
+                  </div>
+                  <div className="flex flex-col px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 justify-center">
+                    <span className="font-semibold text-rose-700">All Deans Password</span>
+                    <code className="text-rose-700 font-bold">faculty123</code>
+                  </div>
+                </div>
+              </div>
+
+              {/* Faculty — Other */}
+              <div>
+                <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1">Faculty — Other & Student Affairs</p>
+                <div className="space-y-1">
+                  <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
+                    <span className="font-semibold">SAC / Dean SA</span>
+                    <span>coordinator.sa@unc.edu.ph / <code className="text-rose-600 font-bold">faculty123</code></span>
+                  </div>
+                  <div className="flex justify-between px-3 py-2">
+                    <span className="font-semibold">Elem Fac.</span>
+                    <span>faculty.elem@unc.edu.ph / <code className="text-rose-600 font-bold">faculty123</code></span>
+                  </div>
+                  <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
+                    <span className="font-semibold">JHS Fac.</span>
+                    <span>faculty.jhs@unc.edu.ph / <code className="text-rose-600 font-bold">faculty123</code></span>
+                  </div>
+                  <div className="flex justify-between px-3 py-2">
+                    <span className="font-semibold">SHS Fac.</span>
+                    <span>faculty.shs@unc.edu.ph / <code className="text-rose-600 font-bold">faculty123</code></span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Staff */}
+              <div>
+                <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1">Staff</p>
+                <div className="space-y-1">
+                  <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
+                    <span className="font-semibold">Chief Financial Officer</span>
+                    <span>accountant@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                  </div>
+                  <div className="flex justify-between px-3 py-2">
+                    <span className="font-semibold">Venue Coord.</span>
+                    <span>coordinator.venue@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                  </div>
+                  <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
+                    <span className="font-semibold">Safety Officer</span>
+                    <span>safety@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                  </div>
+                  <div className="flex justify-between px-3 py-2">
+                    <span className="font-semibold">Technical</span>
+                    <span>technical@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                  </div>
+                  <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
+                    <span className="font-semibold">Janitorial</span>
+                    <span>janitorial@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                  </div>
+                  <div className="flex justify-between px-3 py-2">
+                    <span className="font-semibold">Security</span>
+                    <span>security@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Admin */}
+              <div>
+                <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1">Admin</p>
+                <div className="space-y-1">
+                  <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
+                    <span className="font-semibold">GBMO</span>
+                    <span>admin.gbmo@unc.edu.ph / <code className="text-rose-600 font-bold">admin123</code></span>
+                  </div>
+                  <div className="flex justify-between px-3 py-2">
+                    <span className="font-semibold">VP Admin</span>
+                    <span>admin.vp@unc.edu.ph / <code className="text-rose-600 font-bold">admin123</code></span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Guest */}
+              <div>
+                <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1">Guest</p>
+                <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
+                  <span className="font-semibold">External</span>
+                  <span>guest@gmail.com / <code className="text-rose-600 font-bold">guest123</code></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

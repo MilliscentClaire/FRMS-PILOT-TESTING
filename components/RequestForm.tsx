@@ -12,11 +12,10 @@ import { Checkbox } from './ui/checkbox';
 import { Badge } from './ui/badge';
 import { Separator } from './ui/separator';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription } from './ui/dialog';
-import { Calendar as CalendarIcon, Plus, Trash2, ChevronRight, ChevronLeft, Check, DollarSign, AlertCircle, ChevronDown, InfoIcon, AlertTriangle, Package } from 'lucide-react';
+import { Calendar as CalendarIcon, Plus, Trash2, ChevronRight, ChevronLeft, Check, DollarSign, AlertCircle, ChevronDown, InfoIcon, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import type { User } from '../App';
 import { workflowEngine } from './WorkflowEngine';
-import type { EquipmentItem } from './EquipmentManagement';
 import { Step1ActivityDetails } from './request-form/Step1ActivityDetails';
 import { Step2VenueAttendees } from './request-form/Step2VenueAttendees';
 import { Step3ResourcesEquipment } from './request-form/Step3ResourcesEquipment';
@@ -85,8 +84,39 @@ export function RequestForm({ currentUser }: RequestFormProps) {
   const [invitedPersons, setInvitedPersons] = useState<InvitedPerson[]>([
     { id: '1', name: '', office: '', position: '' }
   ]);
-  const [requestingDept, setRequestingDept] = useState(currentUser.organization || '');
-  const [customOrganization, setCustomOrganization] = useState('');
+  // Map department names to ensure compatibility with SelectItem values
+  const getMappedDepartment = (dept?: string) => {
+    if (!dept) return '';
+    const map: Record<string, string> = {
+      'College of Computer Studies': 'School of Computer and Information Sciences (SCIS)',
+      'College of Engineering and Architecture': 'College of Engineering and Architecture (CEA)',
+      'College of Business and Accountancy': 'School of Business and Accountancy (SBA)',
+      'College of Arts and Sciences': 'School of Social and Natural Sciences (SSNS)',
+      'College of Nursing': 'School of Nursing and Allied Health Sciences (SNAHS)',
+      'College of Criminal Justice Education': 'College of Criminal Justice Education (CCJE)',
+      'College of Education': 'School of Teacher Education (STED)'
+    };
+    if (map[dept]) return map[dept];
+    
+    const validDepts = [
+      'School of Computer and Information Sciences (SCIS)',
+      'School of Law',
+      'School of Social and Natural Sciences (SSNS)',
+      'School of Business and Accountancy (SBA)',
+      'School of Teacher Education (STED)',
+      'School of Nursing and Allied Health Sciences (SNAHS)',
+      'College of Criminal Justice Education (CCJE)',
+      'College of Engineering and Architecture (CEA)',
+      'Elementary', 'Junior High School', 'Senior High School',
+      'External Organization', 'Unassigned', 'Others'
+    ];
+    return validDepts.includes(dept) ? dept : 'Others';
+  };
+
+  const initialDept = getMappedDepartment(currentUser.department);
+  const [requestingDept, setRequestingDept] = useState(initialDept);
+  const [requestingOrg, setRequestingOrg] = useState('');
+  const [customOrganization, setCustomOrganization] = useState(initialDept === 'Others' && currentUser.department !== 'School of Law' ? (currentUser.department || '') : '');
   const [participants, setParticipants] = useState('');
   
   // Guest user specific fields
@@ -107,7 +137,7 @@ export function RequestForm({ currentUser }: RequestFormProps) {
   const [frontBldg, setFrontBldg] = useState('');
   const [expectedNumber, setExpectedNumber] = useState('');
 
-  // Step 3: Resources & Equipment
+  // Step 3: Resources & ICT (from GBM Sheet sections III & IV)
   const [selectedResources, setSelectedResources] = useState<{[key: string]: boolean}>({});
   const [resourceQuantities, setResourceQuantities] = useState<{[key: string]: string}>({});
   const [otherResource, setOtherResource] = useState('');
@@ -115,35 +145,41 @@ export function RequestForm({ currentUser }: RequestFormProps) {
   const [ictQuantities, setICTQuantities] = useState<{[key: string]: string}>({});
   const [otherICT, setOtherICT] = useState('');
 
-  // Equipment Inventory Management — loaded from real API so IDs match the DB
-  const [equipmentRequests, setEquipmentRequests] = useState<{[key: string]: number}>({});
-  const [equipmentInventory, setEquipmentInventory] = useState<EquipmentItem[]>([]);
-
-  useEffect(() => {
-    fetchWithAuth('/api/equipment')
-      .then(res => res.json())
-      .then((data: any[]) => {
-        if (!Array.isArray(data)) return;
-        const categoryMap: Record<string, string> = {
-          audio_visual: 'Audio-Visual',
-          furniture: 'Furniture',
-          sports: 'Sports',
-          technical: 'Technical',
-          other: 'Other',
-        };
-        setEquipmentInventory(data.map(eq => ({
-          id: eq.id,
-          name: eq.name,
-          category: categoryMap[eq.category] || eq.category,
-          totalQuantity: eq.quantity,
-          availableQuantity: eq.available,
-        })));
-      })
-      .catch(err => console.error('Failed to load equipment inventory:', err));
-  }, []);
-
   // Step 4: Personnel Services
   const [selectedPersonnel, setSelectedPersonnel] = useState<{[key: string]: boolean}>({});
+
+  // Additional Back-of-Sheet Fields
+  const [adviserName, setAdviserName] = useState('');
+  const [layoutFileUrl, setLayoutFileUrl] = useState('');
+  const [layoutDescription, setLayoutDescription] = useState('');
+  const [agreedToGuidelines, setAgreedToGuidelines] = useState(false);
+
+  // Availability State
+  const [availableQuantities, setAvailableQuantities] = useState<Record<string, number>>({});
+
+  // Fetch availability when dates/times change
+  useEffect(() => {
+    if (selectedDates.length > 0 && timeStart && timeEnd) {
+      const start = new Date(selectedDates[0].getTime());
+      start.setHours(parseInt(timeStart.split(':')[0] || '0'), parseInt(timeStart.split(':')[1] || '0'));
+      
+      const end = new Date(selectedDates[selectedDates.length - 1].getTime());
+      end.setHours(parseInt(timeEnd.split(':')[0] || '0'), parseInt(timeEnd.split(':')[1] || '0'));
+
+      fetch(`/api/inventory/availability?startDate=${start.toISOString()}&endDate=${end.toISOString()}`, {
+        headers: { 'Authorization': `Bearer ${localStorage.getItem('freas_token')}` }
+      })
+      .then(res => res.json())
+      .then(data => {
+        if (data.availability) {
+          setAvailableQuantities(data.availability);
+        }
+      })
+      .catch(err => console.error("Failed to fetch availability:", err));
+    }
+  }, [selectedDates, timeStart, timeEnd]);
+
+
 
 
 
@@ -213,34 +249,6 @@ export function RequestForm({ currentUser }: RequestFormProps) {
     }));
   };
 
-  const handleEquipmentQuantityChange = (equipmentId: string, quantity: number) => {
-    const equipment = equipmentInventory.find(eq => eq.id === equipmentId);
-    
-    if (!equipment) return;
-    
-    // Check if requested quantity exceeds available stock
-    if (quantity > equipment.availableQuantity) {
-      toast.error(
-        `Insufficient stock for ${equipment.name}`,
-        {
-          description: `Only ${equipment.availableQuantity} of ${equipment.totalQuantity} available. ${equipment.totalQuantity - equipment.availableQuantity} currently reserved.`,
-          duration: 5000,
-        }
-      );
-      return;
-    }
-    
-    setEquipmentRequests(prev => {
-      if (quantity === 0) {
-        const { [equipmentId]: _, ...rest } = prev;
-        return rest;
-      }
-      return {
-        ...prev,
-        [equipmentId]: quantity
-      };
-    });
-  };
 
   const handlePersonnelToggle = (value: string) => {
     setSelectedPersonnel(prev => ({
@@ -378,8 +386,11 @@ const confirmSubmit = async () => {
       setSelectedDates([]);
       setTimeStart('');
       setTimeEnd('');
-      setEquipmentRequests({});
       setSelectedPersonnel({});
+      setSelectedResources({});
+      setSelectedICT({});
+      setResourceQuantities({});
+      setICTQuantities({});
       setVenueCategory('');
       setSelectedVenue('');
       setSelectedCourts([]);
@@ -439,8 +450,20 @@ const confirmSubmit = async () => {
           personnelNeeded: Object.entries(selectedPersonnel)
             .filter(([, checked]) => checked)
             .map(([value]) => value),
-          equipmentRequests,
+          equipmentRequests: (() => {
+            const reqs: Record<string, number> = {};
+            physicalResources.forEach(r => { if (selectedResources[r.id]) reqs[r.label] = 1; });
+            quantityResources.forEach(r => { if (selectedResources[r.id] && resourceQuantities[r.id]) reqs[r.label] = parseInt(resourceQuantities[r.id]) || 0; });
+            ictResources.forEach(r => { if (selectedICT[r.id]) reqs[r.label] = 1; });
+            ictQuantityResources.forEach(r => { if (selectedICT[r.id] && ictQuantities[r.id]) reqs[r.label] = parseInt(ictQuantities[r.id]) || 0; });
+            return reqs;
+          })(),
+          adviserName,
+          layoutFileUrl,
+          layoutDescription,
+          agreedToGuidelines,
         })
+
       });
 
       if (!response.ok) {
@@ -622,9 +645,10 @@ const confirmSubmit = async () => {
               hasExternalGuests={hasExternalGuests} setHasExternalGuests={setHasExternalGuests} invitedPersons={invitedPersons}
               addInvitedPerson={addInvitedPerson} updateInvitedPerson={updateInvitedPerson} removeInvitedPerson={removeInvitedPerson}
               requestingDept={requestingDept} setRequestingDept={setRequestingDept} customOrganization={customOrganization}
-              setCustomOrganization={setCustomOrganization} participants={participants} setParticipants={setParticipants}
+              setCustomOrganization={setCustomOrganization} requestingOrg={requestingOrg} setRequestingOrg={setRequestingOrg} participants={participants} setParticipants={setParticipants}
               contactPerson={contactPerson} setContactPerson={setContactPerson} contactPhone={contactPhone} setContactPhone={setContactPhone}
               contactEmail={contactEmail} setContactEmail={setContactEmail}
+              adviserName={adviserName} setAdviserName={setAdviserName}
             />
           )}
 
@@ -648,13 +672,15 @@ const confirmSubmit = async () => {
               selectedICT={selectedICT} handleICTToggle={handleICTToggle}
               ictQuantities={ictQuantities} setICTQuantities={setICTQuantities}
               otherICT={otherICT} setOtherICT={setOtherICT}
-              equipmentInventory={equipmentInventory} equipmentRequests={equipmentRequests}
-              handleEquipmentQuantityChange={handleEquipmentQuantityChange}
+              layoutFileUrl={layoutFileUrl} setLayoutFileUrl={setLayoutFileUrl}
+              layoutDescription={layoutDescription} setLayoutDescription={setLayoutDescription}
+              availableQuantities={availableQuantities}
             />
           )}
 
           {currentStep === 4 && (
             <Step4PersonnelServices 
+              isGuestUser={isGuestUser}
               selectedPersonnel={selectedPersonnel} 
               handlePersonnelToggle={handlePersonnelToggle} 
             />
@@ -664,13 +690,13 @@ const confirmSubmit = async () => {
             <Step5ReviewSubmit 
               isGuestUser={isGuestUser} activityType={activityType} eventName={eventName}
               selectedDates={selectedDates} timeStart={timeStart} timeEnd={timeEnd}
-              requestingDept={requestingDept} contactPerson={contactPerson} contactPhone={contactPhone}
+              requestingDept={requestingDept} requestingOrg={requestingOrg} contactPerson={contactPerson} contactPhone={contactPhone}
               contactEmail={contactEmail} participants={participants} programDetails={programDetails}
               getVenueDisplay={getVenueDisplay} expectedNumber={expectedNumber}
               selectedResources={selectedResources} resourceQuantities={resourceQuantities}
               otherResource={otherResource} selectedICT={selectedICT} ictQuantities={ictQuantities}
-              otherICT={otherICT} equipmentRequests={equipmentRequests}
-              equipmentInventory={equipmentInventory} selectedPersonnel={selectedPersonnel}
+              otherICT={otherICT} selectedPersonnel={selectedPersonnel}
+              agreedToGuidelines={agreedToGuidelines} setAgreedToGuidelines={setAgreedToGuidelines}
             />
           )}
         </CardContent>
@@ -701,7 +727,8 @@ const confirmSubmit = async () => {
           <Button
             type="button"
             onClick={() => setIsConfirmModalOpen(true)}
-            className="bg-green-600 hover:bg-green-700"
+            className="bg-green-600 hover:bg-green-700 disabled:opacity-50"
+            disabled={!agreedToGuidelines}
           >
             <Check className="w-4 h-4 mr-2" />
             Submit Request

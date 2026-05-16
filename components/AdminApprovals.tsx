@@ -147,7 +147,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
               paymentDate,
               paymentStatus: 'verified',
               verifiedBy: currentUser.name,
-              notes: existingPayment.notes ? `${existingPayment.notes} \n[Accountant Note]: ${approvalComments}` : `[Accountant Note]: ${approvalComments}`
+              notes: existingPayment.notes ? `${existingPayment.notes} \n[CFO Note]: ${approvalComments}` : `[CFO Note]: ${approvalComments}`
             }),
           });
         }
@@ -248,7 +248,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
       case 'final-admin':
         return '✅ Final Approval (Initial)';
       case 'accountant':
-        return '💰 Accountant (Payment Verification)';
+        return '💰 Chief Financial Officer (Payment Verification)';
       case 'final-admin-final':
         return '✅ Final Approval (After Payment)';
       default:
@@ -547,17 +547,19 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
               )}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 py-4">
+          <div className="space-y-4 py-4 max-h-[70vh] overflow-y-auto px-1">
             {/* Admin Stage 3 Invoice Builder */}
             {selectedRequest && isGBMO && selectedRequest.workflowStages?.length === 5 && selectedRequest.workflowStages?.find((s: any) => s.status === 'pending')?.roleType === 'final-admin' && (
               <div className="space-y-3 p-3 bg-indigo-50 border border-indigo-200 rounded-lg">
                 <p className="text-sm font-semibold text-indigo-800">📝 Generate Guest Invoice</p>
                 <p className="text-xs text-indigo-600 mb-2">Create the official fee breakdown for the guest to pay manually.</p>
                 {invoiceItems.map((item, idx) => (
-                  <div key={idx} className="flex gap-2">
-                    <Input value={item.desc} onChange={e => { const newItems = [...invoiceItems]; newItems[idx].desc = e.target.value; setInvoiceItems(newItems); }} placeholder="Fee Description" />
-                    <Input type="number" min="0" step="0.01" value={item.amount === 0 ? '' : item.amount} onChange={e => { const newItems = [...invoiceItems]; newItems[idx].amount = parseFloat(e.target.value) || 0; setInvoiceItems(newItems); }} placeholder="Amount" className="w-32" />
-                    <Button variant="destructive" size="icon" onClick={() => setInvoiceItems(invoiceItems.filter((_, i) => i !== idx))}><XCircle className="w-4 h-4"/></Button>
+                  <div key={idx} className="flex flex-col sm:flex-row gap-2">
+                    <Input value={item.desc} onChange={e => { const newItems = [...invoiceItems]; newItems[idx].desc = e.target.value; setInvoiceItems(newItems); }} placeholder="Fee Description" className="flex-1" />
+                    <div className="flex gap-2">
+                      <Input type="number" min="0" step="0.01" value={item.amount === 0 ? '' : item.amount} onChange={e => { const newItems = [...invoiceItems]; newItems[idx].amount = parseFloat(e.target.value) || 0; setInvoiceItems(newItems); }} placeholder="Amount" className="w-full sm:w-32" />
+                      <Button variant="destructive" size="icon" onClick={() => setInvoiceItems(invoiceItems.filter((_, i) => i !== idx))}><XCircle className="w-4 h-4"/></Button>
+                    </div>
                   </div>
                 ))}
                 <Button variant="outline" size="sm" onClick={() => setInvoiceItems([...invoiceItems, {desc: '', amount: 0}])}>+ Add Item</Button>
@@ -582,8 +584,8 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                           try {
                             const items = JSON.parse(selectedRequest.payments[0].notes);
                             return items.map((item: any, idx: number) => (
-                              <div key={idx} className="flex justify-between">
-                                <span>{item.desc}</span>
+                              <div key={idx} className="flex justify-between border-b border-gray-100 py-1 last:border-0">
+                                <span className="mr-2">{item.desc}</span>
                                 <span>₱{item.amount.toFixed(2)}</span>
                               </div>
                             ));
@@ -607,21 +609,23 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                     onChange={e => setPaymentOrNumber(e.target.value)}
                   />
                 </div>
-                <div className="space-y-2">
-                  <Label>Amount Paid (₱) <span className="text-red-600">*</span></Label>
-                  <Input
-                    type="number" min="0" step="0.01" placeholder="0.00"
-                    value={paymentAmountPaid}
-                    onChange={e => setPaymentAmountPaid(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Date & Time of Payment <span className="text-red-600">*</span></Label>
-                  <Input
-                    type="datetime-local"
-                    value={paymentDate}
-                    onChange={e => setPaymentDate(e.target.value)}
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label>Amount Paid (₱) <span className="text-red-600">*</span></Label>
+                    <Input
+                      type="number" min="0" step="0.01" placeholder="0.00"
+                      value={paymentAmountPaid}
+                      onChange={e => setPaymentAmountPaid(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Date & Time of Payment <span className="text-red-600">*</span></Label>
+                    <Input
+                      type="datetime-local"
+                      value={paymentDate}
+                      onChange={e => setPaymentDate(e.target.value)}
+                    />
+                  </div>
                 </div>
               </div>
             )}

@@ -36,50 +36,85 @@ export const venueCategories = [
   { value: 'grounds',   label: 'Grounds/Outdoor',     venues: UNIVERSITY_BUILDINGS, singleSelect: true },
 ];
 
-// ── Physical (non-ICT) Resources ─────────────────────────────────────────────
+// ── Activity Types ────────────────────────────────────────────────────────────
+// Internal (UNC-FM-GB-25)
+export const internalActivityTypes = [
+  { value: 'university', label: 'University Sponsored' },
+  { value: 'student',    label: 'Student Sponsored' },
+];
+
+// External / Guest (UNC-FM-GB-26)
+export const guestActivityTypes = [
+  { value: 'academic',           label: 'Academic' },
+  { value: 'seminar_workshop',   label: 'Seminar / Workshop' },
+  { value: 'sporting_event',     label: 'Sporting Event' },
+  { value: 'university_sponsored', label: 'University Sponsored' },
+  { value: 'training',           label: 'Training' },
+  { value: 'others',             label: 'Others' },
+];
+
+// ── Section III: Resources Needed (Physical — from GBM Sheet UNC-FM-GB-25/26) ──
+// Single-count items (checkbox only)
 export const physicalResources = [
-  { id: 'philippineFlag',    label: 'Philippine Flag' },
-  { id: 'uncFlag',           label: 'UNC Flag' },
-  { id: 'aeratron',          label: 'Aeratron' },
-  { id: 'rostrum',           label: 'Rostrum' },
-  { id: 'redCarpet',         label: 'Red Carpet' },
-  { id: 'standbyGenerator',  label: 'Standby Generator' },
+  { id: 'philippineFlag',   label: 'Philippine Flag' },
+  { id: 'uncFlag',          label: 'UNC Flag' },
+  { id: 'aeratron',         label: 'Aeratron' },
+  { id: 'rostrum',          label: 'Rostrum' },
+  { id: 'redCarpet',        label: 'Red Carpet' },
+  { id: 'standbyGenerator', label: 'Standby Generator' },
 ];
 
+// Quantity-based items (checkbox + number input)
 export const quantityResources = [
-  { id: 'aircon',         label: 'Air Conditioner', unit: 'units' },
-  { id: 'airCooler',      label: 'Air Cooler',       unit: 'units' },
-  { id: 'moboFan',        label: 'Mobo Fan',          unit: 'units' },
+  { id: 'aircon',         label: 'Air Conditioner',  unit: 'units' },
+  { id: 'airCooler',      label: 'Air Coolers',       unit: 'units' },
+  { id: 'makoFan',        label: 'Mako Fan',          unit: 'units' },
   { id: 'displayBoards',  label: 'Display Boards',    unit: 'pcs'   },
-  { id: 'pavilionTable',  label: 'Pavilion Tables',   unit: 'pcs'   },
-  // NOTE: Monobloc/plastic chairs are in the GBMO equipment inventory below — not duplicated here
-  { id: 'longTable',      label: 'Long Tables',       unit: 'pcs'   },
+  { id: 'pavilionTable',  label: 'Pavilion Table',    unit: 'pcs'   },
+  { id: 'monoblocChairs', label: 'Monobloc Chairs',   unit: 'pcs'   },
+  { id: 'longTable',      label: 'Long Table',        unit: 'pcs'   },
 ];
 
-// ── ICT Resources ─────────────────────────────────────────────────────────────
+// Special free-text resource
+export const hasOtherResource = true;   // shows "Others (Pls. specify)" text field
+
+// ── Section IV: ICT Resources (from GBM Sheet UNC-FM-GB-25/26) ───────────────
+// Single-count items
 export const ictResources = [
   { id: 'soundSystem', label: 'Sound System' },
-  { id: 'internet',    label: 'Internet/WiFi' },
+  { id: 'internet',    label: 'Internet / WiFi' },
   { id: 'projector',   label: 'Multi-Media Projector' },
   { id: 'ledWall',     label: 'LED Wall (to be approved by NSTP)' },
 ];
 
+// Quantity-based items
 export const ictQuantityResources = [
-  { id: 'microphone',       label: 'Microphones',       unit: 'units' },
-  { id: 'computer',         label: 'Computers',         unit: 'units' },
-  { id: 'printer',          label: 'Printers',          unit: 'units' },
-  { id: 'projectionScreen', label: 'Projection Screens', unit: 'units' },
+  { id: 'microphone',       label: 'Microphones',        unit: 'units' },
+  { id: 'computer',         label: 'Computer(s)',         unit: 'units' },
+  { id: 'printer',          label: 'Printer(s)',          unit: 'units' },
+  { id: 'projectionScreen', label: 'Projection Screen',   unit: 'units' },
 ];
 
-// ── Personnel Services ────────────────────────────────────────────────────────
+// ── V: Personnel Services (from GBM Sheet UNC-FM-GB-25/26) ──────────────────
 export const personnelServices = [
   { label: 'Janitorial',             value: 'janitorial'         },
   { label: 'Security',               value: 'security'           },
+  { label: 'ICT Technician',         value: 'ict_technician'     },
   { label: 'Electricians',           value: 'electrician'        },
   { label: 'Operators',              value: 'operator'           },
-  { label: 'ICT Technician',         value: 'ict_technician'     },
   { label: 'Sound System Operator',  value: 'sound_operator'     },
   { label: 'Generator Set Operator', value: 'generator_operator' },
+];
+
+// ── VII: Special Services (External form UNC-FM-GB-26 only) ─────────────────
+export const specialServices = [
+  { label: 'Glee Club',                              value: 'glee_club'         },
+  { label: 'H/S Majorettes',                         value: 'hs_majorettes'     },
+  { label: 'College Band',                           value: 'college_band'      },
+  { label: 'CAT/ROTC Colors',                        value: 'cat_rotc_colors'   },
+  { label: 'H/S DXMC',                               value: 'hs_dxmc'           },
+  { label: 'College Majorettes',                     value: 'college_majorettes' },
+  { label: 'Van (to be approved by VPAAS)',          value: 'van_vpaas'         },
 ];
 
 // ── Classroom room numbers (Buildings × Rooms) ───────────────────────────────

@@ -20,6 +20,10 @@ export const createBookingSchema = z.object({
   workflowStages: z.array(z.any()).optional(),
   personnelNeeded: z.array(z.string()).optional(),
   equipmentRequests: z.any().optional(),
+  adviserName: z.string().optional(),
+  layoutFileUrl: z.string().optional(),
+  layoutDescription: z.string().optional(),
+  agreedToGuidelines: z.boolean().optional(),
 });
 
 export const updateBookingStatusSchema = z.object({
@@ -74,6 +78,7 @@ export const createUserSchema = z.object({
   department: z.string().optional(),
   idNumber: z.string().optional(),
   organization: z.string().optional(),
+  organizations: z.string().nullable().optional(),
   phone: z.string().optional(),
 });
 
@@ -86,6 +91,8 @@ export const updateUserSchema = z.object({
   subtype: z.string().optional(),
   department: z.string().optional(),
   idNumber: z.string().optional(),
+  organizations: z.string().nullable().optional(),
+  isVerified: z.boolean().optional(),
 });
 
 // Payments Validation

@@ -11,6 +11,7 @@ import { Checkbox } from '../ui/checkbox';
 import { Separator } from '../ui/separator';
 import type { User } from '../../App';
 import type { InvitedPerson } from './types';
+import { internalActivityTypes, guestActivityTypes } from './constants';
 
 interface Step1Props {
   isGuestUser: boolean;
@@ -43,6 +44,8 @@ interface Step1Props {
   removeInvitedPerson: (id: string) => void;
   requestingDept: string;
   setRequestingDept: (val: string) => void;
+  requestingOrg: string;
+  setRequestingOrg: (val: string) => void;
   customOrganization: string;
   setCustomOrganization: (val: string) => void;
   participants: string;
@@ -53,6 +56,8 @@ interface Step1Props {
   setContactPhone: (val: string) => void;
   contactEmail: string;
   setContactEmail: (val: string) => void;
+  adviserName?: string;
+  setAdviserName?: (val: string) => void;
 }
 
 export function Step1ActivityDetails({
@@ -62,12 +67,56 @@ export function Step1ActivityDetails({
   timeStart, setTimeStart, timeEnd, setTimeEnd, suspendClasses, setSuspendClasses,
   offsetDetails, setOffsetDetails, hasExternalGuests, setHasExternalGuests,
   invitedPersons, addInvitedPerson, updateInvitedPerson, removeInvitedPerson,
-  requestingDept, setRequestingDept, customOrganization, setCustomOrganization,
+  requestingDept, setRequestingDept, requestingOrg, setRequestingOrg, customOrganization, setCustomOrganization,
   participants, setParticipants, contactPerson, setContactPerson, contactPhone, setContactPhone,
-  contactEmail, setContactEmail
+  contactEmail, setContactEmail, adviserName, setAdviserName
 }: Step1Props) {
+  const [orgsList, setOrgsList] = useState<{type: string, name: string}[]>([]);
+
+  useEffect(() => {
+    try {
+      if (currentUser.organizations) {
+        const parsed = JSON.parse(currentUser.organizations);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setOrgsList(parsed.map((o: string) => ({
+            type: o.toLowerCase().includes('academic') ? 'Academic Org' : 'Non-Academic Org',
+            name: o
+          })));
+        }
+      }
+    } catch (e) {
+      console.error('Failed to parse organizations', e);
+    }
+  }, [currentUser]);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-8 animate-in fade-in duration-500">
+      
+      {/* Requesting As (If they have orgs) */}
+      {!isGuestUser && orgsList.length > 0 && (
+        <div className="space-y-4">
+          <div className="flex items-center gap-2 border-b border-zinc-100 pb-2">
+            <h3 className="text-lg font-semibold text-zinc-900 tracking-tight">Requesting As</h3>
+            <Badge variant="secondary" className="bg-rose-100 text-rose-700 hover:bg-rose-100 font-medium">Optional</Badge>
+          </div>
+          <div className="grid gap-2">
+            <Label>Select Affiliation for this Booking</Label>
+            <Select value={requestingOrg} onValueChange={setRequestingOrg}>
+              <SelectTrigger className="w-full h-11 border-zinc-200">
+                <SelectValue placeholder="Myself (Personal / Academic Project)" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Myself (Personal / Academic Project)</SelectItem>
+                {orgsList.map((org, idx) => (
+                  <SelectItem key={idx} value={org.name}>{org.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-zinc-500">Selecting an organization will officially tie this reservation to the org.</p>
+          </div>
+        </div>
+      )}
+
       <div>
         <h3 className="text-[#C41E3A] mb-4">Activity Details</h3>
         <p className="text-sm text-gray-600 mb-6">
@@ -77,20 +126,37 @@ export function Step1ActivityDetails({
         </p>
       </div>
 
-      {!isGuestUser && (
+      <div className="space-y-2">
+        <Label htmlFor="activityType">
+          Activity Type <span className="text-red-600">*</span>
+        </Label>
+        <Select value={activityType} onValueChange={setActivityType}>
+          <SelectTrigger>
+            <SelectValue placeholder="Select type" />
+          </SelectTrigger>
+          <SelectContent>
+            {isGuestUser 
+              ? guestActivityTypes.map(t => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)
+              : internalActivityTypes.map(t => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)
+            }
+          </SelectContent>
+        </Select>
+      </div>
+
+      {activityType === 'student' && setAdviserName && (
         <div className="space-y-2">
-          <Label htmlFor="activityType">
-            Activity Type <span className="text-red-600">*</span>
+          <Label htmlFor="adviserName">
+            Name of Adviser <span className="text-red-600">*</span>
           </Label>
-          <Select value={activityType} onValueChange={setActivityType}>
-            <SelectTrigger>
-              <SelectValue placeholder="Select type" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="university">University Sponsored</SelectItem>
-              <SelectItem value="student">Student Sponsored</SelectItem>
-            </SelectContent>
-          </Select>
+          <Input
+            id="adviserName"
+            value={adviserName || ''}
+            onChange={(e) => setAdviserName(e.target.value)}
+            placeholder="Dr. Jane Doe"
+          />
+          <p className="text-xs text-gray-500">
+            The Adviser should be present during the whole duration of the activity and recommends its approval.
+          </p>
         </div>
       )}
 
@@ -386,6 +452,8 @@ export function Step1ActivityDetails({
               <SelectItem value="School of Nursing and Allied Health Sciences (SNAHS)">School of Nursing and Allied Health Sciences (SNAHS)</SelectItem>
               <SelectItem value="College of Criminal Justice Education (CCJE)">College of Criminal Justice Education (CCJE)</SelectItem>
               <SelectItem value="College of Engineering and Architecture (CEA)">College of Engineering and Architecture (CEA)</SelectItem>
+              <SelectItem value="External Organization">External Organization</SelectItem>
+              <SelectItem value="Unassigned">Unassigned</SelectItem>
               <SelectItem value="Others">Others</SelectItem>
             </SelectContent>
           </Select>

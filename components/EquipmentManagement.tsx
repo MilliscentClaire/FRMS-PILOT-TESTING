@@ -8,7 +8,7 @@ import { Badge } from './ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from './ui/dialog';
 import { 
-  Package, Plus, Edit2, Save, X, AlertTriangle, Trash2
+  Package, Plus, Edit2, Save, X, AlertTriangle, Trash2, Search
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { User } from '../App';
@@ -40,11 +40,9 @@ interface EquipmentManagementProps {
 }
 
 const CATEGORIES = [
-  { value: 'audio_visual', label: 'Audio-Visual' },
-  { value: 'furniture', label: 'Furniture' },
-  { value: 'sports', label: 'Sports' },
-  { value: 'technical', label: 'Technical' },
-  { value: 'other', label: 'Other' },
+  { value: 'physical', label: 'Physical Resources' },
+  { value: 'quantity', label: 'Physical (Quantity-based)' },
+  { value: 'ict', label: 'ICT Resources' },
 ];
 
 const CONDITIONS = [
@@ -60,8 +58,9 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValues, setEditValues] = useState<Partial<DBEquipment>>({});
   const [isAddOpen, setIsAddOpen] = useState(false);
-  const [newItem, setNewItem] = useState({ name: '', category: categoryFilter || 'technical', quantity: 1, available: 1, condition: 'good', location: '', notes: '' });
+  const [newItem, setNewItem] = useState({ name: '', category: categoryFilter || 'physical', quantity: 1, available: 1, condition: 'good', location: '', notes: '' });
   const [filter, setFilter] = useState(categoryFilter || 'all');
+  const [searchQuery, setSearchQuery] = useState('');
 
   // Technical staff: can edit but not add/delete; admin: full control
   const isTechnicalStaff = currentUser.role === 'staff' && currentUser.subtype === 'technical';
@@ -70,7 +69,7 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
 
   const fetchEquipment = async () => {
     try {
-      const res = await fetchWithAuth('/api/equipment');
+      const res = await fetchWithAuth('/api/resources');
       if (res.ok) {
         const data = await res.json();
         setEquipment(Array.isArray(data) ? data : []);
@@ -87,7 +86,7 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
   const handleAdd = async () => {
     if (!newItem.name.trim()) { toast.error('Equipment name is required'); return; }
     try {
-      const res = await fetchWithAuth('/api/equipment', {
+      const res = await fetchWithAuth('/api/resources', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newItem),
@@ -106,7 +105,7 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
 
   const handleSave = async (id: string) => {
     try {
-      const res = await fetchWithAuth('/api/equipment', {
+      const res = await fetchWithAuth('/api/resources', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, ...editValues }),
@@ -122,7 +121,7 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
   const handleDelete = async (id: string, name: string) => {
     if (!confirm(`Delete "${name}" from inventory?`)) return;
     try {
-      const res = await fetchWithAuth('/api/equipment', {
+      const res = await fetchWithAuth('/api/resources', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id }),
@@ -146,36 +145,41 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
   const getConditionInfo = (cond: string) => CONDITIONS.find(c => c.value === cond) || CONDITIONS[0];
 
   // If categoryFilter is set (technical staff), always filter to that category
-  const filtered = categoryFilter
+  let filtered = categoryFilter
     ? equipment.filter(e => e.category === categoryFilter)
     : filter === 'all' ? equipment : equipment.filter(e => e.category === filter);
+    
+  if (searchQuery.trim()) {
+    const q = searchQuery.toLowerCase();
+    filtered = filtered.filter(e => e.name.toLowerCase().includes(q) || (e.location && e.location.toLowerCase().includes(q)));
+  }
 
-  if (loading) return <div className="text-center py-12 text-gray-500">Loading equipment inventory...</div>;
+  if (loading) return <div className="text-center py-12 text-gray-500">Loading resource inventory...</div>;
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-4">
         <div>
-          <h2 className="text-2xl text-[#C41E3A]">
-            {isTechnicalStaff ? 'Technical Equipment' : 'Equipment & Inventory Management'}
+          <h2 className="text-2xl text-[#C41E3A] uppercase tracking-wider">
+            {isTechnicalStaff ? 'Technical Resource Inventory' : 'Resource Inventory Management'}
           </h2>
           <p className="text-gray-600 mt-1">
             {isTechnicalStaff
-              ? 'Manage and update availability of technical equipment. Changes affect the admin inventory in real-time.'
-              : 'Track and manage equipment availability for facility reservations'}
+              ? 'Manage and update availability of resources. Changes affect the admin inventory in real-time.'
+              : 'Track and manage resource availability for facility reservations'}
           </p>
         </div>
         {canAdd && (
           <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
             <DialogTrigger asChild>
               <Button className="bg-[#C41E3A] hover:bg-[#A01830]">
-                <Plus className="w-4 h-4 mr-2" /> Add Equipment
+                <Plus className="w-4 h-4 mr-2" /> Add Resource
               </Button>
             </DialogTrigger>
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>Add New Equipment</DialogTitle>
-                <DialogDescription>Add a new item to the equipment inventory.</DialogDescription>
+                <DialogTitle>Add New Resource</DialogTitle>
+                <DialogDescription>Add a new item to the resource inventory.</DialogDescription>
               </DialogHeader>
               <div className="space-y-4 pt-2">
                 <div><Label>Name *</Label><Input value={newItem.name} onChange={e => setNewItem(p => ({...p, name: e.target.value}))} placeholder="e.g. Wireless Microphone" /></div>
@@ -223,23 +227,35 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
       )}
 
       {/* Filter — hidden when category is locked */}
-      {!categoryFilter && (
-        <div className="flex gap-2 flex-wrap">
-          <Button variant={filter === 'all' ? 'default' : 'outline'} size="sm" onClick={() => setFilter('all')} className={filter === 'all' ? 'bg-[#C41E3A]' : ''}>All ({equipment.length})</Button>
-          {CATEGORIES.map(c => {
-            const count = equipment.filter(e => e.category === c.value).length;
-            if (count === 0) return null;
-            return <Button key={c.value} variant={filter === c.value ? 'default' : 'outline'} size="sm" onClick={() => setFilter(c.value)} className={filter === c.value ? 'bg-[#C41E3A]' : ''}>{c.label} ({count})</Button>;
-          })}
+      <div className="flex flex-col sm:flex-row gap-4 justify-between items-start sm:items-center">
+        {!categoryFilter && (
+          <div className="flex gap-2 flex-wrap">
+            <Button variant={filter === 'all' ? 'default' : 'outline'} size="sm" onClick={() => setFilter('all')} className={filter === 'all' ? 'bg-[#C41E3A]' : ''}>All ({equipment.length})</Button>
+            {CATEGORIES.map(c => {
+              const count = equipment.filter(e => e.category === c.value).length;
+              if (count === 0) return null;
+              return <Button key={c.value} variant={filter === c.value ? 'default' : 'outline'} size="sm" onClick={() => setFilter(c.value)} className={filter === c.value ? 'bg-[#C41E3A]' : ''}>{c.label} ({count})</Button>;
+            })}
+          </div>
+        )}
+        
+        <div className="relative w-full sm:w-64 flex-shrink-0">
+          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-500" />
+          <Input 
+            placeholder="Search resources..." 
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="pl-9 h-9"
+          />
         </div>
-      )}
+      </div>
 
       {/* Equipment Table */}
       <div className="border rounded-xl overflow-hidden shadow-sm">
         <table className="w-full">
           <thead>
             <tr className="bg-gray-50 border-b border-gray-200">
-              <th className="text-left text-xs font-semibold text-gray-600 py-3 pl-4 pr-2">Equipment Name</th>
+              <th className="text-left text-xs font-semibold text-gray-600 py-3 pl-4 pr-2">Resource Name</th>
               <th className="text-left text-xs font-semibold text-gray-600 py-3 px-2">Category</th>
               <th className="text-center text-xs font-semibold text-gray-600 py-3 px-2">Total</th>
               <th className="text-center text-xs font-semibold text-gray-600 py-3 px-2">Available</th>
@@ -268,18 +284,23 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                     <td colSpan={canEdit ? 8 : 7} className="p-4">
                       <div className="space-y-3">
                         <p className="text-sm font-semibold text-[#C41E3A]">Editing: {item.name}</p>
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                          <div><Label className="text-xs">Total Qty</Label><Input type="number" min="0" value={editValues.quantity || 0} onChange={e => setEditValues(p => ({...p, quantity: parseInt(e.target.value)||0}))} className="h-8 mt-1" /></div>
-                          <div><Label className="text-xs">Available</Label><Input type="number" min="0" value={editValues.available || 0} onChange={e => setEditValues(p => ({...p, available: parseInt(e.target.value)||0}))} className="h-8 mt-1" /></div>
+                        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+                          <div><Label className="text-xs">Category</Label>
+                            <Select value={editValues.category || 'physical'} onValueChange={v => setEditValues(p => ({...p, category: v}))}>
+                              <SelectTrigger className="h-8 mt-1"><SelectValue /></SelectTrigger>
+                              <SelectContent>{CATEGORIES.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}</SelectContent>
+                            </Select>
+                          </div>
+                          <div><Label className="text-xs">Total Qty</Label><Input type="number" min="0" value={editValues.quantity ?? 0} onChange={e => setEditValues(p => ({...p, quantity: parseInt(e.target.value)||0}))} className="h-8 mt-1" /></div>
                           <div><Label className="text-xs">Condition</Label>
                             <Select value={editValues.condition || 'good'} onValueChange={v => setEditValues(p => ({...p, condition: v}))}>
                               <SelectTrigger className="h-8 mt-1"><SelectValue /></SelectTrigger>
                               <SelectContent>{CONDITIONS.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}</SelectContent>
                             </Select>
                           </div>
-                          <div><Label className="text-xs">Location</Label><Input value={editValues.location || ''} onChange={e => setEditValues(p => ({...p, location: e.target.value}))} className="h-8 mt-1" /></div>
+                          <div className="col-span-2"><Label className="text-xs">Location</Label><Input value={editValues.location || ''} onChange={e => setEditValues(p => ({...p, location: e.target.value}))} className="h-8 mt-1" /></div>
                         </div>
-                        <div className="flex gap-2">
+                        <div className="flex gap-2 pt-1">
                           <Button size="sm" onClick={() => handleSave(item.id)} className="bg-[#C41E3A] hover:bg-[#A01830]"><Save className="w-3.5 h-3.5 mr-1" />Save</Button>
                           <Button size="sm" variant="outline" onClick={() => setEditingId(null)}><X className="w-3.5 h-3.5 mr-1" />Cancel</Button>
                         </div>
@@ -311,7 +332,7 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                   {canEdit && (
                     <td className="py-3 pl-2 pr-4 text-right">
                       <div className="flex justify-end gap-1">
-                        <Button variant="ghost" size="sm" onClick={() => { setEditingId(item.id); setEditValues({ quantity: item.quantity, available: item.available, condition: item.condition, location: item.location || '', notes: item.notes || '' }); }} className="h-7 px-2 text-[#C41E3A] hover:bg-rose-50"><Edit2 className="w-3.5 h-3.5" /></Button>
+                        <Button variant="ghost" size="sm" onClick={() => { setEditingId(item.id); setEditValues({ category: item.category, quantity: item.quantity, available: item.available, condition: item.condition, location: item.location || '', notes: item.notes || '' }); }} className="h-7 px-2 text-[#C41E3A] hover:bg-rose-50"><Edit2 className="w-3.5 h-3.5" /></Button>
                         {canAdd && (
                           <Button variant="ghost" size="sm" onClick={() => handleDelete(item.id, item.name)} className="h-7 px-2 text-red-400 hover:bg-red-50"><Trash2 className="w-3.5 h-3.5" /></Button>
                         )}

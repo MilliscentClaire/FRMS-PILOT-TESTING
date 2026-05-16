@@ -38,7 +38,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const {
         purpose, activityType, expectedAttendees, suspendClasses,
         timeStart, timeEnd, userEmail, facilityName,
-        workflowStages, personnelNeeded, equipmentRequests
+        workflowStages, personnelNeeded, equipmentRequests,
+        adviserName, layoutFileUrl, layoutDescription, agreedToGuidelines
       } = parsed.data;
 
       // Try exact match first, then fuzzy match on the display name
@@ -63,29 +64,49 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         status: stage.status || 'waiting'
       }));
 
-      // ENFORCE GUEST WORKFLOW ON BACKEND to prevent client cache issues
-      if (user.role === 'guest' || activityType === 'guest') {
+      // ENFORCE 5-STAGE WORKFLOW ON BACKEND (same for all non-guest users)
+      // Stage 1: Safety Officer → Stage 2: Dean/Dept Head → Stage 3: Venue Coordinator
+      // Stage 4: Grounds & Buildings Superintendent → Stage 5: VP for Administration & Auxiliary Services
+      if (user.role !== 'guest' && activityType !== 'guest') {
         stagesData = [
-          { stageOrder: 1, stageName: 'Student Activities Coordinator', roleType: 'initial-faculty', status: 'pending' },
-          { stageOrder: 2, stageName: 'Venue Coordinator', roleType: 'venue-coordinator', status: 'waiting' },
-          { stageOrder: 3, stageName: 'Final Administrator (Initial Check)', roleType: 'final-admin', status: 'waiting' },
-          { stageOrder: 4, stageName: 'University Accountant (Payment Verification)', roleType: 'accountant', status: 'waiting' },
-          { stageOrder: 5, stageName: 'Final Administrator (Final Confirmation)', roleType: 'final-admin-final', status: 'waiting' }
+          { stageOrder: 1, stageName: 'Safety Officer (Safety Compliance)', roleType: 'safety-officer', status: 'pending' },
+          { stageOrder: 2, stageName: 'Dean / Department Head', roleType: 'initial-faculty', status: 'waiting' },
+          { stageOrder: 3, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'waiting' },
+          { stageOrder: 4, stageName: 'Grounds and Buildings Superintendent', roleType: 'final-admin', status: 'waiting' },
+          { stageOrder: 5, stageName: 'VP for Administration & Auxiliary Services', roleType: 'vp-admin', status: 'waiting' },
         ];
       }
 
-      // Build equipment list; validate IDs against DB to prevent FK errors
-      let equipmentData: { equipmentId: string; quantityRequested: number }[] = [];
+      // GUEST WORKFLOW: same 5 stages + accountant + final VP confirmation
+      if (user.role === 'guest' || activityType === 'guest') {
+        stagesData = [
+          { stageOrder: 1, stageName: 'Safety Officer (Safety Compliance)', roleType: 'safety-officer', status: 'pending' },
+          { stageOrder: 2, stageName: 'Dean / Department Head', roleType: 'initial-faculty', status: 'waiting' },
+          { stageOrder: 3, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'waiting' },
+          { stageOrder: 4, stageName: 'Grounds and Buildings Superintendent (Initial Check)', roleType: 'final-admin', status: 'waiting' },
+          { stageOrder: 5, stageName: 'University Accountant (Payment Verification)', roleType: 'accountant', status: 'waiting' },
+          { stageOrder: 6, stageName: 'VP for Administration & Auxiliary Services (Final Confirmation)', roleType: 'vp-admin', status: 'waiting' },
+        ];
+      }
+
+      // Build resource requests list; validate IDs against DB to prevent FK errors
+      let resourceData: { resourceId: string; quantityRequested: number }[] = [];
       if (equipmentRequests && Object.keys(equipmentRequests).length > 0) {
-        const requestedIds = Object.keys(equipmentRequests);
-        const validEquipment = await prisma.equipment.findMany({
-          where: { id: { in: requestedIds } },
-          select: { id: true }
+        const requestedNames = Object.keys(equipmentRequests);
+        const validResources = await (prisma as any).resource.findMany({
+          where: { name: { in: requestedNames } },
+          select: { id: true, name: true }
         });
-        const validIds = new Set(validEquipment.map(e => e.id));
-        equipmentData = requestedIds
-          .filter(eqId => validIds.has(eqId) && Number(equipmentRequests[eqId]) > 0)
-          .map(eqId => ({ equipmentId: eqId, quantityRequested: Number(equipmentRequests[eqId]) }));
+        
+        // Map from name -> UUID
+        const nameToId = new Map(validResources.map((r: any) => [r.name, r.id]));
+        
+        resourceData = requestedNames
+          .filter(name => nameToId.has(name) && Number(equipmentRequests[name]) > 0)
+          .map(name => ({ 
+            resourceId: nameToId.get(name) as string, 
+            quantityRequested: Number(equipmentRequests[name]) 
+          }));
       }
 
       const reservation = await prisma.reservation.create({
@@ -98,12 +119,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           timeEnd: new Date(timeEnd),
           userId: user.id,
           facilityId: facility.id,
+          adviserName,
+          layoutFileUrl,
+          layoutDescription,
+          agreedToGuidelines: agreedToGuidelines || false,
           workflowStages: { create: stagesData },
           personnel: personnelNeeded && personnelNeeded.length > 0 
             ? { create: personnelNeeded.map((role: string) => ({ role })) } 
             : undefined,
-          equipmentRequests: equipmentData.length > 0
-            ? { create: equipmentData }
+          resourceRequests: resourceData.length > 0
+            ? { create: resourceData }
             : undefined
         },
         include: {
@@ -241,7 +266,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // Manually clean up all relations because some don't have onDelete: Cascade in schema
       await prisma.notification.deleteMany({ where: { reservationId: id as string } });
       await prisma.workflowStage.deleteMany({ where: { reservationId: id as string } });
-      await prisma.equipmentRequest.deleteMany({ where: { reservationId: id as string } });
+      await (prisma as any).resourceRequest.deleteMany({ where: { reservationId: id as string } });
       await prisma.reservationPersonnel.deleteMany({ where: { reservationId: id as string } });
       await prisma.payment.deleteMany({ where: { reservationId: id as string } });
       
@@ -261,29 +286,34 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 async function findApproversByRole(roleType: string, stageName: string) {
   const name = stageName.toLowerCase();
 
-  // Stage 1: Student Activities Coordinator or Dean
-  if (name.includes('student activities') || name.includes('sac') || roleType === 'initial-faculty') {
+  // Stage 1: Safety Officer
+  if (roleType === 'safety-officer' || name.includes('safety')) {
+    return prisma.user.findMany({ where: { role: 'staff', subtype: 'safety_officer' } });
+  }
+
+  // Stage 2: Dean / Department Head / Faculty
+  if (roleType === 'initial-faculty' || name.includes('dean') || name.includes('department head') || name.includes('sac')) {
     return prisma.user.findMany({ where: { role: 'faculty' } });
   }
 
-  // Stage 2: VP for Administration
-  if (name.includes('vp') || name.includes('vice president') || name.includes('administration')) {
-    return prisma.user.findMany({ where: { role: 'admin', subtype: 'vp_administration' } });
-  }
-
-  // Stage 3: Venue Coordinator
-  if (name.includes('venue') || name.includes('coordinator') || roleType === 'venue-coordinator') {
+  // Stage 3: Venue Coordinator (GBMO Staff)
+  if (roleType === 'venue-coordinator' || name.includes('venue') || name.includes('coordinator')) {
     return prisma.user.findMany({ where: { role: 'staff', subtype: 'venue_coordinator' } });
   }
 
-  // Stage 4: Final Admin (GBMO)
-  if (name.includes('gbmo') || name.includes('final') || name.includes('administrator') || roleType === 'final-admin') {
+  // Stage 4: Grounds and Buildings Superintendent (GBMO Admin)
+  if (roleType === 'final-admin' || name.includes('superintendent') || name.includes('gbmo') || name.includes('grounds')) {
     return prisma.user.findMany({ where: { role: 'admin', subtype: 'gbmo' } });
   }
 
-  // Legacy fallback
-  if (name.includes('dean') || name.includes('department head')) {
-    return prisma.user.findMany({ where: { role: 'faculty' } });
+  // Stage 5: VP for Administration & Auxiliary Services
+  if (roleType === 'vp-admin' || name.includes('vp') || name.includes('vice president') || name.includes('auxiliary')) {
+    return prisma.user.findMany({ where: { role: 'admin', subtype: 'vp_administration' } });
+  }
+
+  // Accountant (Guest payment)
+  if (roleType === 'accountant' || name.includes('accountant') || name.includes('payment')) {
+    return prisma.user.findMany({ where: { role: 'staff', subtype: 'accountant' } });
   }
 
   return [];

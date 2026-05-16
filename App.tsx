@@ -17,6 +17,7 @@ import { RequestTracking } from "./components/RequestTracking";
 import { AllBookings } from "./components/AllBookings";
 import { PaymentManagement } from "./components/PaymentManagement";
 import { EquipmentDashboard } from "./components/EquipmentDashboard";
+import { ResourceCalendar } from "./components/ResourceCalendar";
 import { Profile } from "./components/Profile";
 import { Layout } from "./components/Layout";
 import { Toaster } from "./components/ui/sonner";
@@ -401,10 +402,10 @@ function App() {
               categoryFilter={currentUser.role === 'staff' && currentUser.subtype === 'technical' ? 'technical' : undefined}
             />
           } />
-          {/* SRS 2.1.1: Daily Equipment Dashboard — GBMO/admin staff only */}
-          <Route path="/equipment-dashboard" element={
-            currentUser.role === 'admin' || (currentUser.role === 'staff' && currentUser.subtype === 'venue_coordinator')
-              ? <EquipmentDashboard currentUser={currentUser} />
+
+          <Route path="/resource-calendar" element={
+            currentUser.role === 'admin' || (currentUser.role === 'staff' && currentUser.subtype === 'technical')
+              ? <ResourceCalendar currentUser={currentUser} />
               : <Navigate to="/dashboard" replace />
           } />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />

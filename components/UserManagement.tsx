@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import {
   Users, Plus, Edit2, Trash2, X, Search, Shield,
-  GraduationCap, UserCog, Briefcase, UserCheck, Eye, ChevronRight
+  GraduationCap, UserCog, Briefcase, UserCheck, Eye, ChevronRight, AlertTriangle
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { User } from '../App';
@@ -21,7 +21,9 @@ interface DBUser {
   role: string;
   subtype?: string;
   department?: string;
-  idNumber?: string;
+  idNumber?: string | null;
+  organizations?: string | null;
+  isVerified?: boolean;
   createdAt: string;
   _count?: { reservations: number };
 }
@@ -35,7 +37,10 @@ const SUBTYPE_MAP: Record<string, { label: string; value: string }[]> = {
     { value: 'vp_administration', label: 'VP for Administration' },
   ],
   staff: [
+    { value: 'head_of_staff', label: 'Head/Supervisor of Staff' },
+    { value: 'accountant', label: 'Chief Financial Officer' },
     { value: 'venue_coordinator', label: 'Venue Coordinator' },
+    { value: 'safety_officer', label: 'Safety Officer' },
     { value: 'technical', label: 'Technical Staff' },
     { value: 'janitorial', label: 'Janitorial Staff' },
     { value: 'security', label: 'Security Staff' },
@@ -43,6 +48,7 @@ const SUBTYPE_MAP: Record<string, { label: string; value: string }[]> = {
     { value: 'sound_operator', label: 'Sound Operator' },
     { value: 'generator_operator', label: 'Generator Operator' },
     { value: 'ict_technician', label: 'ICT Technician' },
+    { value: 'operator', label: 'General Operator' },
   ],
   student: [
     { value: '7-10th_grade', label: '7-10th Grade (Junior High)' },
@@ -51,8 +57,13 @@ const SUBTYPE_MAP: Record<string, { label: string; value: string }[]> = {
   ],
   faculty: [
     { value: 'regular', label: 'Regular Faculty' },
+    { value: 'advisor', label: 'Student Organization Advisor' },
     { value: 'coordinator', label: 'Activities Coordinator' },
+    { value: 'sac', label: 'Dean of Student Affairs (SAC)' },
     { value: 'dean', label: 'Dean / Principal' }
+  ],
+  guest: [
+    { value: 'external_client', label: 'External Client' },
   ]
 };
 
@@ -155,8 +166,8 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
     try {
       const method = editUser ? 'PATCH' : 'POST';
       const body = editUser
-        ? { id: editUser.id, ...formData }
-        : formData;
+        ? { id: editUser.id, ...formData, isVerified: editUser.isVerified }
+        : { ...formData, isVerified: true }; // Admin creations are auto-verified
       const res = await fetchWithAuth('/api/users', {
         method,
         headers: { 'Content-Type': 'application/json' },
@@ -185,6 +196,18 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
     } catch { toast.error('Network error'); }
   };
 
+  const handleVerify = async (user: DBUser) => {
+    try {
+      const res = await fetchWithAuth('/api/users', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: user.id, isVerified: true }),
+      });
+      if (res.ok) { toast.success(`${user.name} has been verified`); fetchUsers(); }
+      else { const d = await res.json(); toast.error(d.error || 'Failed to verify'); }
+    } catch { toast.error('Network error'); }
+  };
+
   const UserRow = ({ user, showActions = true }: { user: DBUser; showActions?: boolean }) => (
     <div className="flex items-center gap-3 p-3 rounded-xl bg-white border border-gray-100 hover:border-gray-200 hover:shadow-sm transition-all">
       {/* Avatar */}
@@ -194,19 +217,24 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
         user.role === 'staff' ? 'bg-orange-500' :
         user.role === 'student' ? 'bg-green-500' : 'bg-gray-400'
       }`}>
-        {user.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
+        {(user.name || 'U').split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
       </div>
       {/* Info */}
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="font-medium text-gray-900 text-sm truncate">{user.name}</span>
-          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] border font-medium ${getRoleBadgeColor(user.role)}`}>
-            {getRoleIcon(user.role)}
-            {user.role.charAt(0).toUpperCase() + user.role.slice(1)}
+          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] border font-medium ${getRoleBadgeColor(user.role || '')}`}>
+            {getRoleIcon(user.role || '')}
+            {(user.role || 'user').charAt(0).toUpperCase() + (user.role || 'user').slice(1)}
           </span>
           {user.subtype && (
             <span className="text-[10px] bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full border border-gray-200">
-              {getSubtypeLabel(user.role, user.subtype) || user.subtype}
+              {getSubtypeLabel(user.role || '', user.subtype) || user.subtype}
+            </span>
+          )}
+          {!user.isVerified && (
+            <span className="text-[10px] bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded-full border border-yellow-200 flex items-center gap-1 font-bold">
+              <AlertTriangle className="w-3 h-3" /> Pending Verification
             </span>
           )}
         </div>
@@ -222,6 +250,11 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
         )}
         {showActions && (
           <>
+            {!user.isVerified && (
+              <Button variant="outline" size="sm" className="h-8 px-2 text-green-600 hover:text-green-700 hover:bg-green-50 border-green-200 text-xs font-semibold" onClick={() => handleVerify(user)}>
+                Verify
+              </Button>
+            )}
             <Button variant="ghost" size="sm" className="h-8 w-8 p-0 text-blue-500 hover:bg-blue-50" onClick={() => openEdit(user)} title="Edit">
               <Edit2 className="w-3.5 h-3.5" />
             </Button>

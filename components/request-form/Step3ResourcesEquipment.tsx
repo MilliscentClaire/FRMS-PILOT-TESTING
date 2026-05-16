@@ -1,17 +1,11 @@
-import { useState } from 'react';
-import { Package, AlertTriangle } from 'lucide-react';
+// Step 3: Resources & ICT (GBM Sheet UNC-FM-GB-25)
+// Only Section III (Resources Needed) and Section IV (ICT Resources)
+// Equipment inventory table has been removed per GBM engineer direction
+
 import { Label } from '../ui/label';
 import { Checkbox } from '../ui/checkbox';
 import { Input } from '../ui/input';
-import { Separator } from '../ui/separator';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
-import { Badge } from '../ui/badge';
-import { Button } from '../ui/button';
-import type { EquipmentItem } from '../EquipmentManagement';
 import { physicalResources, quantityResources, ictResources, ictQuantityResources } from './constants';
-
-// Equipment category filter options
-const EQ_CATEGORIES = ['All', 'Furniture', 'Audio-Visual', 'Sports', 'Other'];
 
 interface Step3Props {
   selectedResources: { [key: string]: boolean };
@@ -28,36 +22,47 @@ interface Step3Props {
   otherICT: string;
   setOtherICT: (val: string) => void;
 
-  equipmentInventory: EquipmentItem[];
-  equipmentRequests: { [key: string]: number };
-  handleEquipmentQuantityChange: (equipmentId: string, quantity: number) => void;
+  layoutFileUrl?: string;
+  setLayoutFileUrl?: (val: string) => void;
+  layoutDescription?: string;
+  setLayoutDescription?: (val: string) => void;
+  availableQuantities?: Record<string, number>;
 }
 
-// ── Row component for a checkbox resource item ─────────────────────────────
+// ── Row component for a checkbox resource item ──────────────────────────────
 function ResourceRow({
   id, label, checked, onToggle,
-  qty, onQtyChange, unit,
+  qty, onQtyChange, unit, availableQty
 }: {
   id: string; label: string; checked: boolean; onToggle: () => void;
-  qty?: string; onQtyChange?: (v: string) => void; unit?: string;
+  qty?: string; onQtyChange?: (v: string) => void; unit?: string; availableQty?: number;
 }) {
   return (
-    <div className="flex items-center gap-3 py-4 px-3 border-b border-gray-100 last:border-0 hover:bg-gray-50 transition-colors">
-      <Checkbox id={id} checked={checked} onCheckedChange={onToggle} className="flex-shrink-0" />
-      <label htmlFor={id} className="flex-1 text-sm cursor-pointer select-none">{label}</label>
+    <div className="flex items-center gap-3 py-3 px-3 border-b border-gray-100 last:border-0 hover:bg-gray-50 transition-colors">
+      <Checkbox id={id} checked={checked} onCheckedChange={onToggle} className="flex-shrink-0" disabled={availableQty === 0} />
+      <div className="flex-1">
+        <label htmlFor={id} className={`text-sm cursor-pointer select-none ${availableQty === 0 ? 'text-gray-400' : ''}`}>
+          {label}
+        </label>
+        {availableQty !== undefined && (
+          <span className={`ml-2 text-xs font-medium px-1.5 py-0.5 rounded ${availableQty > 0 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+            {availableQty > 0 ? `${availableQty} available` : 'Not available'}
+          </span>
+        )}
+      </div>
       {unit && (
         <div className="w-32 flex-shrink-0">
           {checked ? (
             <Input
               type="number"
-              min="0"
+              min="1"
               placeholder={`# ${unit}`}
               value={qty || ''}
               onChange={e => onQtyChange?.(e.target.value)}
               className="h-7 text-sm"
             />
           ) : (
-            <div className="h-7" /> /* placeholder so rows stay same height */
+            <div className="h-7" />
           )}
         </div>
       )}
@@ -65,92 +70,35 @@ function ResourceRow({
   );
 }
 
-// ── Equipment table row ────────────────────────────────────────────────────
-function EquipmentRow({ equipment, requestedQty, onChange }: {
-  equipment: EquipmentItem;
-  requestedQty: number;
-  onChange: (qty: number) => void;
-}) {
-  const isLowStock  = equipment.availableQuantity < equipment.totalQuantity * 0.25;
-  const isOutOfStock = equipment.availableQuantity === 0;
-
-  return (
-    <tr className={`border-b border-gray-100 ${isOutOfStock ? 'bg-red-50' : isLowStock ? 'bg-yellow-50' : 'bg-white'}`}>
-      <td className="py-2 pl-3 pr-2 text-sm font-medium text-gray-800 w-1/2">
-        <div className="flex items-center gap-2">
-          {equipment.name}
-          {isLowStock && !isOutOfStock && (
-            <Badge variant="outline" className="text-[10px] bg-yellow-100 text-yellow-800 border-yellow-300 py-0">Low Stock</Badge>
-          )}
-          {isOutOfStock && (
-            <Badge variant="outline" className="text-[10px] bg-red-100 text-red-800 border-red-300 py-0">Out of Stock</Badge>
-          )}
-        </div>
-      </td>
-      <td className="py-2 px-2 text-sm text-center text-gray-500 w-24">
-        <span className="font-semibold text-green-600">{equipment.availableQuantity}</span>
-        <span className="text-gray-400"> / {equipment.totalQuantity}</span>
-      </td>
-      <td className="py-2 pl-2 pr-3 w-36">
-        <div className="flex items-center gap-2">
-          <Input
-            type="number"
-            min="0"
-            max={equipment.availableQuantity}
-            value={requestedQty || ''}
-            onChange={e => onChange(parseInt(e.target.value) || 0)}
-            placeholder="Qty"
-            disabled={isOutOfStock}
-            className="h-7 text-sm"
-            aria-label={`Request quantity for ${equipment.name}`}
-          />
-          {requestedQty > 0 && (
-            <Badge className="bg-[#C41E3A] text-white text-[10px] whitespace-nowrap">{requestedQty}</Badge>
-          )}
-        </div>
-        {isOutOfStock && (
-          <div className="flex items-center gap-1 mt-1 text-[10px] text-red-600">
-            <AlertTriangle className="w-3 h-3" /> All reserved
-          </div>
-        )}
-      </td>
-    </tr>
-  );
-}
-
 export function Step3ResourcesEquipment({
   selectedResources, handleResourceToggle, resourceQuantities, setResourceQuantities, otherResource, setOtherResource,
   selectedICT, handleICTToggle, ictQuantities, setICTQuantities, otherICT, setOtherICT,
-  equipmentInventory, equipmentRequests, handleEquipmentQuantityChange,
+  layoutFileUrl, setLayoutFileUrl, layoutDescription, setLayoutDescription,
+  availableQuantities
 }: Step3Props) {
-  const [eqFilter, setEqFilter] = useState('All');
-
-  const filteredInventory = eqFilter === 'All'
-    ? equipmentInventory
-    : equipmentInventory.filter(eq => eq.category === eqFilter);
-
-  const categoriesInInventory = ['All', ...new Set(equipmentInventory.map(eq => eq.category))];
-
-  const totalRequested = Object.values(equipmentRequests).filter(v => v > 0).length;
 
   return (
     <div className="space-y-6">
       <div>
-        <h3 className="text-[#C41E3A] mb-4">Resources &amp; Equipment</h3>
-        <p className="text-sm text-gray-600 mb-6">
-          Select required physical resources and ICT equipment
+        <h3 className="text-[#C41E3A] mb-1">Resources &amp; ICT</h3>
+        <p className="text-sm text-gray-500">
+          Select the resources and ICT equipment needed for your activity (GBM Sheet Sections III &amp; IV).
         </p>
       </div>
 
       <div className="grid grid-cols-1 2xl:grid-cols-2 gap-6">
-        {/* Physical Resources */}
+
+        {/* === Section III: Resources Needed === */}
         <div className="space-y-3">
-          <div className="flex items-center gap-2">
-            <div className="w-2 h-2 rounded-full bg-green-600" />
-            <h4 className="font-medium">Physical Resources</h4>
+          <div className="flex items-center gap-2 mb-1">
+            <div className="w-2.5 h-2.5 rounded-full bg-green-600" />
+            <h4 className="font-semibold text-sm uppercase tracking-wide text-green-800">
+              III — Resources Needed
+            </h4>
           </div>
 
           <div className="border rounded-lg overflow-hidden">
+            {/* Physical (single-count) */}
             {physicalResources.map(r => (
               <ResourceRow
                 key={r.id}
@@ -158,11 +106,13 @@ export function Step3ResourcesEquipment({
                 label={r.label}
                 checked={selectedResources[r.id] || false}
                 onToggle={() => handleResourceToggle(r.id)}
+                availableQty={availableQuantities?.[r.label]}
               />
             ))}
 
-            <div className="border-t border-gray-200 my-1" />
+            <div className="border-t border-gray-200" />
 
+            {/* Quantity-based */}
             {quantityResources.map(r => (
               <ResourceRow
                 key={r.id}
@@ -173,14 +123,16 @@ export function Step3ResourcesEquipment({
                 qty={resourceQuantities[r.id]}
                 onQtyChange={v => setResourceQuantities(prev => ({ ...prev, [r.id]: v }))}
                 unit={r.unit}
+                availableQty={availableQuantities?.[r.label]}
               />
             ))}
 
-            <div className="border-t border-gray-200 my-1" />
+            <div className="border-t border-gray-200" />
 
+            {/* Others (Pls. specify) */}
             <ResourceRow
               id="resource-other"
-              label="Other (please specify)"
+              label="Others (Pls. specify)"
               checked={selectedResources['other'] || false}
               onToggle={() => handleResourceToggle('other')}
             />
@@ -197,14 +149,17 @@ export function Step3ResourcesEquipment({
           </div>
         </div>
 
-        {/* ICT Resources */}
+        {/* === Section IV: ICT Resources === */}
         <div className="space-y-3">
-          <div className="flex items-center gap-2">
-            <div className="w-2 h-2 rounded-full bg-blue-600" />
-            <h4 className="font-medium">ICT Resources</h4>
+          <div className="flex items-center gap-2 mb-1">
+            <div className="w-2.5 h-2.5 rounded-full bg-blue-600" />
+            <h4 className="font-semibold text-sm uppercase tracking-wide text-blue-800">
+              IV — ICT Resources
+            </h4>
           </div>
 
           <div className="border rounded-lg overflow-hidden">
+            {/* Single-count ICT */}
             {ictResources.map(r => (
               <ResourceRow
                 key={r.id}
@@ -212,11 +167,13 @@ export function Step3ResourcesEquipment({
                 label={r.label}
                 checked={selectedICT[r.id] || false}
                 onToggle={() => handleICTToggle(r.id)}
+                availableQty={availableQuantities?.[r.label]}
               />
             ))}
 
-            <div className="border-t border-gray-200 my-1" />
+            <div className="border-t border-gray-200" />
 
+            {/* Quantity-based ICT */}
             {ictQuantityResources.map(r => (
               <ResourceRow
                 key={r.id}
@@ -227,14 +184,16 @@ export function Step3ResourcesEquipment({
                 qty={ictQuantities[r.id]}
                 onQtyChange={v => setICTQuantities(prev => ({ ...prev, [r.id]: v }))}
                 unit={r.unit}
+                availableQty={availableQuantities?.[r.label]}
               />
             ))}
 
-            <div className="border-t border-gray-200 my-1" />
+            <div className="border-t border-gray-200" />
 
+            {/* Others (Pls. specify) */}
             <ResourceRow
               id="ict-other"
-              label="Other (please specify)"
+              label="Others (Pls. specify)"
               checked={selectedICT['other'] || false}
               onToggle={() => handleICTToggle('other')}
             />
@@ -252,84 +211,57 @@ export function Step3ResourcesEquipment({
         </div>
       </div>
 
-      {/* Equipment Inventory — Table View */}
-      <Card className="border-[#C41E3A]/30">
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-[#C41E3A]">
-            <Package className="w-5 h-5" />
-            Equipment &amp; Inventory
-            {totalRequested > 0 && (
-              <Badge className="ml-auto bg-[#C41E3A] text-white">{totalRequested} item{totalRequested > 1 ? 's' : ''} requested</Badge>
-            )}
-          </CardTitle>
-          <CardDescription>
-            Select required equipment from GBMO inventory. Real-time availability shown.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="pt-0">
-          {/* Category filter tabs */}
-          <div className="flex gap-1 flex-wrap mb-3">
-            {categoriesInInventory.map(cat => (
-              <Button
-                key={cat}
-                type="button"
-                size="sm"
-                variant={eqFilter === cat ? 'default' : 'outline'}
-                onClick={() => setEqFilter(cat)}
-                className={`h-7 text-xs px-3 ${eqFilter === cat ? 'bg-[#C41E3A] hover:bg-[#A01830] text-white border-transparent' : 'border-gray-200'}`}
-              >
-                {cat}
-              </Button>
-            ))}
-          </div>
+      {setLayoutFileUrl && setLayoutDescription && (
+        <div className="pt-8 mt-8 border-t">
+          <h3 className="text-[#C41E3A] mb-4">Layout of Tables and Chairs</h3>
+          <p className="text-sm text-gray-600 mb-6">
+            In case there is a prescribed arrangement of the requested facilities, please attach a proposed layout or describe it below.
+            <br/><span className="italic text-xs">(Please indicate the location of the stage if applicable)</span>
+          </p>
 
-          {/* Table */}
-          <div className="border rounded-lg overflow-hidden">
-            <table className="w-full">
-              <thead>
-                <tr className="bg-gray-50 border-b border-gray-200">
-                  <th className="text-left text-xs font-semibold text-gray-600 py-2 pl-3 pr-2">Equipment</th>
-                  <th className="text-center text-xs font-semibold text-gray-600 py-2 px-2">Available / Total</th>
-                  <th className="text-left text-xs font-semibold text-gray-600 py-2 pl-2 pr-3">Request Qty</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredInventory.length === 0 ? (
-                  <tr><td colSpan={3} className="text-center py-8 text-gray-400 text-sm">No equipment in this category</td></tr>
-                ) : (
-                  filteredInventory.map(equipment => (
-                    <EquipmentRow
-                      key={equipment.id}
-                      equipment={equipment}
-                      requestedQty={equipmentRequests[equipment.id] || 0}
-                      onChange={qty => handleEquipmentQuantityChange(equipment.id, qty)}
-                    />
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Summary of selected */}
-          {totalRequested > 0 && (
-            <div className="mt-4 p-3 bg-rose-50 border border-rose-100 rounded-lg">
-              <p className="text-xs font-semibold text-[#C41E3A] mb-2">Request Summary</p>
-              <div className="space-y-1">
-                {Object.entries(equipmentRequests).map(([eqId, qty]) => {
-                  const eq = equipmentInventory.find(e => e.id === eqId);
-                  if (!eq || qty === 0) return null;
-                  return (
-                    <div key={eqId} className="flex justify-between text-xs text-gray-700">
-                      <span>{eq.name}</span>
-                      <Badge variant="secondary" className="text-[10px]">{qty} units</Badge>
-                    </div>
-                  );
-                })}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="space-y-2">
+              <Label htmlFor="layoutFile" className="font-semibold text-gray-700">Upload Layout (Optional)</Label>
+              <div className="border-2 border-dashed border-gray-300 rounded-lg p-6 flex flex-col items-center justify-center text-center hover:bg-gray-50 transition-colors">
+                <Input 
+                  id="layoutFile" 
+                  type="file" 
+                  className="hidden" 
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      setLayoutFileUrl(file.name); // Using filename for prototype simulation
+                    }
+                  }}
+                  accept="image/*,.pdf"
+                />
+                <Label htmlFor="layoutFile" className="cursor-pointer flex flex-col items-center">
+                  <svg className="w-8 h-8 text-gray-400 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                  </svg>
+                  <span className="text-sm font-medium text-blue-600">Click to upload a file</span>
+                  <span className="text-xs text-gray-500 mt-1">PNG, JPG, or PDF (Max 5MB)</span>
+                  {layoutFileUrl && (
+                    <span className="text-sm text-green-600 mt-2 font-semibold">Attached: {layoutFileUrl}</span>
+                  )}
+                </Label>
               </div>
             </div>
-          )}
-        </CardContent>
-      </Card>
+
+            <div className="space-y-2 flex flex-col">
+              <Label htmlFor="layoutDescription" className="font-semibold text-gray-700">Layout Description (Optional)</Label>
+              <textarea
+                id="layoutDescription"
+                className="flex-1 min-h-[120px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                placeholder="Describe how you want the tables, chairs, and stage arranged..."
+                value={layoutDescription || ''}
+                onChange={(e) => setLayoutDescription(e.target.value)}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

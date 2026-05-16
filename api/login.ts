@@ -28,6 +28,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
+    if (!user.isVerified) {
+      return res.status(403).json({ error: 'Account pending Admin approval. Please contact the GBMO.' });
+    }
+
     // ── Role enforcement: selectedRole from frontend must match DB role ────────
     if (selectedRole) {
       const normalised = selectedRole === 'administrator' ? 'admin' : selectedRole;

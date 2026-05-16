@@ -38,7 +38,7 @@ export function FacilityBlocking({ currentUser }: FacilityBlockingProps) {
   const [loading, setLoading] = useState(true);
   const [isAddOpen, setIsAddOpen] = useState(false);
 
-  const [selectedFacility, setSelectedFacility] = useState('');
+  const [selectedFacilities, setSelectedFacilities] = useState<string[]>([]);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [reason, setReason] = useState('');
@@ -64,8 +64,8 @@ export function FacilityBlocking({ currentUser }: FacilityBlockingProps) {
   useEffect(() => { fetchData(); }, []);
 
   const handleBlock = async () => {
-    if (!selectedFacility || !startDate || !endDate || !reason) {
-      toast.error('Please fill in all fields');
+    if (selectedFacilities.length === 0 || !startDate || !endDate || !reason) {
+      toast.error('Please fill in all fields and select at least one facility');
       return;
     }
     if (new Date(endDate) < new Date(startDate)) {
@@ -73,21 +73,27 @@ export function FacilityBlocking({ currentUser }: FacilityBlockingProps) {
       return;
     }
     try {
-      const res = await fetchWithAuth('/api/blocked-dates', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          facilityId: selectedFacility,
-          dateStart: startDate,
-          dateEnd: endDate,
-          reason,
-          blockedBy: currentUser.email,
-        }),
-      });
-      if (res.ok) {
-        toast.success('Dates blocked successfully');
+      const requests = selectedFacilities.map(facilityId => 
+        fetchWithAuth('/api/blocked-dates', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            facilityId,
+            dateStart: startDate,
+            dateEnd: endDate,
+            reason,
+            blockedBy: currentUser.email,
+          }),
+        })
+      );
+      
+      const responses = await Promise.all(requests);
+      const allOk = responses.every(r => r.ok);
+      
+      if (allOk) {
+        toast.success(`Blocked ${selectedFacilities.length} facilities successfully`);
         setIsAddOpen(false);
-        setSelectedFacility('');
+        setSelectedFacilities([]);
         setStartDate('');
         setEndDate('');
         setReason('');
@@ -136,15 +142,27 @@ export function FacilityBlocking({ currentUser }: FacilityBlockingProps) {
               <DialogDescription>Set a date range when a facility will be unavailable.</DialogDescription>
             </DialogHeader>
             <div className="space-y-4 pt-2">
-              <div><Label>Facility *</Label>
-                <Select value={selectedFacility} onValueChange={setSelectedFacility}>
-                  <SelectTrigger><SelectValue placeholder="Select a facility" /></SelectTrigger>
-                  <SelectContent>
-                    {facilities.map(f => (
-                      <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+              <div><Label>Facilities *</Label>
+                <div className="mt-2 border rounded-md p-3 max-h-48 overflow-y-auto space-y-2">
+                  {facilities.map(f => (
+                    <label key={f.id} className="flex items-center gap-2 cursor-pointer">
+                      <input 
+                        type="checkbox" 
+                        checked={selectedFacilities.includes(f.id)}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedFacilities(prev => [...prev, f.id]);
+                          } else {
+                            setSelectedFacilities(prev => prev.filter(id => id !== f.id));
+                          }
+                        }}
+                        className="rounded border-gray-300 text-[#C41E3A] focus:ring-[#C41E3A]"
+                      />
+                      <span className="text-sm">{f.name}</span>
+                    </label>
+                  ))}
+                  {facilities.length === 0 && <span className="text-sm text-gray-500">No facilities found.</span>}
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div><Label>Start Date *</Label><input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" /></div>

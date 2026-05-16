@@ -42,16 +42,15 @@ export function Layout({
   const menuItems = [
     { id: 'dashboard',           label: 'Dashboard',             icon: Home,           roles: ['student', 'faculty', 'staff', 'admin', 'guest'] },
     { id: 'request',             label: 'New Request',           icon: FileText,       roles: ['student', 'faculty', 'admin', 'guest'] },
-    { id: 'tracking',            label: 'My Requests',           icon: ClipboardList,  roles: ['student', 'faculty', 'guest'] },
+    { id: 'tracking',            label: 'My Requests',           icon: ClipboardList,  roles: ['student', 'faculty', 'guest', 'admin', 'staff'] },
     { id: 'calendar',            label: 'Calendar',              icon: Calendar,       roles: ['student', 'faculty', 'staff', 'admin', 'guest'] },
     { id: 'approvals',           label: 'Approvals',             icon: CheckSquare,    roles: ['faculty', 'admin'] },
     { id: 'bookings',            label: 'All Bookings',          icon: BookOpen,       roles: ['admin'] },
     // SRS 3.1.5: GBMO oversees; Accountant verifies payments; guest submits proof
     { id: 'payments',            label: 'Payment Verification',  icon: DollarSign,     roles: ['admin', 'guest', 'staff'] },
-    // SRS 2.1.1: Daily Equipment Release Form — GBMO/admin + venue coordinator
-    { id: 'equipment-dashboard', label: 'Equipment Dashboard',   icon: LayoutDashboard,roles: ['admin', 'staff'] },
     // SRS 2.1.3: Inventory management — admin only (or technical staff)
-    { id: 'equipment',           label: 'Equipment Inventory',   icon: Package,        roles: ['admin', 'staff'] },
+    { id: 'equipment',           label: 'Resource Inventory',    icon: Package,        roles: ['admin', 'staff'] },
+    { id: 'resource-calendar',   label: 'Resource Tracking',     icon: Calendar,       roles: ['admin', 'staff'] },
     { id: 'blocking',            label: 'Block Dates',           icon: Ban,            roles: ['admin'] },
     { id: 'reports',             label: 'Reports',               icon: BarChart3,      roles: ['admin'] },
     { id: 'users',               label: 'User Management',       icon: Users,          roles: ['admin'] },
@@ -64,23 +63,23 @@ export function Layout({
       if (isAccountant) {
         return ['payments', 'calendar', 'approvals', 'profile'].includes(item.id);
       }
-      // Venue Coordinator: Dashboard, New Request, My Requests, Calendar, Approvals, Equipment Dashboard, Profile
+      // Venue Coordinator: Dashboard, New Request, My Requests, Calendar, Approvals, Profile
       if (isVenueCoordStaff) {
-        return ['dashboard', 'request', 'tracking', 'calendar', 'approvals', 'equipment-dashboard', 'profile'].includes(item.id);
+        return ['dashboard', 'request', 'tracking', 'calendar', 'approvals', 'profile'].includes(item.id);
       }
-      // Technical Staff: Dashboard, Calendar, Equipment Inventory, Profile
+      // Technical Staff: Dashboard, Calendar, Equipment Inventory, Resource Tracking, Profile
       if (isTechnicalStaff) {
-        return ['dashboard', 'calendar', 'equipment', 'profile'].includes(item.id);
+        return ['dashboard', 'calendar', 'equipment', 'resource-calendar', 'profile'].includes(item.id);
       }
       // Support-only (janitorial, security, etc.): Dashboard, Calendar, Profile
       if (isSupportOnlyStaff) {
         return ['dashboard', 'calendar', 'profile'].includes(item.id);
       }
     }
-    // GBMO admin: sees Equipment Dashboard, Payment Management, and all admin items
-    // Other admins: no Equipment Dashboard or Payments (those are GBMO-specific)
+    // GBMO admin: sees Payment Management, and all admin items
+    // Other admins: no Payments (those are GBMO-specific)
     if (currentUser.role === 'admin' && !isGBMO) {
-      return !['payments', 'equipment-dashboard'].includes(item.id) && item.roles.includes('admin');
+      return !['payments'].includes(item.id) && item.roles.includes('admin');
     }
     // Guest: only see guest-role items (no internal admin tools)
     if (currentUser.role === 'guest') {
