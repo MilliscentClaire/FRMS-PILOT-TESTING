@@ -15,7 +15,8 @@ interface EquipmentReq {
   id: string;
   quantityRequested: number;
   status: string;
-  equipment: { name: string };
+  equipment?: { name: string };
+  resource?: { name: string };
   reservation: {
     purpose: string;
     timeStart: string;
@@ -197,7 +198,7 @@ export function ResourceCalendar({ currentUser }: ResourceCalendarProps) {
                     <div key={req.id} className={`p-4 rounded-lg border ${isReturned ? 'bg-gray-50 border-gray-200' : 'bg-white border-yellow-200 shadow-sm'}`}>
                       <div className="flex justify-between items-start mb-2">
                         <div>
-                          <h4 className="font-semibold text-gray-900">{req.equipment.name} <span className="text-gray-500 text-sm">(x{req.quantityRequested})</span></h4>
+                          <h4 className="font-semibold text-gray-900">{(req.equipment?.name || req.resource?.name)} <span className="text-gray-500 text-sm">(x{req.quantityRequested})</span></h4>
                           <p className="text-xs text-gray-500">{req.reservation.facility.name}</p>
                         </div>
                         {(() => {

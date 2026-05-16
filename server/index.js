@@ -258,14 +258,25 @@ app.post('/api/bookings', async (req, res) => {
       role: role
     }));
 
-    // Build equipment data
+    // Build resource requests list
+    let resourceData = [];
     const equipmentRequests = req.body.equipmentRequests || {};
-    const equipmentData = Object.entries(equipmentRequests)
-      .filter(([_, qty]) => Number(qty) > 0)
-      .map(([id, qty]) => ({
-        equipmentId: id,
-        quantityRequested: Number(qty),
-      }));
+    if (equipmentRequests && Object.keys(equipmentRequests).length > 0) {
+      const requestedNames = Object.keys(equipmentRequests);
+      const validResources = await prisma.resource.findMany({
+        where: { name: { in: requestedNames } },
+        select: { id: true, name: true }
+      });
+      
+      const nameToId = new Map(validResources.map((r) => [r.name, r.id]));
+      
+      resourceData = requestedNames
+        .filter(name => nameToId.has(name) && Number(equipmentRequests[name]) > 0)
+        .map(name => ({ 
+          resourceId: nameToId.get(name), 
+          quantityRequested: Number(equipmentRequests[name]) 
+        }));
+    }
 
     // Create the reservation
     const reservation = await prisma.reservation.create({
@@ -280,7 +291,7 @@ app.post('/api/bookings', async (req, res) => {
         facilityId: facility.id,
         workflowStages: { create: stagesData },
         personnel: { create: personnelData },
-        equipmentRequests: equipmentData.length > 0 ? { create: equipmentData } : undefined,
+        resourceRequests: resourceData.length > 0 ? { create: resourceData } : undefined,
       },
       include: {
         facility: true,
@@ -390,7 +401,7 @@ app.delete('/api/bookings', async (req, res) => {
     await prisma.workflowStage.deleteMany({ where: { reservationId: id } });
     await prisma.notification.deleteMany({ where: { reservationId: id } });
     await prisma.reservationPersonnel.deleteMany({ where: { reservationId: id } });
-    await prisma.equipmentRequest.deleteMany({ where: { reservationId: id } });
+    await prisma.resourceRequest.deleteMany({ where: { reservationId: id } });
     await prisma.payment.deleteMany({ where: { reservationId: id } });
     await prisma.reservation.delete({ where: { id } });
 
@@ -422,7 +433,7 @@ app.post('/api/approve', async (req, res) => {
             user: true,
             facility: true,
             workflowStages: { orderBy: { stageOrder: 'asc' } },
-            equipmentRequests: true,
+            resourceRequests: true,
           },
         },
       },
@@ -484,17 +495,8 @@ app.post('/api/approve', async (req, res) => {
           data: { status: 'approved' },
         });
 
-        // Deduct equipment availability
-        if (reservation.equipmentRequests && reservation.equipmentRequests.length > 0) {
-          for (const reqEq of reservation.equipmentRequests) {
-            await prisma.equipment.update({
-              where: { id: reqEq.equipmentId },
-              data: {
-                available: { decrement: reqEq.quantityRequested }
-              }
-            });
-          }
-        }
+        // Resource inventory no longer permanently decremented. It's time-based.
+        // So no equipment.update decrement needed.
 
         await prisma.notification.create({
           data: {
@@ -620,41 +622,97 @@ app.get('/api/users', authenticateToken, async (req, res) => {
 
 app.get('/api/equipment', async (req, res) => {
   try {
-    const equipment = await prisma.equipment.findMany({ orderBy: { name: 'asc' } });
-    res.json(equipment);
+    const resources = await prisma.resource.findMany({ orderBy: { name: 'asc' } });
+    res.json(resources);
   } catch (error) { res.status(500).json({ error: 'Failed to fetch equipment' }); }
 });
 
-app.post('/api/equipment', async (req, res) => {
+app.get('/api/resources', async (req, res) => {
+  try {
+    const resources = await prisma.resource.findMany({ orderBy: { name: 'asc' } });
+    res.json(resources);
+  } catch (error) { res.status(500).json({ error: 'Failed to fetch resources' }); }
+});
+
+app.get('/api/equipment-requests', async (req, res) => {
+  try {
+    const reqs = await prisma.resourceRequest.findMany({
+      include: { 
+        resource: true,
+        reservation: {
+          include: { user: true, facility: true }
+        }
+      }
+    });
+    const mappedReqs = reqs.map(r => ({ ...r, equipment: r.resource }));
+    res.json(mappedReqs);
+  } catch (error) { res.status(500).json({ error: 'Failed to fetch resource requests' }); }
+});
+
+app.get('/api/inventory/availability', async (req, res) => {
+  const { startDate, endDate } = req.query;
+  if (!startDate || !endDate) return res.status(400).json({ error: 'Missing dates' });
+
+  try {
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+    const allResources = await prisma.resource.findMany();
+    const overlappingRequests = await prisma.resourceRequest.findMany({
+      where: {
+        status: { in: ['pending', 'approved'] },
+        reservation: {
+          status: { in: ['pending', 'approved', 'confirmed'] },
+          timeStart: { lte: end },
+          timeEnd: { gte: start },
+        }
+      },
+      select: { resourceId: true, quantityRequested: true }
+    });
+
+    const inUseCounts = {};
+    for (const req of overlappingRequests) {
+      if (!inUseCounts[req.resourceId]) inUseCounts[req.resourceId] = 0;
+      inUseCounts[req.resourceId] += req.quantityRequested;
+    }
+
+    const availabilityMap = {};
+    for (const res of allResources) {
+      availabilityMap[res.name] = Math.max(0, res.quantity - (inUseCounts[res.id] || 0));
+    }
+    res.json({ availability: availabilityMap });
+  } catch (error) { res.status(500).json({ error: 'Failed to fetch availability' }); }
+});
+
+app.post('/api/resources', async (req, res) => {
   try {
     const { name, category, quantity, available, condition, location, notes } = req.body;
     if (!name || !category) return res.status(400).json({ error: 'Name and category required' });
-    const eq = await prisma.equipment.create({
-      data: { name, category, quantity: quantity || 1, available: available ?? quantity ?? 1, condition: condition || 'good', location, notes },
+    const eq = await prisma.resource.create({
+      data: { name, category, quantity: quantity || 1, condition: condition || 'good', location, notes },
     });
     res.status(201).json(eq);
   } catch (error) {
-    if (error?.code === 'P2002') return res.status(409).json({ error: 'Equipment with that name already exists' });
-    res.status(500).json({ error: 'Failed to create equipment' });
+    if (error?.code === 'P2002') return res.status(409).json({ error: 'Resource with that name already exists' });
+    res.status(500).json({ error: 'Failed to create resource' });
   }
 });
 
-app.patch('/api/equipment', async (req, res) => {
+app.patch('/api/resources', async (req, res) => {
   try {
     const { id, ...updates } = req.body;
-    if (!id) return res.status(400).json({ error: 'Equipment ID required' });
-    const eq = await prisma.equipment.update({ where: { id }, data: updates });
+    if (!id) return res.status(400).json({ error: 'Resource ID required' });
+    const eq = await prisma.resource.update({ where: { id }, data: updates });
     res.json(eq);
-  } catch (error) { res.status(500).json({ error: 'Failed to update equipment' }); }
+  } catch (error) { res.status(500).json({ error: 'Failed to update resource' }); }
 });
 
-app.delete('/api/equipment', async (req, res) => {
+app.delete('/api/resources', async (req, res) => {
   try {
     const { id } = req.body;
-    if (!id) return res.status(400).json({ error: 'Equipment ID required' });
-    await prisma.equipment.delete({ where: { id } });
+    if (!id) return res.status(400).json({ error: 'Resource ID required' });
+    await prisma.resource.delete({ where: { id } });
     res.json({ success: true });
-  } catch (error) { res.status(500).json({ error: 'Failed to delete equipment' }); }
+  } catch (error) { res.status(500).json({ error: 'Failed to delete resource' }); }
 });
 
 // ============================================================
