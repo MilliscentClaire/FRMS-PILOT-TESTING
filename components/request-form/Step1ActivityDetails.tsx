@@ -73,6 +73,7 @@ export function Step1ActivityDetails({
   contactEmail, setContactEmail, adviserName, setAdviserName
 }: Step1Props) {
   const [orgsList, setOrgsList] = useState<{type: string, name: string}[]>([]);
+  const [isOtherDeptOrg, setIsOtherDeptOrg] = useState(false);
 
   useEffect(() => {
     try {
@@ -435,36 +436,73 @@ export function Step1ActivityDetails({
           <Label htmlFor="requestingDept">
             Requesting Department / Organization <span className="text-red-600">*</span>
           </Label>
-          <Select value={requestingDept} onValueChange={setRequestingDept}>
-            <SelectTrigger id="requestingDept">
-              <SelectValue placeholder="Select your department or organization" />
-            </SelectTrigger>
-            <SelectContent>
-              {currentUser.role !== 'student' && (
-                <SelectItem value="Elementary">Elementary</SelectItem>
-              )}
-              <SelectItem value="Junior High School">Junior High School</SelectItem>
-              <SelectItem value="Senior High School">Senior High School</SelectItem>
-              <SelectItem value="School of Computer and Information Sciences (SCIS)">School of Computer and Information Sciences (SCIS)</SelectItem>
-              <SelectItem value="School of Law">School of Law</SelectItem>
-              <SelectItem value="School of Social and Natural Sciences (SSNS)">School of Social and Natural Sciences (SSNS)</SelectItem>
-              <SelectItem value="School of Business and Accountancy (SBA)">School of Business and Accountancy (SBA)</SelectItem>
-              <SelectItem value="School of Teacher Education (STED)">School of Teacher Education (STED)</SelectItem>
-              <SelectItem value="School of Nursing and Allied Health Sciences (SNAHS)">School of Nursing and Allied Health Sciences (SNAHS)</SelectItem>
-              <SelectItem value="College of Criminal Justice Education (CCJE)">College of Criminal Justice Education (CCJE)</SelectItem>
-              <SelectItem value="College of Engineering and Architecture (CEA)">College of Engineering and Architecture (CEA)</SelectItem>
-              <SelectItem value="External Organization">External Organization</SelectItem>
-              <SelectItem value="Unassigned">Unassigned</SelectItem>
-              <SelectItem value="Others">Others</SelectItem>
-            </SelectContent>
-          </Select>
           
-          {requestingDept === 'Others' && (
+          {/* Default view: Fixed user department */}
+          {!isOtherDeptOrg ? (
+            <div className="p-3 bg-gray-50 border border-gray-200 rounded-md text-gray-700">
+              {currentUser.department || 'No department assigned'}
+            </div>
+          ) : (
+            <Select value={requestingDept} onValueChange={setRequestingDept}>
+              <SelectTrigger id="requestingDept">
+                <SelectValue placeholder="Select your department or organization" />
+              </SelectTrigger>
+              <SelectContent>
+                {/* Academic Departments */}
+                <SelectItem value="Elementary">Elementary</SelectItem>
+                <SelectItem value="Junior High School">Junior High School</SelectItem>
+                <SelectItem value="Senior High School">Senior High School</SelectItem>
+                <SelectItem value="School of Computer and Information Sciences (SCIS)">School of Computer and Information Sciences (SCIS)</SelectItem>
+                <SelectItem value="School of Law">School of Law</SelectItem>
+                <SelectItem value="School of Social and Natural Sciences (SSNS)">School of Social and Natural Sciences (SSNS)</SelectItem>
+                <SelectItem value="School of Business and Accountancy (SBA)">School of Business and Accountancy (SBA)</SelectItem>
+                <SelectItem value="School of Teacher Education (STED)">School of Teacher Education (STED)</SelectItem>
+                <SelectItem value="School of Nursing and Allied Health Sciences (SNAHS)">School of Nursing and Allied Health Sciences (SNAHS)</SelectItem>
+                <SelectItem value="College of Criminal Justice Education (CCJE)">College of Criminal Justice Education (CCJE)</SelectItem>
+                <SelectItem value="College of Engineering and Architecture (CEA)">College of Engineering and Architecture (CEA)</SelectItem>
+                
+                {/* User's Organizations */}
+                {orgsList.length > 0 && (
+                  <div className="px-2 py-1.5 text-xs font-semibold text-gray-500 uppercase">My Organizations</div>
+                )}
+                {orgsList.map(org => (
+                  <SelectItem key={org.name} value={org.name}>{org.name}</SelectItem>
+                ))}
+
+                <div className="px-2 py-1.5 text-xs font-semibold text-gray-500 uppercase mt-2">Other</div>
+                <SelectItem value="External Organization">External Organization</SelectItem>
+                <SelectItem value="Others">Others</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
+
+          <div className="flex items-center space-x-2 pt-1">
+            <Checkbox 
+              id="other-dept" 
+              checked={isOtherDeptOrg}
+              onCheckedChange={(c) => {
+                const checked = c === true;
+                setIsOtherDeptOrg(checked);
+                if (!checked) {
+                  // Revert back to user's department
+                  setRequestingDept(currentUser.department || 'Others');
+                } else {
+                  // Clear it so they are forced to select
+                  setRequestingDept('');
+                }
+              }}
+            />
+            <Label htmlFor="other-dept" className="text-sm cursor-pointer font-normal text-gray-600">
+              Requesting for a different department / organization?
+            </Label>
+          </div>
+
+          {(isOtherDeptOrg && (requestingDept === 'Others' || requestingDept === 'External Organization')) && (
             <Input
               id="customOrganization"
               value={customOrganization}
               onChange={(e) => setCustomOrganization(e.target.value)}
-              placeholder="Specify your organization"
+              placeholder="Specify the organization name (e.g. Glee Club)"
               className="mt-2"
             />
           )}
