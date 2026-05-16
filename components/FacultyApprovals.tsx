@@ -41,8 +41,9 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
     fetchBookings();
   }, []);
 
-  // Determine if the current user is a venue coordinator (staff) or faculty
+  // Determine if the current user is a venue coordinator (staff), safety officer (staff), or faculty
   const isVenueCoord = currentUser.role === 'staff' && currentUser.subtype === 'venue_coordinator';
+  const isSafetyOfficer = currentUser.role === 'staff' && currentUser.subtype === 'safety_officer';
 
   // Helper context checks — strictly separated by role/subtype
   const getMyStage = (request: any, requirePending = false) => {
@@ -53,7 +54,13 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
         (s.roleType === 'venue-coordinator' || s.stageName.toLowerCase().includes('venue coordinator') || s.stageName.toLowerCase().includes('venue coord'))
       );
     }
-    // Faculty: matches initial-faculty Stage 1
+    if (isSafetyOfficer) {
+      return stages.find((s: any) =>
+        (requirePending ? s.status === 'pending' : true) &&
+        (s.roleType === 'safety-officer' || s.stageName.toLowerCase().includes('safety officer') || s.stageName.toLowerCase().includes('safety compliance'))
+      );
+    }
+    // Faculty: matches initial-faculty Stage 1 or Stage 2
     return stages.find((s: any) =>
       (requirePending ? s.status === 'pending' : true) &&
       (s.roleType === 'initial-faculty' || s.stageName.toLowerCase().includes('student activities') || s.stageName.toLowerCase().includes('dean') || s.stageName.toLowerCase().includes('sac') || s.stageName.toLowerCase().includes('faculty'))
@@ -180,6 +187,7 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
 
   const getMyRole = () => {
     if (isVenueCoord) return 'Venue Coordinator';
+    if (isSafetyOfficer) return 'Safety Officer';
     if (currentUser.subtype === 'sac') return 'Student Activities Coordinator';
     if (currentUser.subtype === 'dean') return `Dean — ${currentUser.department || 'Department'}`;
     return currentUser.department || 'Faculty Member';

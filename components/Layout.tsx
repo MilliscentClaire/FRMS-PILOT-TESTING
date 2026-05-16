@@ -35,7 +35,8 @@ export function Layout({
   const isVenueCoordStaff = currentUser.role === 'staff' && currentUser.subtype === 'venue_coordinator';
   const isTechnicalStaff = currentUser.role === 'staff' && currentUser.subtype === 'technical';
   const isAccountant = currentUser.role === 'staff' && currentUser.subtype === 'accountant';
-  const isSupportOnlyStaff = currentUser.role === 'staff' && !['venue_coordinator', 'technical', 'accountant'].includes(currentUser.subtype || '');
+  const isSafetyOfficer = currentUser.role === 'staff' && currentUser.subtype === 'safety_officer';
+  const isSupportOnlyStaff = currentUser.role === 'staff' && !['venue_coordinator', 'technical', 'accountant', 'safety_officer'].includes(currentUser.subtype || '');
 
   const isGBMO = currentUser.role === 'admin' && currentUser.subtype === 'gbmo';
 
@@ -66,6 +67,10 @@ export function Layout({
       // Venue Coordinator: Dashboard, New Request, My Requests, Calendar, Approvals, Profile
       if (isVenueCoordStaff) {
         return ['dashboard', 'request', 'tracking', 'calendar', 'approvals', 'profile'].includes(item.id);
+      }
+      // Safety Officer: Dashboard, Calendar, Approvals, Profile
+      if (isSafetyOfficer) {
+        return ['dashboard', 'calendar', 'approvals', 'profile'].includes(item.id);
       }
       // Technical Staff: Dashboard, Calendar, Equipment Inventory, Resource Tracking, Profile
       if (isTechnicalStaff) {

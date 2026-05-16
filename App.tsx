@@ -393,7 +393,7 @@ function App() {
           <Route path="/approvals" element={
             currentUser.role === "admin" || (currentUser.role === 'staff' && currentUser.subtype === 'accountant') ? (
               <AdminApprovals currentUser={currentUser} />
-            ) : (currentUser.role === "faculty" || (currentUser.role === "staff" && currentUser.subtype === 'venue_coordinator')) ? (
+            ) : (currentUser.role === "faculty" || (currentUser.role === "staff" && (currentUser.subtype === 'venue_coordinator' || currentUser.subtype === 'safety_officer'))) ? (
               <FacultyApprovals currentUser={currentUser} />
             ) : <Navigate to="/dashboard" replace />
           } />
