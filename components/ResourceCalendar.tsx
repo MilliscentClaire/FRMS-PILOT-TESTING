@@ -3,7 +3,8 @@ import { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
-import { ChevronLeft, ChevronRight, CheckCircle, Clock, AlertTriangle } from 'lucide-react';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from './ui/dialog';
+import { ChevronLeft, ChevronRight, CheckCircle, Clock, AlertTriangle, ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 import type { User } from '../App';
 
@@ -30,6 +31,7 @@ export function ResourceCalendar({ currentUser }: ResourceCalendarProps) {
   const [currentMonth, setCurrentMonth] = useState<Date>(new Date());
   const [requests, setRequests] = useState<EquipmentReq[]>([]);
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
+  const [selectedReqForDetails, setSelectedReqForDetails] = useState<EquipmentReq | null>(null);
 
   const fetchRequests = async () => {
     try {
@@ -226,7 +228,10 @@ export function ResourceCalendar({ currentUser }: ResourceCalendarProps) {
                           return <Badge className="bg-yellow-100 text-yellow-800">Currently Used / Reserved</Badge>;
                         })()}
                       </div>
-                      <div className="text-xs text-gray-600 mb-3">
+                      <div 
+                        className="text-xs text-gray-600 mb-3 cursor-pointer hover:bg-gray-50 p-1 -mx-1 rounded"
+                        onClick={() => setSelectedReqForDetails(req)}
+                      >
                         <span className="font-medium">Event:</span> {req.reservation.purpose}
                         <br/>
                         <span className="font-medium">Status:</span> <span className="capitalize">{req.reservation.status}</span>
@@ -234,15 +239,18 @@ export function ResourceCalendar({ currentUser }: ResourceCalendarProps) {
                         <span className="font-medium">Requester:</span> {req.reservation.user.name}
                         <br/>
                         <span className="font-medium">Time:</span> {new Date(req.reservation.timeStart).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})} - {new Date(req.reservation.timeEnd).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
+                        <div className="text-blue-500 mt-1 flex items-center gap-1">
+                          <ExternalLink className="w-3 h-3" /> View full request details
+                        </div>
                       </div>
 
-                      {!isReturned && (
+                      {!isReturned && req.reservation.status === 'approved' && (
                         <div className="flex gap-2 mt-2 pt-3 border-t">
                           <Button size="sm" className="w-full bg-green-600 hover:bg-green-700" onClick={() => handleReturnResource(req.id, 'returned_good')}>
-                            <CheckCircle className="w-4 h-4 mr-1" /> Good
+                            <CheckCircle className="w-4 h-4 mr-1" /> Mark Returned
                           </Button>
                           <Button size="sm" variant="outline" className="w-full border-red-200 text-red-600 hover:bg-red-50" onClick={() => handleReturnResource(req.id, 'returned_damaged')}>
-                            <AlertTriangle className="w-4 h-4 mr-1" /> Damaged
+                            <AlertTriangle className="w-4 h-4 mr-1" /> Returned (Damaged)
                           </Button>
                         </div>
                       )}
@@ -254,6 +262,49 @@ export function ResourceCalendar({ currentUser }: ResourceCalendarProps) {
           </CardContent>
         </Card>
       </div>
+
+      <Dialog open={!!selectedReqForDetails} onOpenChange={(open) => !open && setSelectedReqForDetails(null)}>
+        {selectedReqForDetails && (
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Request Details</DialogTitle>
+              <DialogDescription>
+                Details for {selectedReqForDetails.equipment?.name || selectedReqForDetails.resource?.name}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 mt-4 text-sm">
+              <div className="grid grid-cols-3 gap-2 py-2 border-b">
+                <div className="text-gray-500 font-medium">Event Purpose</div>
+                <div className="col-span-2 font-semibold text-gray-900">{selectedReqForDetails.reservation.purpose}</div>
+              </div>
+              <div className="grid grid-cols-3 gap-2 py-2 border-b">
+                <div className="text-gray-500 font-medium">Requester</div>
+                <div className="col-span-2">{selectedReqForDetails.reservation.user.name}</div>
+              </div>
+              <div className="grid grid-cols-3 gap-2 py-2 border-b">
+                <div className="text-gray-500 font-medium">Facility</div>
+                <div className="col-span-2">{selectedReqForDetails.reservation.facility.name}</div>
+              </div>
+              <div className="grid grid-cols-3 gap-2 py-2 border-b">
+                <div className="text-gray-500 font-medium">Date & Time</div>
+                <div className="col-span-2">
+                  {new Date(selectedReqForDetails.reservation.timeStart).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+                  {' to '}
+                  {new Date(selectedReqForDetails.reservation.timeEnd).toLocaleTimeString([], { timeStyle: 'short' })}
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-2 py-2 border-b">
+                <div className="text-gray-500 font-medium">Qty Requested</div>
+                <div className="col-span-2">{selectedReqForDetails.quantityRequested} units</div>
+              </div>
+              <div className="grid grid-cols-3 gap-2 py-2">
+                <div className="text-gray-500 font-medium">Reservation Status</div>
+                <div className="col-span-2 capitalize font-medium">{selectedReqForDetails.reservation.status}</div>
+              </div>
+            </div>
+          </DialogContent>
+        )}
+      </Dialog>
     </div>
   );
 }

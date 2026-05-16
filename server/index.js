@@ -649,6 +649,20 @@ app.get('/api/equipment-requests', async (req, res) => {
   } catch (error) { res.status(500).json({ error: 'Failed to fetch resource requests' }); }
 });
 
+app.patch('/api/equipment-requests', async (req, res) => {
+  try {
+    const { id, status } = req.body;
+    if (!id) return res.status(400).json({ error: 'id is required' });
+    const updated = await prisma.resourceRequest.update({
+      where: { id },
+      data: { status, updatedAt: new Date() }
+    });
+    res.json(updated);
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to update resource request', details: String(error) });
+  }
+});
+
 app.get('/api/inventory/availability', async (req, res) => {
   const { startDate, endDate } = req.query;
   if (!startDate || !endDate) return res.status(400).json({ error: 'Missing dates' });
