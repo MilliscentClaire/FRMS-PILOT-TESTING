@@ -310,20 +310,23 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
         </div>
       </div>
 
-      <Card className="border-blue-200 bg-blue-50">
-        <CardContent className="pt-4 pb-4">
-          <div className="flex items-start gap-3">
-            <Bell className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
-            <div>
-              <p className="text-sm font-medium text-blue-900">Notification-Only Role</p>
-              <p className="text-sm text-blue-700 mt-0.5">
-                As {subtypeLabel}, you are automatically notified when your services are required for an event.
-                No approval action is needed from you — just show up and be ready!
-              </p>
+      {/* Only show notification-only banner for genuine support staff */}
+      {!['safety_officer', 'venue_coordinator', 'accountant'].includes(currentUser.subtype || '') && (
+        <Card className="border-blue-200 bg-blue-50">
+          <CardContent className="pt-4 pb-4">
+            <div className="flex items-start gap-3">
+              <Bell className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
+              <div>
+                <p className="text-sm font-medium text-blue-900">Notification-Only Role</p>
+                <p className="text-sm text-blue-700 mt-0.5">
+                  As {subtypeLabel}, you are automatically notified when your services are required for an event.
+                  No approval action is needed from you — just show up and be ready!
+                </p>
+              </div>
             </div>
-          </div>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>
