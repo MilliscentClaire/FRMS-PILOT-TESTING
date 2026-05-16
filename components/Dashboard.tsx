@@ -54,6 +54,8 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
 
   // 2. Calculate pending approvals for me
   // Mimics the logic in FacultyApprovals.tsx / AdminApprovals.tsx
+  const isSafetyOfficer = currentUser.role === 'staff' && currentUser.subtype === 'safety_officer';
+  const isAccountant = currentUser.role === 'staff' && currentUser.subtype === 'accountant';
   const isVenueCoord = currentUser.role === 'staff' && currentUser.subtype === 'venue_coordinator';
   const isVPAdmin = currentUser.subtype === 'vp_administration';
   const isGBMO = currentUser.subtype === 'gbmo';
@@ -61,20 +63,30 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
   const getMyStage = (request: any) => {
     const stages = request.workflowStages || [];
     if (currentUser.role === 'admin') {
-      if (isVPAdmin) {
-        return stages.find((s: any) => s.status === 'pending' && s.roleType === 'vp-admin');
-      }
-      if (isGBMO) {
-        return stages.find((s: any) => s.status === 'pending' && s.roleType === 'final-admin');
-      }
+      if (isVPAdmin) return stages.find((s: any) => s.status === 'pending' && s.roleType === 'vp-admin');
+      if (isGBMO)   return stages.find((s: any) => s.status === 'pending' && s.roleType === 'final-admin');
       return stages.find((s: any) => s.status === 'pending');
-    } else if (currentUser.role === 'staff' && isVenueCoord) {
-      return stages.find((s: any) => s.status === 'pending' && (s.roleType === 'venue-coordinator' || s.stageName.toLowerCase().includes('venue coordinator')));
-    } else if (currentUser.role === 'faculty') {
-      return stages.find((s: any) => s.status === 'pending' && (s.roleType === 'initial-faculty' || s.stageName.toLowerCase().includes('student activities') || s.stageName.toLowerCase().includes('dean') || s.stageName.toLowerCase().includes('sac') || s.stageName.toLowerCase().includes('faculty')));
+    }
+    if (isSafetyOfficer) {
+      return stages.find((s: any) => s.status === 'pending' && s.roleType === 'safety-officer');
+    }
+    if (isVenueCoord) {
+      return stages.find((s: any) => s.status === 'pending' && (s.roleType === 'venue-coordinator' || (s.stageName || '').toLowerCase().includes('venue')));
+    }
+    if (isAccountant) {
+      return stages.find((s: any) => s.status === 'pending' && s.roleType === 'accountant');
+    }
+    if (currentUser.role === 'faculty') {
+      return stages.find((s: any) => s.status === 'pending' && (
+        s.roleType === 'initial-faculty' ||
+        (s.stageName || '').toLowerCase().includes('dean') ||
+        (s.stageName || '').toLowerCase().includes('sac') ||
+        (s.stageName || '').toLowerCase().includes('faculty')
+      ));
     }
     return null;
   };
+
 
   const isMyTurn = (request: any) => {
     const stage = getMyStage(request);

@@ -350,26 +350,36 @@ export function RequestForm({ currentUser }: RequestFormProps) {
     }
   };
 
+  const scrollToTop = () => {
+    // Scroll the main layout container and the window
+    const main = document.getElementById('main-scroll-container');
+    if (main) main.scrollTop = 0;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const nextStep = () => {
     if (validateStep(currentStep)) {
       const next = Math.min(currentStep + 1, 5);
       setCurrentStep(next);
       setHighestReached(prev => Math.max(prev, next));
+      scrollToTop();
     }
   };
 
   const goToStep = (stepId: number) => {
-    // Can go back to any completed step, or forward only if previous step is valid
     if (stepId < currentStep) {
       setCurrentStep(stepId);
+      scrollToTop();
     } else if (stepId === currentStep + 1 && validateStep(currentStep)) {
       setCurrentStep(stepId);
       setHighestReached(prev => Math.max(prev, stepId));
+      scrollToTop();
     }
   };
 
   const prevStep = () => {
     setCurrentStep(prev => Math.max(prev - 1, 1));
+    scrollToTop();
   };
 
 const confirmSubmit = async () => {

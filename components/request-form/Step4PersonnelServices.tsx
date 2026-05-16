@@ -37,30 +37,27 @@ export function Step4PersonnelServices({
         ))}
       </div>
 
-      {isGuestUser && (
-        <>
-          <div className="pt-6">
-            <h3 className="text-[#C41E3A] mb-4">Special Services</h3>
-            <p className="text-sm text-gray-600 mb-6">
-              Additional services available for external clients
-            </p>
-          </div>
-          <div className="grid grid-cols-1 2xl:grid-cols-2 gap-3">
-            {specialServices.map((service) => (
-              <div key={service.value} className="flex items-center space-x-2 p-3 border rounded-lg hover:bg-gray-50">
-                <Checkbox 
-                  id={`personnel-${service.value}`}
-                  checked={selectedPersonnel[service.value] || false}
-                  onCheckedChange={() => handlePersonnelToggle(service.value)}
-                />
-                <Label htmlFor={`personnel-${service.value}`} className="cursor-pointer flex-1">
-                  {service.label}
-                </Label>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
+      <div className="pt-6">
+          <h3 className="text-[#C41E3A] mb-4">Social / Special Services</h3>
+          <p className="text-sm text-gray-600 mb-6">
+            Additional services required for the event (e.g., performances, colours, transport)
+          </p>
+        </div>
+        <div className="grid grid-cols-1 2xl:grid-cols-2 gap-3">
+          {specialServices.map((service) => (
+            <div key={service.value} className="flex items-center space-x-2 p-3 border rounded-lg hover:bg-gray-50">
+              <Checkbox 
+                id={`personnel-${service.value}`}
+                checked={selectedPersonnel[service.value] || false}
+                onCheckedChange={() => handlePersonnelToggle(service.value)}
+              />
+              <Label htmlFor={`personnel-${service.value}`} className="cursor-pointer flex-1">
+                {service.label}
+              </Label>
+            </div>
+          ))}
+        </div>
+
     </div>
   );
 }
