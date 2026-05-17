@@ -418,6 +418,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           if (newAdv) notifs.push({ type: 'adviser', title: '📋 You Have Been Assigned as Adviser', message: `GBMO assigned you as adviser for "${reservation.facility.name}" (by ${reservation.user.name}).`, userId: newAdv.id, reservationId });
           notifs.push({ type: 'adviser', title: '👤 Adviser Reassigned by GBMO', message: `GBMO assigned ${overrideAdviserName} as adviser for your reservation at "${reservation.facility.name}".`, userId: reservation.userId, reservationId });
         }
+        else if (action === 'gbmo_proceed_without_adviser') {
+          const caller = await prisma.user.findFirst({ where: { email: tokenUser.email } });
+          if (!caller || caller.role !== 'admin' || caller.subtype !== 'gbmo') return res.status(403).json({ error: 'Only GBMO admin can clear an event to proceed without adviser' });
+          const { proceedReason } = req.body;
+          if (!proceedReason?.trim()) return res.status(400).json({ error: 'A reason is required for this override' });
+          // Store GBMO reason in adviserDeclineReason field (repurposed as "GBMO override note")
+          updateData = { adviserStatus: 'gbmo_approved_no_adviser', adviserDeclineReason: proceedReason.trim() };
+          // Notify requester
+          notifs.push({
+            type: 'adviser',
+            title: '✅ GBMO Cleared Your Event to Proceed',
+            message: `GBMO has reviewed your adviser situation for "${reservation.facility.name}" and cleared the event to proceed without a confirmed adviser. GBMO note: "${proceedReason.trim()}"`,
+            userId: reservation.userId,
+            reservationId
+          });
+          // Notify original adviser (informational)
+          if (reservation.adviserEmail) {
+            const advUser = await prisma.user.findFirst({ where: { email: reservation.adviserEmail } });
+            if (advUser) notifs.push({
+              type: 'adviser',
+              title: 'ℹ️ Event Cleared to Proceed Without Your Confirmation',
+              message: `GBMO has cleared the event "${reservation.facility.name}" (by ${reservation.user.name}) to proceed without a confirmed adviser. No further action needed on your end.`,
+              userId: advUser.id,
+              reservationId
+            });
+          }
+        }
         else {
           return res.status(400).json({ error: 'Invalid action' });
         }

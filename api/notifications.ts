@@ -117,8 +117,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               for (const g of gbmoAdmins) {
                 await prisma.notification.create({ data: {
                   type: 'adviser_deadline',
-                  title: '⚠️ Adviser Unconfirmed — Event Tomorrow',
-                  message: `Adviser ${r.adviserName} has not confirmed for ${r.user.name}'s event at "${r.facility.name}" on ${eventDate}. GBMO may need to intervene or reassign.`,
+                  title: '⚠️ Adviser Unconfirmed — Event Tomorrow (Action Required)',
+                  message: `Adviser ${r.adviserName} has not confirmed for ${r.user.name}'s event at "${r.facility.name}" on ${eventDate}. Per UNC guidelines, student activities require a faculty adviser to be present for institutional accountability. Please open the Approvals panel for this booking and either: (1) Reassign a new adviser, or (2) Formally clear the event to proceed without one.`,
                   userId: g.id,
                   reservationId: r.id
                 }});

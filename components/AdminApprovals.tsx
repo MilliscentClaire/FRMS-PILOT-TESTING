@@ -25,6 +25,10 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
   const [approvalComments, setApprovalComments] = useState('');
   const [rejectionReason, setRejectionReason] = useState('');
   const [alternativeFacility, setAlternativeFacility] = useState('');
+  // GBMO Adviser Proceed decision
+  const [showAdviserProceedDialog, setShowAdviserProceedDialog] = useState<any | null>(null);
+  const [adviserProceedReason, setAdviserProceedReason] = useState('');
+  const [adviserProceedSaving, setAdviserProceedSaving] = useState(false);
   // Accountant payment fields
   const [paymentOrNumber, setPaymentOrNumber] = useState('');
   const [paymentAmountPaid, setPaymentAmountPaid] = useState('');
@@ -353,15 +357,17 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
               request.adviserStatus === 'declined' ? 'bg-red-50 border-red-200' :
               request.adviserStatus === 'endorsed' ? 'bg-blue-50 border-blue-200' :
               request.adviserStatus === 'deadline_missed' ? 'bg-red-100 border-red-400 ring-1 ring-red-300' :
+              request.adviserStatus === 'gbmo_approved_no_adviser' ? 'bg-orange-50 border-orange-200' :
               'bg-amber-50 border-amber-200'
             }`}>
               <div className="flex items-start justify-between flex-wrap gap-2">
-                <div>
+                <div className="flex-1 min-w-0">
                   <p className={`font-medium ${
                     request.adviserStatus === 'confirmed' ? 'text-green-800' :
                     request.adviserStatus === 'declined' ? 'text-red-800' :
                     request.adviserStatus === 'endorsed' ? 'text-blue-800' :
                     request.adviserStatus === 'deadline_missed' ? 'text-red-900 font-bold' :
+                    request.adviserStatus === 'gbmo_approved_no_adviser' ? 'text-orange-800' :
                     'text-amber-800'
                   }`}>
                     👤 Adviser: {request.adviserName}
@@ -370,22 +376,63 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                        request.adviserStatus === 'declined' ? '❌ Declined' :
                        request.adviserStatus === 'endorsed' ? '🔄 Declined — Endorsed Replacement' :
                        request.adviserStatus === 'overridden' ? '👤 Reassigned by GBMO' :
-                       request.adviserStatus === 'deadline_missed' ? '🚨 DEADLINE MISSED — Action Required' :
+                       request.adviserStatus === 'deadline_missed' ? '🚨 DEADLINE MISSED — GBMO Action Required' :
+                       request.adviserStatus === 'gbmo_approved_no_adviser' ? '✔️ GBMO Cleared to Proceed Without Adviser' :
                        '⏳ Pending Confirmation'}
                     </span>
                   </p>
                   {request.adviserStatus === 'deadline_missed' && (
-                    <p className="text-xs mt-1 text-red-700 font-medium">No adviser confirmed before the event date. GBMO must act.</p>
+                    <p className="text-xs mt-1 text-red-700">No adviser confirmed before the event date.</p>
                   )}
-                  {request.adviserDeclineReason && (
+                  {request.adviserStatus === 'gbmo_approved_no_adviser' && request.adviserDeclineReason && (
+                    <p className="text-xs mt-1 text-orange-700">GBMO override reason: "{request.adviserDeclineReason}"</p>
+                  )}
+                  {request.adviserStatus !== 'deadline_missed' && request.adviserStatus !== 'gbmo_approved_no_adviser' && request.adviserDeclineReason && (
                     <p className="text-xs mt-1 text-gray-600">Reason: "{request.adviserDeclineReason}"</p>
                   )}
                   {request.endorsedAdviserName && (
                     <p className="text-xs mt-0.5 text-blue-700">Endorsed: <strong>{request.endorsedAdviserName}</strong></p>
                   )}
+
+                  {/* GBMO decision panel — only for deadline_missed */}
+                  {isGBMO && request.adviserStatus === 'deadline_missed' && (
+                    <div className="mt-3 p-3 bg-white border border-red-200 rounded-md space-y-2">
+                      <p className="text-xs text-gray-700 font-medium">📜 Why an adviser is required:</p>
+                      <p className="text-xs text-gray-600 leading-relaxed">
+                        Per UNC General Guidelines, a faculty adviser must be present throughout the entire duration of student-sponsored activities. The adviser is responsible for recommending the activity's approval, ensuring compliance with university policies, and serving as the responsible faculty representative during the event. Without a confirmed adviser, the activity may not have institutional accountability.
+                      </p>
+                      <div className="flex gap-2 pt-1 flex-wrap">
+                        <button
+                          className="text-xs bg-orange-600 hover:bg-orange-700 text-white px-3 py-1.5 rounded-md font-medium"
+                          onClick={() => { setShowAdviserProceedDialog(request); setAdviserProceedReason(''); }}
+                        >
+                          Allow to Proceed Without Adviser
+                        </button>
+                        <button
+                          className="text-xs text-purple-600 hover:text-purple-800 underline"
+                          onClick={() => {
+                            const name = window.prompt('Enter new adviser name:');
+                            const email = window.prompt('Enter new adviser email (must be a registered faculty):');
+                            if (name && email) {
+                              fetchWithAuth('/api/bookings?type=adviser', {
+                                method: 'PATCH',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ reservationId: request.id, action: 'gbmo_override', overrideAdviserName: name, overrideAdviserEmail: email })
+                              }).then(r => r.json()).then(d => {
+                                if (d.success) { toast.success(`Adviser reassigned to ${name}`); fetchBookings(); }
+                                else toast.error(d.error || 'Failed to reassign');
+                              }).catch(() => toast.error('Network error'));
+                            }
+                          }}
+                        >
+                          Reassign Adviser Instead
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-                {/* GBMO can override adviser assignment (including after deadline missed) */}
-                {isGBMO && ['pending', 'declined', 'endorsed', 'deadline_missed'].includes(request.adviserStatus) && (
+                {/* Non-deadline Reassign button */}
+                {isGBMO && ['pending', 'declined', 'endorsed'].includes(request.adviserStatus) && (
                   <button
                     className="text-xs text-purple-600 hover:text-purple-800 underline shrink-0"
                     onClick={() => {
@@ -780,7 +827,81 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* ── GBMO: Allow to Proceed Without Adviser Dialog ── */}
+      <Dialog open={!!showAdviserProceedDialog} onOpenChange={() => { setShowAdviserProceedDialog(null); setAdviserProceedReason(''); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="text-orange-700 flex items-center gap-2">
+              ⚠️ Allow Event to Proceed Without Adviser
+            </DialogTitle>
+            <DialogDescription>
+              You are about to clear <strong>"{showAdviserProceedDialog?.facility?.name}"</strong> to proceed even though no adviser has confirmed. This decision will be logged.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-md text-xs text-amber-800 leading-relaxed">
+              <strong>Note:</strong> Per UNC General Guidelines, a faculty adviser is required for student-sponsored activities to ensure institutional accountability and policy compliance. By allowing this event to proceed without one, you as GBMO are taking administrative responsibility for this exception.
+            </div>
+            <div>
+              <Label className="text-sm font-medium">
+                Reason for allowing to proceed <span className="text-red-500">*</span>
+              </Label>
+              <Textarea
+                placeholder="e.g. Adviser is aware but unable to respond in the system. They confirmed verbally with the office. / Event is low-risk and administrative approval is sufficient..."
+                value={adviserProceedReason}
+                onChange={e => setAdviserProceedReason(e.target.value)}
+                className="mt-1.5 resize-none h-28"
+              />
+              <p className="text-xs text-gray-400 mt-1">This reason will be visible to the requester and recorded in the system.</p>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              onClick={() => { setShowAdviserProceedDialog(null); setAdviserProceedReason(''); }}
+            >
+              Cancel
+            </Button>
+            <Button
+              className="bg-orange-600 hover:bg-orange-700"
+              disabled={!adviserProceedReason.trim() || adviserProceedSaving}
+              onClick={async () => {
+                if (!showAdviserProceedDialog || !adviserProceedReason.trim()) return;
+                setAdviserProceedSaving(true);
+                try {
+                  const res = await fetchWithAuth('/api/bookings?type=adviser', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      reservationId: showAdviserProceedDialog.id,
+                      action: 'gbmo_proceed_without_adviser',
+                      proceedReason: adviserProceedReason.trim()
+                    })
+                  });
+                  const d = await res.json();
+                  if (d.success) {
+                    toast.success('Event cleared to proceed without adviser. Requester has been notified.');
+                    setShowAdviserProceedDialog(null);
+                    setAdviserProceedReason('');
+                    fetchBookings();
+                  } else {
+                    toast.error(d.error || 'Failed to update');
+                  }
+                } catch {
+                  toast.error('Network error');
+                } finally {
+                  setAdviserProceedSaving(false);
+                }
+              }}
+            >
+              {adviserProceedSaving ? 'Saving...' : 'Confirm — Allow to Proceed'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
-
