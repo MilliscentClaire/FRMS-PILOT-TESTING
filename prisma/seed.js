@@ -114,10 +114,16 @@ async function main() {
     role: 'staff', subtype: 'operator', department: 'Technical Services', passwordHash: hStaff,
   }});
 
-  // 13. ICT Technician
+  // 13. ICT Technician (notification-only staff)
   await prisma.user.create({ data: {
     email: 'staff.ict@unc.edu.ph', name: 'Lenny Technico',
     role: 'staff', subtype: 'ict_technician', department: 'ICT Services', passwordHash: hStaff,
+  }});
+
+  // 13b. ICT Head (resource management for ICT equipment)
+  await prisma.user.create({ data: {
+    email: 'ict.head@unc.edu.ph', name: 'Ronald G. Delos Santos',
+    role: 'staff', subtype: 'ict_head', department: 'Information and Communications Technology Office', passwordHash: hStaff,
   }});
 
   // 14. Sound System Operator
@@ -168,31 +174,31 @@ async function main() {
   // Section III – Resources Needed (Physical)
   // Section IV  – ICT Resources
   const resourcesData = [
-    // ICT Resources (Section IV)
-    { name: 'Sound System',             category: 'ict',      quantity: 2,   condition: 'good', location: 'AV Storage Room' },
-    { name: 'Microphone (Wireless)',     category: 'ict',      quantity: 10,  condition: 'good', location: 'AV Storage Room' },
-    { name: 'Computer',                 category: 'ict',      quantity: 4,   condition: 'good', location: 'ICT Office' },
-    { name: 'Printer',                  category: 'ict',      quantity: 3,   condition: 'good', location: 'ICT Office' },
-    { name: 'Multi-Media Projector',    category: 'ict',      quantity: 5,   condition: 'good', location: 'AV Storage Room' },
-    { name: 'Projection Screen',        category: 'ict',      quantity: 4,   condition: 'good', location: 'AV Storage Room' },
-    { name: 'LED Wall',                 category: 'ict',      quantity: 1,   condition: 'good', location: 'Main Auditorium' },
+    // ICT Resources (Section IV) — managed by ICT Head
+    { name: 'Sound System',             category: 'ict',      quantity: 2,   condition: 'good', location: 'AV Storage Room',   managedBy: 'ict', minStockAlert: 1 },
+    { name: 'Microphone (Wireless)',     category: 'ict',      quantity: 10,  condition: 'good', location: 'AV Storage Room',   managedBy: 'ict', minStockAlert: 2 },
+    { name: 'Computer',                 category: 'ict',      quantity: 4,   condition: 'good', location: 'ICT Office',         managedBy: 'ict', minStockAlert: 1 },
+    { name: 'Printer',                  category: 'ict',      quantity: 3,   condition: 'good', location: 'ICT Office',         managedBy: 'ict', minStockAlert: 1 },
+    { name: 'Multi-Media Projector',    category: 'ict',      quantity: 5,   condition: 'good', location: 'AV Storage Room',   managedBy: 'ict', minStockAlert: 1 },
+    { name: 'Projection Screen',        category: 'ict',      quantity: 4,   condition: 'good', location: 'AV Storage Room',   managedBy: 'ict', minStockAlert: 1 },
+    { name: 'LED Wall',                 category: 'ict',      quantity: 1,   condition: 'good', location: 'Main Auditorium',   managedBy: 'ict', minStockAlert: 1 },
 
-    // Resources Needed (Section III — physical, single-count)
-    { name: 'Philippine Flag',          category: 'physical', quantity: 2,   condition: 'good', location: 'GBMO Office' },
-    { name: 'UNC Flag',                 category: 'physical', quantity: 3,   condition: 'good', location: 'GBMO Office' },
-    { name: 'Rostrum',                  category: 'physical', quantity: 2,   condition: 'good', location: 'GBMO Warehouse' },
-    { name: 'Red Carpet',               category: 'physical', quantity: 2,   condition: 'good', location: 'GBMO Warehouse' },
-    { name: 'Standby Generator',        category: 'physical', quantity: 2,   condition: 'good', location: 'GBMO Warehouse' },
-    { name: 'Aeratron',                 category: 'physical', quantity: 3,   condition: 'good', location: 'GBMO Warehouse' },
+    // Resources Needed (Section III — physical, single-count) — managed by GBMO
+    { name: 'Philippine Flag',          category: 'physical', quantity: 2,   condition: 'good', location: 'GBMO Office',       managedBy: 'gbmo' },
+    { name: 'UNC Flag',                 category: 'physical', quantity: 3,   condition: 'good', location: 'GBMO Office',       managedBy: 'gbmo' },
+    { name: 'Rostrum',                  category: 'physical', quantity: 2,   condition: 'good', location: 'GBMO Warehouse',    managedBy: 'gbmo' },
+    { name: 'Red Carpet',               category: 'physical', quantity: 2,   condition: 'good', location: 'GBMO Warehouse',    managedBy: 'gbmo' },
+    { name: 'Standby Generator',        category: 'physical', quantity: 2,   condition: 'good', location: 'GBMO Warehouse',    managedBy: 'gbmo' },
+    { name: 'Aeratron',                 category: 'physical', quantity: 3,   condition: 'good', location: 'GBMO Warehouse',    managedBy: 'gbmo' },
 
-    // Resources Needed (Section III — quantity-based)
-    { name: 'Air Conditioner',          category: 'quantity', quantity: 8,   condition: 'good', location: 'GBMO Warehouse' },
-    { name: 'Air Cooler',               category: 'quantity', quantity: 10,  condition: 'good', location: 'GBMO Warehouse' },
-    { name: 'Mako Fan',                 category: 'quantity', quantity: 15,  condition: 'good', location: 'GBMO Warehouse' },
-    { name: 'Display Boards',           category: 'quantity', quantity: 12,  condition: 'good', location: 'GBMO Warehouse' },
-    { name: 'Pavilion Table',           category: 'quantity', quantity: 20,  condition: 'good', location: 'GBMO Warehouse' },
-    { name: 'Monobloc Chairs',          category: 'quantity', quantity: 200, condition: 'fair', location: 'GBMO Warehouse' },
-    { name: 'Long Table',               category: 'quantity', quantity: 30,  condition: 'good', location: 'GBMO Warehouse' },
+    // Resources Needed (Section III — quantity-based) — managed by GBMO
+    { name: 'Air Conditioner',          category: 'quantity', quantity: 8,   condition: 'good', location: 'GBMO Warehouse',    managedBy: 'gbmo', minStockAlert: 2 },
+    { name: 'Air Cooler',               category: 'quantity', quantity: 10,  condition: 'good', location: 'GBMO Warehouse',    managedBy: 'gbmo', minStockAlert: 2 },
+    { name: 'Mako Fan',                 category: 'quantity', quantity: 15,  condition: 'good', location: 'GBMO Warehouse',    managedBy: 'gbmo', minStockAlert: 3 },
+    { name: 'Display Boards',           category: 'quantity', quantity: 12,  condition: 'good', location: 'GBMO Warehouse',    managedBy: 'gbmo', minStockAlert: 2 },
+    { name: 'Pavilion Table',           category: 'quantity', quantity: 20,  condition: 'good', location: 'GBMO Warehouse',    managedBy: 'gbmo', minStockAlert: 4 },
+    { name: 'Monobloc Chairs',          category: 'quantity', quantity: 200, condition: 'fair', location: 'GBMO Warehouse',    managedBy: 'gbmo', minStockAlert: 20 },
+    { name: 'Long Table',               category: 'quantity', quantity: 30,  condition: 'good', location: 'GBMO Warehouse',    managedBy: 'gbmo', minStockAlert: 5 },
   ];
   for (const r of resourcesData) {
     await prisma.resource.create({ data: r });
@@ -229,6 +235,7 @@ async function main() {
   console.log('  Electrician:                        staff.electrician@unc.edu.ph / staff123');
   console.log('  Operator:                           staff.operator@unc.edu.ph / staff123');
   console.log('  ICT Technician:                     staff.ict@unc.edu.ph / staff123');
+  console.log('  ICT Head (Resource Mgmt):           ict.head@unc.edu.ph / staff123');
   console.log('  Sound System Operator:              staff.sound@unc.edu.ph / staff123');
   console.log('  Generator Set Operator:             staff.generator@unc.edu.ph / staff123');
   console.log('');

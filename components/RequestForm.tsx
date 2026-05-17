@@ -474,6 +474,7 @@ const confirmSubmit = async () => {
           layoutFileUrl,
           layoutDescription,
           agreedToGuidelines,
+          isFundraising: !isGuestUser && activityType === 'student' && isFundraising,
         })
 
       });

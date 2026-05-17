@@ -77,15 +77,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ];
       }
 
-      // GUEST WORKFLOW: same 5 stages + accountant + final VP confirmation
+      // GUEST WORKFLOW: 5 stages — No Dean, CFO for payment
       if (user.role === 'guest' || activityType === 'guest') {
+        stagesData = [
+          { stageOrder: 1, stageName: 'Safety Officer (Safety Compliance)', roleType: 'safety-officer', status: 'pending' },
+          { stageOrder: 2, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'waiting' },
+          { stageOrder: 3, stageName: 'Grounds and Buildings Superintendent (Initial Check)', roleType: 'final-admin', status: 'waiting' },
+          { stageOrder: 4, stageName: 'Chief Financial Officer (Payment Verification)', roleType: 'accountant', status: 'waiting' },
+          { stageOrder: 5, stageName: 'VP for Administration & Auxiliary Services (Final Confirmation)', roleType: 'vp-admin', status: 'waiting' },
+        ];
+      }
+
+      // STUDENT FUNDRAISING WORKFLOW: 6 stages — keeps Dean, adds CFO before VP
+      if (user.role !== 'guest' && activityType !== 'guest' && (req.body as any).isFundraising === true) {
         stagesData = [
           { stageOrder: 1, stageName: 'Safety Officer (Safety Compliance)', roleType: 'safety-officer', status: 'pending' },
           { stageOrder: 2, stageName: 'Dean / Department Head', roleType: 'initial-faculty', status: 'waiting' },
           { stageOrder: 3, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'waiting' },
-          { stageOrder: 4, stageName: 'Grounds and Buildings Superintendent (Initial Check)', roleType: 'final-admin', status: 'waiting' },
-          { stageOrder: 5, stageName: 'University Accountant (Payment Verification)', roleType: 'accountant', status: 'waiting' },
-          { stageOrder: 6, stageName: 'VP for Administration & Auxiliary Services (Final Confirmation)', roleType: 'vp-admin', status: 'waiting' },
+          { stageOrder: 4, stageName: 'Grounds and Buildings Superintendent', roleType: 'final-admin', status: 'waiting' },
+          { stageOrder: 5, stageName: 'Chief Financial Officer (Payment Verification)', roleType: 'accountant', status: 'waiting' },
+          { stageOrder: 6, stageName: 'VP for Administration & Auxiliary Services', roleType: 'vp-admin', status: 'waiting' },
         ];
       }
 
@@ -182,6 +193,47 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               reservationId: reservation.id
             }
           });
+        }
+      }
+
+      // ── Resource proximity notification (1-hour buffer) ──
+      // After creating new resource requests, check if any resource on the same day
+      // has ANOTHER booking starting within 1 hour after this booking ends.
+      if (resourceData.length > 0) {
+        const bookingEnd = new Date(timeEnd);
+        const bufferEnd = new Date(bookingEnd.getTime() + 60 * 60 * 1000); // +1 hour
+        const bookingDate = new Date(timeStart);
+        bookingDate.setHours(0, 0, 0, 0);
+        const nextDay = new Date(bookingDate.getTime() + 24 * 60 * 60 * 1000);
+
+        for (const rd of resourceData) {
+          // Find next booking using same resource on same day that starts in [timeEnd, timeEnd+1hr]
+          const nextBookings = await (prisma as any).resourceRequest.findMany({
+            where: {
+              resourceId: rd.resourceId,
+              status: { not: 'returned' },
+              reservation: {
+                status: { not: 'rejected' },
+                timeStart: { gte: bookingEnd, lte: bufferEnd },
+              }
+            },
+            include: { reservation: { include: { user: true, facility: true } } }
+          });
+
+          for (const nb of nextBookings) {
+            const nextStart = new Date(nb.reservation.timeStart);
+            const resource = await (prisma as any).resource.findUnique({ where: { id: rd.resourceId }, select: { name: true } });
+            // Notify the requester of the current (new) booking
+            await prisma.notification.create({
+              data: {
+                type: 'resource-proximity',
+                title: '⏰ Equipment Return Reminder',
+                message: `Your event at "${facility.name}" ends at ${bookingEnd.toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit' })}. Another booking needs the same resource (${resource?.name}) at ${nextStart.toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit' })} — less than 1 hour later. Please ensure timely equipment return.`,
+                userId: user.id,
+                reservationId: reservation.id
+              }
+            });
+          }
         }
       }
 

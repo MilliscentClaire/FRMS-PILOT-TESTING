@@ -24,6 +24,7 @@ export const createBookingSchema = z.object({
   layoutFileUrl: z.string().optional(),
   layoutDescription: z.string().optional(),
   agreedToGuidelines: z.boolean().optional(),
+  isFundraising: z.boolean().optional(),
 });
 
 export const updateBookingStatusSchema = z.object({

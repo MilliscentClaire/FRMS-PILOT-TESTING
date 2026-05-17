@@ -116,6 +116,9 @@ model Resource {
   condition   String   @default("good") // 'good', 'fair', 'damaged_under_maintenance', 'out_of_service'
   location    String?
   notes       String?
+  managedBy   String   @default("gbmo") // 'gbmo' | 'ict'
+  minStockAlert Int?   // alert threshold (low stock warning)
+  lastMaintained DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
