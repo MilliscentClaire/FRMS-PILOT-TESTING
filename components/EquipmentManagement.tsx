@@ -194,10 +194,20 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
               <div className="space-y-4 pt-2">
                 <div><Label>Name *</Label><Input value={newItem.name} onChange={e => setNewItem(p => ({...p, name: e.target.value}))} placeholder="e.g. Wireless Microphone" /></div>
                 <div><Label>Category *</Label>
-                  <Select value={newItem.category} onValueChange={v => setNewItem(p => ({...p, category: v}))}>
+                  <Select
+                    value={newItem.category}
+                    onValueChange={v => setNewItem(p => ({...p, category: v}))}
+                    disabled={isICTHead} // ICT Head can only add ICT items
+                  >
                     <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>{CATEGORIES.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}</SelectContent>
+                    <SelectContent>
+                      {(isICTHead
+                        ? CATEGORIES.filter(c => c.value === 'ict')
+                        : CATEGORIES
+                      ).map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
+                    </SelectContent>
                   </Select>
+                  {isICTHead && <p className="text-xs text-blue-600 mt-1">ICT Head can only add ICT category items.</p>}
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div><Label>Total Qty</Label><Input type="number" min="1" value={newItem.quantity} onChange={e => setNewItem(p => ({...p, quantity: parseInt(e.target.value)||1, available: parseInt(e.target.value)||1}))} /></div>
@@ -236,9 +246,9 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
         </div>
       )}
 
-      {/* Filter — hidden when category is locked */}
+      {/* Filter — hidden when category is locked (technical staff or ICT head) */}
       <div className="flex flex-col sm:flex-row gap-4 justify-between items-start sm:items-center">
-        {!categoryFilter && (
+        {!categoryFilter && !isICTHead && (
           <div className="flex gap-2 flex-wrap">
             <Button variant={filter === 'all' ? 'default' : 'outline'} size="sm" onClick={() => setFilter('all')} className={filter === 'all' ? 'bg-[#C41E3A]' : ''}>All ({equipment.length})</Button>
             {CATEGORIES.map(c => {

@@ -42,6 +42,7 @@ const SUBTYPE_MAP: Record<string, { label: string; value: string }[]> = {
     { value: 'venue_coordinator', label: 'Venue Coordinator' },
     { value: 'safety_officer', label: 'Safety Officer' },
     { value: 'technical', label: 'Technical Staff' },
+    { value: 'ict_head', label: 'ICT Head (Resource Manager)' },
     { value: 'janitorial', label: 'Janitorial Staff' },
     { value: 'security', label: 'Security Staff' },
     { value: 'electrician', label: 'Electrician' },
@@ -135,7 +136,7 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
 
   const recentUsers = [...allUsers]
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-    .slice(0, 8);
+    .slice(0, 12);
 
   const countByRole = (role: string) => allUsers.filter(u => u.role === role).length;
 

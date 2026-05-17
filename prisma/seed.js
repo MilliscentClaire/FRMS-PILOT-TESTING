@@ -151,7 +151,13 @@ async function main() {
   await prisma.user.create({ data: { email: 'student.jhs@unc.edu.ph',  name: 'JHS Student',       role: 'student', subtype: '7-10th_grade',  department: 'Junior High School', passwordHash: hStudent }});
   await prisma.user.create({ data: { email: 'student.shs@unc.edu.ph',  name: 'SHS Student',       role: 'student', subtype: '11-12th_grade', department: 'Senior High School', passwordHash: hStudent }});
 
-  console.log('✅ Users seeded (21 accounts)');
+  // 22. Dummy Advisor Faculty (notification-only — confirms attendance for student activity)
+  await prisma.user.create({ data: {
+    email: 'faculty.advisor@unc.edu.ph', name: 'Ms. Luisa M. Bautista',
+    role: 'faculty', subtype: 'advisor', department: 'College of Computer Studies', passwordHash: hFaculty,
+  }});
+
+  console.log('✅ Users seeded (22 accounts)');
 
   // ─── FACILITIES ────────────────────────────────────────────
   const facilitiesData = [
@@ -219,6 +225,7 @@ async function main() {
   console.log('  Elem Faculty:                       faculty.elem@unc.edu.ph / faculty123');
   console.log('  JHS Faculty:                        faculty.jhs@unc.edu.ph / faculty123');
   console.log('  SHS Faculty:                        faculty.shs@unc.edu.ph / faculty123');
+  console.log('  Advisor (Notification only):        faculty.advisor@unc.edu.ph / faculty123');
   console.log('');
   console.log('  STAFF — Safety Officer (Stage 1 approver — Safety Compliance)');
   console.log('  Safety Officer:                     safety.officer@unc.edu.ph / safety123');

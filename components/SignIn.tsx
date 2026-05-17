@@ -291,16 +291,20 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
                     <span>coordinator.sa@unc.edu.ph / <code className="text-rose-600 font-bold">faculty123</code></span>
                   </div>
                   <div className="flex justify-between px-3 py-2">
-                    <span className="font-semibold">Elem Fac.</span>
-                    <span>faculty.elem@unc.edu.ph / <code className="text-rose-600 font-bold">faculty123</code></span>
-                  </div>
-                  <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
                     <span className="font-semibold">JHS Fac.</span>
                     <span>faculty.jhs@unc.edu.ph / <code className="text-rose-600 font-bold">faculty123</code></span>
                   </div>
-                  <div className="flex justify-between px-3 py-2">
+                  <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
                     <span className="font-semibold">SHS Fac.</span>
                     <span>faculty.shs@unc.edu.ph / <code className="text-rose-600 font-bold">faculty123</code></span>
+                  </div>
+                  <div className="flex justify-between px-3 py-2">
+                    <span className="font-semibold text-indigo-700">Advisor 📋</span>
+                    <span>faculty.advisor@unc.edu.ph / <code className="text-rose-600 font-bold">faculty123</code></span>
+                  </div>
+                  <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
+                    <span className="font-semibold">Elem Fac.</span>
+                    <span>faculty.elem@unc.edu.ph / <code className="text-rose-600 font-bold">faculty123</code></span>
                   </div>
                 </div>
               </div>
@@ -324,6 +328,10 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
                   <div className="flex justify-between px-3 py-2">
                     <span className="font-semibold">ICT Technician</span>
                     <span>staff.ict@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                  </div>
+                  <div className="flex justify-between px-3 py-2 bg-blue-50 rounded-lg">
+                    <span className="font-semibold text-blue-700">ICT Head 🖥️</span>
+                    <span>ict.head@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
                   </div>
                   <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
                     <span className="font-semibold">Janitorial</span>
