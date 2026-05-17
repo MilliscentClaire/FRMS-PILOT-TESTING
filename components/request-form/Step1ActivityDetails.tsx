@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
+import { fetchWithAuth } from '../../lib/apiClient';
+
 import { Plus, Trash2, Search, ChevronDown, AlertTriangle } from 'lucide-react';
 import { Label } from '../ui/label';
 import { Input } from '../ui/input';
@@ -89,14 +91,15 @@ export function Step1ActivityDetails({
   const adviserRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    // Fetch faculty users for adviser dropdown
-    fetch('/api/users')
+    // Fetch faculty users with subtype 'advisor' for adviser dropdown
+    // Must use fetchWithAuth since /api/users requires a valid JWT token
+    fetchWithAuth('/api/users')
       .then(r => r.json())
       .then((data: any[]) => {
         if (Array.isArray(data)) {
           setFacultyList(
             data
-              .filter(u => u.role === 'faculty')
+              .filter(u => u.role === 'faculty' && u.subtype === 'advisor')
               .map(u => ({ id: u.id, name: u.name, email: u.email || '', department: u.department || '', subtype: u.subtype || '' }))
           );
         }
