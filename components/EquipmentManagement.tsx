@@ -22,6 +22,8 @@ interface DBEquipment {
   condition: string;
   location: string | null;
   notes: string | null;
+  managedBy?: string;
+  minStockAlert?: number | null;
 }
 
 // Exported type used by RequestForm's equipment inventory
@@ -62,10 +64,16 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
   const [filter, setFilter] = useState(categoryFilter || 'all');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Technical staff: can edit but not add/delete; admin: full control
+  // Role-based access
+  const isICTHead = currentUser.role === 'staff' && currentUser.subtype === 'ict_head';
+  const isGBMOAdmin = currentUser.role === 'admin' && currentUser.subtype === 'gbmo';
   const isTechnicalStaff = currentUser.role === 'staff' && currentUser.subtype === 'technical';
-  const canAdd = currentUser.role === 'admin'; // only admin can add/delete
-  const canEdit = currentUser.role === 'admin' || isTechnicalStaff;
+  const canAdd = currentUser.role === 'admin' || isICTHead; // GBMO admin: all; ICT head: ICT items only
+  const canEdit = currentUser.role === 'admin' || isICTHead || isTechnicalStaff;
+  const canDelete = currentUser.role === 'admin' || isICTHead;
+
+  // ICT head can only manage ICT resources
+  const forcedCategory = isICTHead ? 'ict' : (categoryFilter || undefined);
 
   const fetchEquipment = async () => {
     try {
@@ -144,9 +152,9 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
   const getCategoryLabel = (cat: string) => CATEGORIES.find(c => c.value === cat)?.label || cat;
   const getConditionInfo = (cond: string) => CONDITIONS.find(c => c.value === cond) || CONDITIONS[0];
 
-  // If categoryFilter is set (technical staff), always filter to that category
-  let filtered = categoryFilter
-    ? equipment.filter(e => e.category === categoryFilter)
+  // ICT head → only ICT resources; categoryFilter prop → only that category; else filter by tab
+  let filtered = forcedCategory
+    ? equipment.filter(e => e.category === forcedCategory)
     : filter === 'all' ? equipment : equipment.filter(e => e.category === filter);
     
   if (searchQuery.trim()) {
@@ -161,11 +169,13 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
       <div className="flex items-center justify-between flex-wrap gap-4">
         <div>
           <h2 className="text-2xl text-[#C41E3A] uppercase tracking-wider">
-            {isTechnicalStaff ? 'Technical Resource Inventory' : 'Resource Inventory Management'}
+            {isICTHead ? 'ICT Resource Inventory' : isTechnicalStaff ? 'Technical Resource Inventory' : 'Resource Inventory Management'}
           </h2>
           <p className="text-gray-600 mt-1">
-            {isTechnicalStaff
-              ? 'Manage and update availability of resources. Changes affect the admin inventory in real-time.'
+            {isICTHead
+              ? 'Manage ICT equipment availability. Physical resources are managed by GBMO.'
+              : isTechnicalStaff
+              ? 'Manage and update availability of resources in real-time.'
               : 'Track and manage resource availability for facility reservations'}
           </p>
         </div>

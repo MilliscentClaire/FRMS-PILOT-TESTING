@@ -425,12 +425,16 @@ function App() {
           <Route path="/equipment" element={
             <EquipmentManagement
               currentUser={currentUser}
-              categoryFilter={currentUser.role === 'staff' && currentUser.subtype === 'technical' ? 'technical' : undefined}
+              categoryFilter={
+                currentUser.role === 'staff' && currentUser.subtype === 'technical' ? 'technical'
+                : undefined // ict_head filtering handled inside component
+              }
             />
           } />
 
           <Route path="/resource-calendar" element={
-            currentUser.role === 'admin' || (currentUser.role === 'staff' && currentUser.subtype === 'technical')
+            currentUser.role === 'admin' ||
+            (currentUser.role === 'staff' && (currentUser.subtype === 'technical' || currentUser.subtype === 'ict_head' || currentUser.subtype === 'gbmo'))
               ? <ResourceCalendar currentUser={currentUser} />
               : <Navigate to="/dashboard" replace />
           } />

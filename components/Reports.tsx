@@ -2,7 +2,7 @@ import { fetchWithAuth } from '../lib/apiClient';
 import { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Badge } from './ui/badge';
-import { BarChart3, Calendar, CheckCircle, XCircle, Clock, TrendingUp, Building2, Users } from 'lucide-react';
+import { BarChart3, Calendar, CheckCircle, XCircle, Clock, TrendingUp, Building2, Users, Package, AlertTriangle, Cpu } from 'lucide-react';
 import type { User } from '../App';
 
 interface ReportsProps {
@@ -12,15 +12,18 @@ interface ReportsProps {
 export function Reports({ currentUser }: ReportsProps) {
   const [bookings, setBookings] = useState<any[]>([]);
   const [facilities, setFacilities] = useState<any[]>([]);
+  const [resources, setResources] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     Promise.all([
       fetchWithAuth('/api/bookings').then(r => r.json()).catch(() => []),
       fetchWithAuth('/api/facilities').then(r => r.json()).catch(() => []),
-    ]).then(([b, f]) => {
+      fetchWithAuth('/api/resources').then(r => r.json()).catch(() => []),
+    ]).then(([b, f, r]) => {
       setBookings(Array.isArray(b) ? b : []);
       setFacilities(Array.isArray(f) ? f : []);
+      setResources(Array.isArray(r) ? r : []);
     }).finally(() => setLoading(false));
   }, []);
 
@@ -252,6 +255,115 @@ export function Reports({ currentUser }: ReportsProps) {
                 ))}
               </div>
             )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* ── Resource Utilization Summary ── */}
+      <div>
+        <h3 className="text-lg font-semibold text-[#C41E3A] flex items-center gap-2 mb-4">
+          <Package className="w-5 h-5" /> Resource Utilization Summary
+        </h3>
+      </div>
+
+      {/* Resource KPIs */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Total Items</CardDescription>
+            <CardTitle className="text-3xl">{resources.length}</CardTitle>
+          </CardHeader>
+          <CardContent><p className="text-xs text-gray-500">Equipment types</p></CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Total Units</CardDescription>
+            <CardTitle className="text-3xl">{resources.reduce((s: number, r: any) => s + (r.quantity || 0), 0)}</CardTitle>
+          </CardHeader>
+          <CardContent><p className="text-xs text-gray-500">Across all items</p></CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Low Stock</CardDescription>
+            <CardTitle className="text-3xl text-amber-600">
+              {resources.filter((r: any) => r.minStockAlert && (r.quantity - (r.reserved || 0)) <= r.minStockAlert).length}
+            </CardTitle>
+          </CardHeader>
+          <CardContent><p className="text-xs text-gray-500">Below alert threshold</p></CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>ICT Items</CardDescription>
+            <CardTitle className="text-3xl text-blue-600">
+              {resources.filter((r: any) => r.category === 'ict').length}
+            </CardTitle>
+          </CardHeader>
+          <CardContent><p className="text-xs text-gray-500">Managed by ICT Head</p></CardContent>
+        </Card>
+      </div>
+
+      {/* Resource Category Breakdown + Most Requested */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><Cpu className="w-5 h-5 text-[#C41E3A]" /> By Category</CardTitle>
+            <CardDescription>Inventory split by resource type</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3">
+              {['ict', 'physical', 'quantity'].map(cat => {
+                const items = resources.filter((r: any) => r.category === cat);
+                const units = items.reduce((s: number, r: any) => s + (r.quantity || 0), 0);
+                const label = cat === 'ict' ? 'ICT Resources' : cat === 'physical' ? 'Physical Resources' : 'Quantity-Based';
+                const color = cat === 'ict' ? 'bg-blue-500' : cat === 'physical' ? 'bg-[#C41E3A]' : 'bg-green-500';
+                return (
+                  <div key={cat}>
+                    <div className="flex justify-between mb-1">
+                      <span className="text-sm">{label}</span>
+                      <span className="text-sm font-medium">{items.length} types · {units} units</span>
+                    </div>
+                    <div className="h-3 bg-gray-100 rounded-full overflow-hidden">
+                      <div className={`h-full ${color} rounded-full`} style={{ width: `${resources.length ? (items.length / resources.length) * 100 : 0}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><AlertTriangle className="w-5 h-5 text-amber-500" /> Stock Status</CardTitle>
+            <CardDescription>All resources condition overview</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-2">
+              {resources.length === 0 ? (
+                <p className="text-center py-4 text-gray-400 text-sm">No resources in inventory</p>
+              ) : resources.slice(0, 8).map((r: any) => {
+                const pct = r.quantity > 0 ? Math.round(((r.available ?? r.quantity) / r.quantity) * 100) : 0;
+                const isLow = r.minStockAlert && (r.available ?? r.quantity) <= r.minStockAlert;
+                return (
+                  <div key={r.id} className="flex items-center justify-between gap-3 py-1">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className={`w-2 h-2 rounded-full flex-shrink-0 ${r.condition === 'good' ? 'bg-green-500' : r.condition === 'fair' ? 'bg-yellow-500' : 'bg-red-500'}`} />
+                      <span className="text-sm truncate">{r.name}</span>
+                      {isLow && <AlertTriangle className="w-3 h-3 text-amber-500 flex-shrink-0" />}
+                    </div>
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      <span className="text-xs text-gray-500">{r.available ?? r.quantity}/{r.quantity}</span>
+                      <Badge variant="outline" className={`text-xs ${r.category === 'ict' ? 'border-blue-300 text-blue-600' : 'border-gray-300'}`}>
+                        {r.managedBy?.toUpperCase() || 'GBMO'}
+                      </Badge>
+                    </div>
+                  </div>
+                );
+              })}
+              {resources.length > 8 && (
+                <p className="text-xs text-gray-400 text-center pt-1">+ {resources.length - 8} more items in inventory</p>
+              )}
+            </div>
           </CardContent>
         </Card>
       </div>

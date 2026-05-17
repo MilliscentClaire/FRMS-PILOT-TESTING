@@ -20,6 +20,7 @@ const SUBTYPE_LABELS: Record<string, string> = {
   electrician: 'Electrician',
   operator: 'Operator',
   ict_technician: 'ICT Technician',
+  ict_head: 'ICT Head',
   sound_operator: 'Sound System Operator',
   generator_operator: 'Generator Set Operator',
 };
@@ -84,6 +85,7 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
 
   const isVenueCoordinator = currentUser.subtype === 'venue_coordinator';
   const isAccountantStaff = currentUser.subtype === 'accountant';
+  const isICTHead = currentUser.subtype === 'ict_head';
 
   // ── VENUE COORDINATOR DASHBOARD ──────────────────────────────────────────
   if (isVenueCoordinator) {
@@ -133,6 +135,72 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
               {pendingApprovals > 0 ? `Review Requests (${pendingApprovals})` : 'Go to Approvals'}
               <ChevronRight className="w-4 h-4 ml-auto" />
             </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  // ── ICT HEAD DASHBOARD ──────────────────────────────────────────────────────
+  if (isICTHead) {
+    return (
+      <div className="space-y-6">
+        <div className="bg-gradient-to-r from-blue-700 to-blue-900 rounded-2xl p-6 text-white">
+          <div className="flex items-center gap-4">
+            <div className="w-14 h-14 rounded-full bg-white/20 flex items-center justify-center text-2xl font-bold">
+              {currentUser.name.charAt(0)}
+            </div>
+            <div>
+              <h2 className="text-xl font-bold">{currentUser.name}</h2>
+              <p className="text-white/80 text-sm">ICT Head · {currentUser.department}</p>
+            </div>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-4">
+            <div className="bg-white/10 rounded-xl p-3 text-center">
+              <div className="text-2xl font-bold">ICT</div>
+              <div className="text-xs text-white/70 mt-0.5">Resources Managed</div>
+            </div>
+            <div className="bg-white/10 rounded-xl p-3 text-center">
+              <div className="text-2xl font-bold">7</div>
+              <div className="text-xs text-white/70 mt-0.5">Equipment Types</div>
+            </div>
+          </div>
+        </div>
+
+        <Card className="border-2 border-blue-200 bg-blue-50">
+          <CardContent className="pt-4 pb-4 space-y-3">
+            <div className="flex items-start gap-3">
+              <CheckCircle className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
+              <div className="flex-1">
+                <p className="text-sm font-semibold text-gray-900">ICT Resource Management</p>
+                <p className="text-sm text-gray-600 mt-0.5">
+                  You manage Sound Systems, Projectors, Computers, Microphones, LED Wall, Printers, and Projection Screens.
+                  Physical resources (chairs, tables, ACs) are handled by GBMO.
+                </p>
+              </div>
+            </div>
+            <Button onClick={() => navigate('/equipment')} className="w-full bg-blue-700 hover:bg-blue-800 text-white">
+              <Shield className="w-4 h-4 mr-2" />
+              Manage ICT Inventory
+              <ChevronRight className="w-4 h-4 ml-auto" />
+            </Button>
+            <Button onClick={() => navigate('/resource-calendar')} variant="outline" className="w-full border-blue-300 text-blue-700 hover:bg-blue-100">
+              <Calendar className="w-4 h-4 mr-2" />
+              Resource Tracking Calendar
+              <ChevronRight className="w-4 h-4 ml-auto" />
+            </Button>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-semibold text-gray-700">Quick Reference</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm text-gray-600">
+            <p>• <strong>Adding equipment:</strong> Use "+ Add Resource" (ICT category only)</p>
+            <p>• <strong>Condition updates:</strong> Mark items as "Needs Repair" or "Out of Service" when damaged</p>
+            <p>• <strong>Booking conflicts:</strong> Check Resource Calendar to see which events use ICT equipment</p>
+            <p>• <strong>Low stock alerts:</strong> Items below minimum threshold are highlighted in red</p>
           </CardContent>
         </Card>
       </div>

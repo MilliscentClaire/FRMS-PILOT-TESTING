@@ -78,6 +78,10 @@ export function Layout({
       if (sub === 'technical') {
         return ['dashboard', 'calendar', 'equipment', 'resource-calendar', 'profile'].includes(item.id);
       }
+      // ── ICT HEAD (Resource Manager for ICT) ─────────────────────────────
+      if (sub === 'ict_head') {
+        return ['dashboard', 'calendar', 'equipment', 'resource-calendar', 'profile'].includes(item.id);
+      }
       // ── SUPPORT ONLY (janitorial, security, etc.) ───────────────────────
       return ['dashboard', 'calendar', 'profile'].includes(item.id);
     }
