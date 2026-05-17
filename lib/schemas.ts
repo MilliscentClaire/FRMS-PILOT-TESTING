@@ -21,6 +21,7 @@ export const createBookingSchema = z.object({
   personnelNeeded: z.array(z.string()).optional(),
   equipmentRequests: z.any().optional(),
   adviserName: z.string().optional(),
+  adviserEmail: z.string().optional(),
   layoutFileUrl: z.string().optional(),
   layoutDescription: z.string().optional(),
   agreedToGuidelines: z.boolean().optional(),

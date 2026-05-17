@@ -57,7 +57,12 @@ model Reservation {
   personnel         ReservationPersonnel[]
   timeStart         DateTime
   timeEnd           DateTime
-  adviserName       String?
+  adviserName           String?
+  adviserEmail          String?
+  adviserStatus         String?  @default("not_required") // not_required, pending, confirmed, declined, endorsed, overridden
+  adviserDeclineReason  String?
+  endorsedAdviserName   String?
+  endorsedAdviserEmail  String?
   layoutFileUrl     String?
   layoutDescription String?
   requestingOrg     String?  // e.g. "Glee Club" if the booking is made on behalf of an org

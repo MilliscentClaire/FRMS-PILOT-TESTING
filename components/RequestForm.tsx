@@ -150,6 +150,7 @@ export function RequestForm({ currentUser }: RequestFormProps) {
 
   // Additional Back-of-Sheet Fields
   const [adviserName, setAdviserName] = useState('');
+  const [adviserEmail, setAdviserEmail] = useState('');
   const [isFundraising, setIsFundraising] = useState(false); // student-sponsored fundraising
   const [layoutFileUrl, setLayoutFileUrl] = useState('');
   const [layoutDescription, setLayoutDescription] = useState('');
@@ -471,6 +472,7 @@ const confirmSubmit = async () => {
             return reqs;
           })(),
           adviserName,
+          adviserEmail,
           layoutFileUrl,
           layoutDescription,
           agreedToGuidelines,
@@ -662,6 +664,7 @@ const confirmSubmit = async () => {
               contactPerson={contactPerson} setContactPerson={setContactPerson} contactPhone={contactPhone} setContactPhone={setContactPhone}
               contactEmail={contactEmail} setContactEmail={setContactEmail}
               adviserName={adviserName} setAdviserName={setAdviserName}
+              adviserEmail={adviserEmail} setAdviserEmail={setAdviserEmail}
               isFundraising={isFundraising} setIsFundraising={setIsFundraising}
             />
           )}

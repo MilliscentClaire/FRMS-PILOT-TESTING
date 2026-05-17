@@ -39,7 +39,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         purpose, activityType, expectedAttendees, suspendClasses,
         timeStart, timeEnd, userEmail, facilityName,
         workflowStages, personnelNeeded, equipmentRequests,
-        adviserName, layoutFileUrl, layoutDescription, agreedToGuidelines
+        adviserName, adviserEmail, layoutFileUrl, layoutDescription, agreedToGuidelines
       } = parsed.data;
 
       // Try exact match first, then fuzzy match on the display name
@@ -131,6 +131,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           userId: user.id,
           facilityId: facility.id,
           adviserName,
+          adviserEmail: adviserEmail || null,
+          adviserStatus: adviserName ? 'pending' : 'not_required',
           layoutFileUrl,
           layoutDescription,
           agreedToGuidelines: agreedToGuidelines || false,
@@ -190,6 +192,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               title: '📋 Personnel Assignment',
               message: `You are needed for an event at "${facility.name}" on ${eventDate}. Purpose: ${purpose}`,
               userId: staffMember.id,
+              reservationId: reservation.id
+            }
+          });
+        }
+      }
+
+      // ── Notify adviser (parallel to approval chain) ──────────────────────────
+      if (adviserName && adviserEmail) {
+        const adviserUser = await prisma.user.findFirst({ where: { email: adviserEmail } });
+        if (adviserUser) {
+          await prisma.notification.create({
+            data: {
+              type: 'adviser',
+              title: '📋 Adviser Confirmation Requested',
+              message: `${user.name} has named you as the adviser for their reservation at "${facility.name}". Please confirm your attendance from your dashboard.`,
+              userId: adviserUser.id,
               reservationId: reservation.id
             }
           });

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Menu, Home, FileText, Calendar, CheckSquare, BarChart3, Users, LogOut, Ban, ClipboardList, BookOpen, UserCircle, DollarSign, Package, ChevronLeft, ChevronRight, LayoutDashboard } from 'lucide-react';
+import { Menu, Home, FileText, Calendar, CheckSquare, BarChart3, Users, LogOut, Ban, ClipboardList, BookOpen, UserCircle, DollarSign, Package, ChevronLeft, ChevronRight, LayoutDashboard, UserCheck } from 'lucide-react';
 import { Button } from './ui/button';
 import { Sheet, SheetContent, SheetTrigger, SheetTitle, SheetDescription } from './ui/sheet';
 import type { User, Page } from '../App';
@@ -55,6 +55,7 @@ export function Layout({
     { id: 'blocking',            label: 'Block Dates',           icon: Ban,            roles: ['admin'] },
     { id: 'reports',             label: 'Reports',               icon: BarChart3,      roles: ['admin'] },
     { id: 'users',               label: 'User Management',       icon: Users,          roles: ['admin'] },
+    { id: 'adviser-queue',      label: 'Adviser Queue',         icon: UserCheck,      roles: ['faculty'] },
     { id: 'profile',             label: 'Profile',               icon: UserCircle,     roles: ['student', 'faculty', 'staff', 'admin', 'guest'] },
   ];
 
@@ -98,8 +99,18 @@ export function Layout({
       return item.roles.includes('guest');
     }
 
-    // Student, Faculty: use roles array
-    return item.roles.includes(currentUser.role);
+    // Faculty: adviser subtype gets adviser-queue instead of approvals
+    if (currentUser.role === 'faculty') {
+      if (currentUser.subtype === 'advisor') {
+        // Advisors can submit requests + track, calendar, adviser queue, profile
+        return ['dashboard', 'request', 'tracking', 'calendar', 'adviser-queue', 'profile'].includes(item.id);
+      }
+      // Other faculty (deans, sac, coordinators) see approvals
+      return item.roles.includes(currentUser.role) && item.id !== 'adviser-queue';
+    }
+
+    // Student, other roles: use roles array (exclude adviser-queue)
+    return item.roles.includes(currentUser.role) && item.id !== 'adviser-queue';
   });
 
   const NavigationContent = ({ isMobile = false }) => (

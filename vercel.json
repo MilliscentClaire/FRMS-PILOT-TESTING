@@ -15,6 +15,7 @@
     { "source": "/api/blocked-dates", "destination": "/api/blocked-dates" },
     { "source": "/api/payments", "destination": "/api/payments" },
     { "source": "/api/users", "destination": "/api/users" },
+    { "source": "/api/adviser", "destination": "/api/adviser" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
 }

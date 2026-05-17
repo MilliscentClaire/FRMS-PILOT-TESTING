@@ -19,6 +19,7 @@ import { PaymentManagement } from "./components/PaymentManagement";
 import { EquipmentDashboard } from "./components/EquipmentDashboard";
 import { ResourceCalendar } from "./components/ResourceCalendar";
 import { Profile } from "./components/Profile";
+import { AdviserDashboard } from "./components/AdviserDashboard";
 import { Layout } from "./components/Layout";
 import { Toaster } from "./components/ui/sonner";
 import { ResetPassword } from "./components/ResetPassword";
@@ -436,6 +437,11 @@ function App() {
             currentUser.role === 'admin' ||
             (currentUser.role === 'staff' && (currentUser.subtype === 'technical' || currentUser.subtype === 'ict_head' || currentUser.subtype === 'gbmo'))
               ? <ResourceCalendar currentUser={currentUser} />
+              : <Navigate to="/dashboard" replace />
+          } />
+          <Route path="/adviser-queue" element={
+            currentUser.role === 'faculty' && currentUser.subtype === 'advisor'
+              ? <AdviserDashboard currentUser={currentUser} />
               : <Navigate to="/dashboard" replace />
           } />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />

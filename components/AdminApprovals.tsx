@@ -346,6 +346,64 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             <p className="text-sm mt-1">{request.purpose}</p>
           </div>
 
+          {/* Adviser Status Section */}
+          {request.adviserName && (
+            <div className={`mb-4 rounded-lg border p-3 text-sm ${
+              request.adviserStatus === 'confirmed' ? 'bg-green-50 border-green-200' :
+              request.adviserStatus === 'declined' ? 'bg-red-50 border-red-200' :
+              request.adviserStatus === 'endorsed' ? 'bg-blue-50 border-blue-200' :
+              'bg-amber-50 border-amber-200'
+            }`}>
+              <div className="flex items-start justify-between flex-wrap gap-2">
+                <div>
+                  <p className={`font-medium ${
+                    request.adviserStatus === 'confirmed' ? 'text-green-800' :
+                    request.adviserStatus === 'declined' ? 'text-red-800' :
+                    request.adviserStatus === 'endorsed' ? 'text-blue-800' :
+                    'text-amber-800'
+                  }`}>
+                    👤 Adviser: {request.adviserName}
+                    <span className="ml-2 text-xs font-normal">
+                      {request.adviserStatus === 'confirmed' ? '✅ Confirmed Attendance' :
+                       request.adviserStatus === 'declined' ? '❌ Declined' :
+                       request.adviserStatus === 'endorsed' ? '🔄 Declined — Endorsed Replacement' :
+                       request.adviserStatus === 'overridden' ? '👤 Reassigned by GBMO' :
+                       '⏳ Pending Confirmation'}
+                    </span>
+                  </p>
+                  {request.adviserDeclineReason && (
+                    <p className="text-xs mt-1 text-gray-600">Reason: "{request.adviserDeclineReason}"</p>
+                  )}
+                  {request.endorsedAdviserName && (
+                    <p className="text-xs mt-0.5 text-blue-700">Endorsed: <strong>{request.endorsedAdviserName}</strong></p>
+                  )}
+                </div>
+                {/* GBMO can override adviser assignment */}
+                {isGBMO && ['pending', 'declined', 'endorsed'].includes(request.adviserStatus) && (
+                  <button
+                    className="text-xs text-purple-600 hover:text-purple-800 underline shrink-0"
+                    onClick={() => {
+                      const name = window.prompt('Enter new adviser name:');
+                      const email = window.prompt('Enter new adviser email (must be a registered faculty):');
+                      if (name && email) {
+                        fetchWithAuth('/api/adviser', {
+                          method: 'PATCH',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ reservationId: request.id, action: 'gbmo_override', overrideAdviserName: name, overrideAdviserEmail: email })
+                        }).then(r => r.json()).then(d => {
+                          if (d.success) { toast.success(`Adviser reassigned to ${name}`); fetchBookings(); }
+                          else toast.error(d.error || 'Failed to reassign');
+                        }).catch(() => toast.error('Network error'));
+                      }
+                    }}
+                  >
+                    Reassign Adviser
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {request.equipmentNeeded && request.equipmentNeeded.length > 0 && (
             <div>
               <span className="text-sm text-gray-600 flex items-center gap-1">

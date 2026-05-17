@@ -60,6 +60,8 @@ interface Step1Props {
   setContactEmail: (val: string) => void;
   adviserName?: string;
   setAdviserName?: (val: string) => void;
+  adviserEmail?: string;
+  setAdviserEmail?: (val: string) => void;
   isFundraising?: boolean;
   setIsFundraising?: (val: boolean) => void;
 }
@@ -74,13 +76,14 @@ export function Step1ActivityDetails({
   requestingDept, setRequestingDept, requestingOrg, setRequestingOrg, customOrganization, setCustomOrganization,
   participants, setParticipants, contactPerson, setContactPerson, contactPhone, setContactPhone,
   contactEmail, setContactEmail, adviserName, setAdviserName,
+  adviserEmail, setAdviserEmail,
   isFundraising = false, setIsFundraising
 }: Step1Props) {
   const [orgsList, setOrgsList] = useState<{type: string, name: string}[]>([]);
   const [isOtherDeptOrg, setIsOtherDeptOrg] = useState(false);
 
   // Adviser searchable dropdown state
-  const [facultyList, setFacultyList] = useState<{id: string, name: string, department: string, subtype: string}[]>([]);
+  const [facultyList, setFacultyList] = useState<{id: string, name: string, email: string, department: string, subtype: string}[]>([]);
   const [adviserSearch, setAdviserSearch] = useState('');
   const [adviserDropdownOpen, setAdviserDropdownOpen] = useState(false);
   const adviserRef = useRef<HTMLDivElement>(null);
@@ -94,7 +97,7 @@ export function Step1ActivityDetails({
           setFacultyList(
             data
               .filter(u => u.role === 'faculty')
-              .map(u => ({ id: u.id, name: u.name, department: u.department || '', subtype: u.subtype || '' }))
+              .map(u => ({ id: u.id, name: u.name, email: u.email || '', department: u.department || '', subtype: u.subtype || '' }))
           );
         }
       })
@@ -248,7 +251,8 @@ export function Step1ActivityDetails({
                       key={f.id}
                       className="px-4 py-2.5 hover:bg-rose-50 cursor-pointer border-b border-gray-50 last:border-0"
                       onClick={() => {
-                        setAdviserName(f.name);
+                        setAdviserName?.(f.name);
+                        setAdviserEmail?.(f.email || '');
                         setAdviserSearch('');
                         setAdviserDropdownOpen(false);
                       }}
