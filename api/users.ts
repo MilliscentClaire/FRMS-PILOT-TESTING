@@ -22,14 +22,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         where: email ? { email: String(email) } : undefined,
         select: {
           id: true, name: true, email: true,
-          role: true, subtype: true, department: true, idNumber: true, organizations: true, isVerified: true, createdAt: true, phone: true,
+          role: true, subtype: true, department: true, idNumber: true, organizations: true, isVerified: true, createdAt: true,
           _count: { select: { reservations: true } }
         },
         orderBy: [{ role: 'asc' }, { name: 'asc' }],
       });
       return res.json(email && users.length > 0 ? users[0] : (email ? null : users));
-    } catch (error) {
-      return res.status(500).json({ error: 'Failed to fetch users' });
+    } catch (error: any) {
+      console.error('GET /api/users error:', error);
+      return res.status(500).json({ error: 'Failed to fetch users', details: String(error) });
     }
   }
 
