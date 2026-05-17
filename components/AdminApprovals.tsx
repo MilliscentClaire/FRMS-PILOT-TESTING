@@ -352,6 +352,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
               request.adviserStatus === 'confirmed' ? 'bg-green-50 border-green-200' :
               request.adviserStatus === 'declined' ? 'bg-red-50 border-red-200' :
               request.adviserStatus === 'endorsed' ? 'bg-blue-50 border-blue-200' :
+              request.adviserStatus === 'deadline_missed' ? 'bg-red-100 border-red-400 ring-1 ring-red-300' :
               'bg-amber-50 border-amber-200'
             }`}>
               <div className="flex items-start justify-between flex-wrap gap-2">
@@ -360,6 +361,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                     request.adviserStatus === 'confirmed' ? 'text-green-800' :
                     request.adviserStatus === 'declined' ? 'text-red-800' :
                     request.adviserStatus === 'endorsed' ? 'text-blue-800' :
+                    request.adviserStatus === 'deadline_missed' ? 'text-red-900 font-bold' :
                     'text-amber-800'
                   }`}>
                     👤 Adviser: {request.adviserName}
@@ -368,9 +370,13 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                        request.adviserStatus === 'declined' ? '❌ Declined' :
                        request.adviserStatus === 'endorsed' ? '🔄 Declined — Endorsed Replacement' :
                        request.adviserStatus === 'overridden' ? '👤 Reassigned by GBMO' :
+                       request.adviserStatus === 'deadline_missed' ? '🚨 DEADLINE MISSED — Action Required' :
                        '⏳ Pending Confirmation'}
                     </span>
                   </p>
+                  {request.adviserStatus === 'deadline_missed' && (
+                    <p className="text-xs mt-1 text-red-700 font-medium">No adviser confirmed before the event date. GBMO must act.</p>
+                  )}
                   {request.adviserDeclineReason && (
                     <p className="text-xs mt-1 text-gray-600">Reason: "{request.adviserDeclineReason}"</p>
                   )}
@@ -378,8 +384,8 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                     <p className="text-xs mt-0.5 text-blue-700">Endorsed: <strong>{request.endorsedAdviserName}</strong></p>
                   )}
                 </div>
-                {/* GBMO can override adviser assignment */}
-                {isGBMO && ['pending', 'declined', 'endorsed'].includes(request.adviserStatus) && (
+                {/* GBMO can override adviser assignment (including after deadline missed) */}
+                {isGBMO && ['pending', 'declined', 'endorsed', 'deadline_missed'].includes(request.adviserStatus) && (
                   <button
                     className="text-xs text-purple-600 hover:text-purple-800 underline shrink-0"
                     onClick={() => {

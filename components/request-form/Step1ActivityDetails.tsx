@@ -218,7 +218,7 @@ export function Step1ActivityDetails({
         </div>
       )}
 
-      {activityType === 'student' && setAdviserName && (
+      {activityType === 'student' && currentUser?.role === 'student' && setAdviserName && (
         <div className="space-y-2" ref={adviserRef}>
           <Label htmlFor="adviserSearch">
             Name of Adviser <span className="text-red-600">*</span>
