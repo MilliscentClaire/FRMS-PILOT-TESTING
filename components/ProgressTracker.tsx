@@ -103,33 +103,35 @@ export function ProgressTracker({ stages, variant = 'compact' }: ProgressTracker
   // Detailed variant with properly aligned progress bar
   return (
     <div className="space-y-4">
-      {/* Progress circles row */}
-      <div className="relative flex items-start">
-        {stages.map((stage, index) => (
-          <div key={stage.id || stage.stageOrder} className="flex-1 flex flex-col items-center relative">
-            {/* Connector line to the right (except last) */}
-            {index < stages.length - 1 && (
+      {/* Progress circles row — scrolls horizontally if stages overflow */}
+      <div className="overflow-x-auto pb-2">
+        <div className="relative flex items-start min-w-max">
+          {stages.map((stage, index) => (
+            <div key={stage.id || stage.stageOrder} className="flex flex-col items-center relative" style={{ minWidth: '80px', maxWidth: '100px' }}>
+              {/* Connector line to the right (except last) */}
+              {index < stages.length - 1 && (
+                <div
+                  className={`absolute top-5 left-1/2 w-full h-0.5 transition-colors ${
+                    stage.status === 'approved' ? 'bg-green-400' : 'bg-gray-200'
+                  }`}
+                  style={{ transform: 'translateX(0)' }}
+                />
+              )}
+              {/* Circle — positioned above the line */}
               <div
-                className={`absolute top-5 left-1/2 w-full h-0.5 transition-colors ${
-                  stage.status === 'approved' ? 'bg-green-400' : 'bg-gray-200'
-                }`}
-                style={{ transform: 'translateX(0)' }}
-              />
-            )}
-            {/* Circle — positioned above the line */}
-            <div
-              className={`relative z-10 w-10 h-10 rounded-full flex items-center justify-center border-2 flex-shrink-0 transition-colors ${getStageColor(stage.status)}`}
-            >
-              {getStageIcon(stage.status)}
+                className={`relative z-10 w-10 h-10 rounded-full flex items-center justify-center border-2 flex-shrink-0 transition-colors ${getStageColor(stage.status)}`}
+              >
+                {getStageIcon(stage.status)}
+              </div>
+              {/* Label below circle */}
+              <div className="mt-2 text-center px-1 w-full">
+                <p className={`text-[10px] font-medium leading-tight break-words ${stage.status === 'waiting' ? 'text-gray-400' : 'text-gray-900'}`}>
+                  {stage.stageName}
+                </p>
+              </div>
             </div>
-            {/* Label below circle */}
-            <div className="mt-2 text-center px-1 min-w-0 w-full">
-              <p className={`text-xs font-medium leading-tight ${stage.status === 'waiting' ? 'text-gray-400' : 'text-gray-900'}`}>
-                {stage.stageName}
-              </p>
-            </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
 
       {/* Stage Details */}

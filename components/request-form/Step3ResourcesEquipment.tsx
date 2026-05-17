@@ -51,16 +51,27 @@ function ResourceRow({
         )}
       </div>
       {unit && (
-        <div className="w-32 flex-shrink-0">
+        <div className="w-36 flex-shrink-0">
           {checked ? (
-            <Input
-              type="number"
-              min="1"
-              placeholder={`# ${unit}`}
-              value={qty || ''}
-              onChange={e => onQtyChange?.(e.target.value)}
-              className="h-7 text-sm"
-            />
+            <div className="space-y-0.5">
+              <Input
+                type="number"
+                min="1"
+                max={availableQty !== undefined && availableQty > 0 ? availableQty : undefined}
+                placeholder={`# ${unit}`}
+                value={qty || ''}
+                onChange={e => {
+                  const val = parseInt(e.target.value);
+                  const max = availableQty ?? Infinity;
+                  if (!e.target.value) { onQtyChange?.(''); return; }
+                  onQtyChange?.(String(Math.min(val, max)));
+                }}
+                className="h-7 text-sm"
+              />
+              {availableQty !== undefined && availableQty > 0 && (
+                <p className="text-[10px] text-gray-400 pl-0.5">max {availableQty} {unit}</p>
+              )}
+            </div>
           ) : (
             <div className="h-7" />
           )}
