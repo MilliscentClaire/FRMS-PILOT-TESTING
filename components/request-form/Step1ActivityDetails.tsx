@@ -286,6 +286,7 @@ export function Step1ActivityDetails({
         );
       })()}
 
+      {isGuestUser && (
         <div className="space-y-4 p-4 border rounded-lg bg-gray-50">
           <h4 className="font-medium text-gray-900 border-b pb-2 mb-4">Contact Information</h4>
           
@@ -328,6 +329,7 @@ export function Step1ActivityDetails({
           </div>
         </div>
       )}
+
 
       <div className="space-y-2">
         <Label htmlFor="eventName">
