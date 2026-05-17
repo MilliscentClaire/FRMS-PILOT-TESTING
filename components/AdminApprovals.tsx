@@ -386,7 +386,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                       const name = window.prompt('Enter new adviser name:');
                       const email = window.prompt('Enter new adviser email (must be a registered faculty):');
                       if (name && email) {
-                        fetchWithAuth('/api/adviser', {
+                        fetchWithAuth('/api/bookings?type=adviser', {
                           method: 'PATCH',
                           headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({ reservationId: request.id, action: 'gbmo_override', overrideAdviserName: name, overrideAdviserEmail: email })

@@ -349,6 +349,88 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
   }
 
+  // ─── ADVISER CONFIRMATION FLOW ────────────────────────────────────────────
+  // All adviser API calls use /api/bookings?type=adviser
+
+  if (req.query.type === 'adviser') {
+
+    // GET: fetch reservations where this user is the named adviser
+    if (req.method === 'GET') {
+      try {
+        const { email } = req.query;
+        if (!email) return res.status(400).json({ error: 'email required' });
+        const reservations = await prisma.reservation.findMany({
+          where: {
+            OR: [
+              { adviserEmail: String(email), adviserStatus: { in: ['pending', 'declined', 'endorsed'] } },
+              { endorsedAdviserEmail: String(email), adviserStatus: 'endorsed' },
+            ]
+          },
+          include: {
+            user: { select: { name: true, email: true, department: true } },
+            facility: { select: { name: true } },
+            workflowStages: { orderBy: { stageOrder: 'asc' } }
+          },
+          orderBy: { createdAt: 'desc' }
+        });
+        return res.status(200).json(reservations);
+      } catch (err: any) {
+        return res.status(500).json({ error: 'Failed to fetch adviser queue', details: String(err) });
+      }
+    }
+
+    // PATCH: confirm / decline / gbmo_override
+    if (req.method === 'PATCH') {
+      try {
+        const { reservationId, action, declineReason, endorsedAdviserName, endorsedAdviserEmail, overrideAdviserName, overrideAdviserEmail } = req.body;
+        if (!reservationId || !action) return res.status(400).json({ error: 'reservationId and action required' });
+
+        const reservation = await prisma.reservation.findUnique({
+          where: { id: reservationId },
+          include: { user: true, facility: true }
+        });
+        if (!reservation) return res.status(404).json({ error: 'Reservation not found' });
+
+        let updateData: any = {};
+        const notifs: any[] = [];
+
+        if (action === 'confirm') {
+          updateData = { adviserStatus: 'confirmed' };
+          notifs.push({ type: 'adviser', title: '✅ Adviser Confirmed Attendance', message: `Your adviser (${reservation.adviserName}) confirmed attendance for "${reservation.facility.name}".`, userId: reservation.userId, reservationId });
+        }
+        else if (action === 'decline') {
+          if (!declineReason?.trim()) return res.status(400).json({ error: 'Decline reason is required' });
+          updateData = { adviserStatus: endorsedAdviserEmail ? 'endorsed' : 'declined', adviserDeclineReason: declineReason.trim(), ...(endorsedAdviserName ? { endorsedAdviserName } : {}), ...(endorsedAdviserEmail ? { endorsedAdviserEmail } : {}) };
+          notifs.push({ type: 'adviser', title: '⚠️ Adviser Cannot Attend', message: `${reservation.adviserName} cannot attend "${reservation.facility.name}". Reason: "${declineReason.trim()}"${endorsedAdviserName ? ` Endorsed replacement: ${endorsedAdviserName}.` : ' GBMO will be notified to assign one.'}`, userId: reservation.userId, reservationId });
+          const gbmos = await prisma.user.findMany({ where: { role: 'admin', subtype: 'gbmo' } });
+          for (const g of gbmos) notifs.push({ type: 'adviser', title: '⚠️ Adviser Declined — Action May Be Needed', message: `Adviser ${reservation.adviserName} declined "${reservation.facility.name}" (by ${reservation.user.name}). Reason: "${declineReason.trim()}"${endorsedAdviserName ? ` Endorsed: ${endorsedAdviserName}.` : ''}`, userId: g.id, reservationId });
+          if (endorsedAdviserEmail) {
+            const endorsed = await prisma.user.findFirst({ where: { email: endorsedAdviserEmail } });
+            if (endorsed) notifs.push({ type: 'adviser', title: '📋 You Have Been Endorsed as Adviser', message: `${reservation.adviserName} endorsed you as replacement adviser for "${reservation.facility.name}" (by ${reservation.user.name}).`, userId: endorsed.id, reservationId });
+          }
+        }
+        else if (action === 'gbmo_override') {
+          const caller = await prisma.user.findFirst({ where: { email: tokenUser.email } });
+          if (!caller || caller.role !== 'admin' || caller.subtype !== 'gbmo') return res.status(403).json({ error: 'Only GBMO admin can override adviser assignment' });
+          if (!overrideAdviserName || !overrideAdviserEmail) return res.status(400).json({ error: 'New adviser name and email are required' });
+          updateData = { adviserName: overrideAdviserName, adviserEmail: overrideAdviserEmail, adviserStatus: 'pending', adviserDeclineReason: null, endorsedAdviserName: null, endorsedAdviserEmail: null };
+          const newAdv = await prisma.user.findFirst({ where: { email: overrideAdviserEmail } });
+          if (newAdv) notifs.push({ type: 'adviser', title: '📋 You Have Been Assigned as Adviser', message: `GBMO assigned you as adviser for "${reservation.facility.name}" (by ${reservation.user.name}).`, userId: newAdv.id, reservationId });
+          notifs.push({ type: 'adviser', title: '👤 Adviser Reassigned by GBMO', message: `GBMO assigned ${overrideAdviserName} as adviser for your reservation at "${reservation.facility.name}".`, userId: reservation.userId, reservationId });
+        }
+        else {
+          return res.status(400).json({ error: 'Invalid action' });
+        }
+
+        const updated = await prisma.reservation.update({ where: { id: reservationId }, data: updateData, include: { facility: true, user: true } });
+        for (const n of notifs) await prisma.notification.create({ data: n });
+        return res.status(200).json({ success: true, reservation: updated });
+      } catch (err: any) {
+        return res.status(500).json({ error: 'Failed to update adviser status', details: String(err) });
+      }
+    }
+  }
+
   return res.status(405).json({ message: 'Method not allowed' });
 }
 

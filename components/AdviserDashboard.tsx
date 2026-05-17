@@ -51,7 +51,7 @@ export function AdviserDashboard({ currentUser }: AdviserDashboardProps) {
   const fetchQueue = async () => {
     setLoading(true);
     try {
-      const res = await fetchWithAuth(`/api/adviser?email=${encodeURIComponent(currentUser.email)}`);
+      const res = await fetchWithAuth(`/api/bookings?type=adviser&email=${encodeURIComponent(currentUser.email)}`);
       if (res.ok) {
         const data = await res.json();
         setReservations(Array.isArray(data) ? data : []);
@@ -82,7 +82,7 @@ export function AdviserDashboard({ currentUser }: AdviserDashboardProps) {
   const handleConfirm = async (reservationId: string) => {
     setSaving(true);
     try {
-      const res = await fetchWithAuth('/api/adviser', {
+      const res = await fetchWithAuth('/api/bookings?type=adviser', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reservationId, action: 'confirm' })
@@ -108,7 +108,7 @@ export function AdviserDashboard({ currentUser }: AdviserDashboardProps) {
 
     setSaving(true);
     try {
-      const res = await fetchWithAuth('/api/adviser', {
+      const res = await fetchWithAuth('/api/bookings?type=adviser', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
