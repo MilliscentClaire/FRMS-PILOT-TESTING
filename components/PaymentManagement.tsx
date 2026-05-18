@@ -259,7 +259,7 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
           <Card>
             <CardContent className="py-12 text-center text-gray-500">
               <DollarSign className="w-10 h-10 mx-auto mb-3 opacity-30" />
-              <p>{isExternal ? 'No payment records found for your reservations.' : 'No payment records found.'}</p>
+              <p>{isClient ? 'No payment records found for your reservations.' : 'No payment records found.'}</p>
             </CardContent>
           </Card>
         ) : filtered.map(p => {
