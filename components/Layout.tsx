@@ -37,6 +37,11 @@ export function Layout({
     n => !n.read && (n.type === 'pending' || n.type === 'submission' || n.type === 'approval')
   ).length;
 
+  // Count unread payment notifications
+  const paymentNotificationCount = notifications.filter(
+    n => !n.read && (n.type === 'payment' || n.type === 'payment_required' || n.message.toLowerCase().includes('payment') || n.message.toLowerCase().includes('invoice'))
+  ).length;
+
   const isVenueCoordStaff = currentUser.role === 'staff' && currentUser.subtype === 'venue_coordinator';
   const isTechnicalStaff = currentUser.role === 'staff' && currentUser.subtype === 'technical';
   const isAccountant = currentUser.role === 'staff' && currentUser.subtype === 'accountant';
@@ -52,8 +57,8 @@ export function Layout({
     { id: 'calendar',            label: 'Calendar',              icon: Calendar,       roles: ['student', 'faculty', 'staff', 'admin', 'guest'] },
     { id: 'approvals',           label: 'Approvals',             icon: CheckSquare,    roles: ['faculty', 'admin'] },
     { id: 'bookings',            label: 'All Bookings',          icon: BookOpen,       roles: ['admin'] },
-    // SRS 3.1.5: GBMO oversees; Accountant verifies payments; guest submits proof
-    { id: 'payments',            label: 'Payment Verification',  icon: DollarSign,     roles: ['admin', 'guest', 'staff'] },
+    // SRS 3.1.5: GBMO oversees; Accountant verifies payments; guest submits proof. Now also for fundraising students/faculty.
+    { id: 'payments',            label: 'Payments',              icon: DollarSign,     roles: ['admin', 'guest', 'staff', 'student', 'faculty'] },
     // SRS 2.1.3: Inventory management — admin only (or technical staff)
     { id: 'equipment',           label: 'Resource Inventory',    icon: Package,        roles: ['admin', 'staff'] },
     { id: 'resource-calendar',   label: 'Resource Tracking',     icon: Calendar,       roles: ['admin', 'staff'] },
@@ -123,7 +128,16 @@ export function Layout({
       {visibleItems.map((item) => {
         const Icon = item.icon;
         const collapsed = !isMobile && isSidebarCollapsed;
-        const showBadge = item.id === 'approvals' && pendingApprovalCount > 0;
+        
+        let badgeCount = 0;
+        if (item.id === 'approvals' || item.id === 'adviser-queue') {
+          badgeCount = pendingApprovalCount;
+        } else if (item.id === 'payments') {
+          badgeCount = paymentNotificationCount;
+        }
+        
+        const showBadge = badgeCount > 0;
+
         return (
           <button
             key={item.id}
@@ -148,7 +162,7 @@ export function Layout({
             {/* Full count badge when sidebar is expanded */}
             {showBadge && !collapsed && (
               <span className="ml-auto flex-shrink-0 min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[11px] font-bold flex items-center justify-center leading-none">
-                {pendingApprovalCount > 9 ? '9+' : pendingApprovalCount}
+                {badgeCount > 9 ? '9+' : badgeCount}
               </span>
             )}
           </button>
