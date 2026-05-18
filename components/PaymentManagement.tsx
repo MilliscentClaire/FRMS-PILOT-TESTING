@@ -64,14 +64,15 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
   const isGBMO = currentUser.role === 'admin' && currentUser.subtype === 'gbmo';
   const isAccountant = currentUser.role === 'staff' && currentUser.subtype === 'accountant';
   const isVerifier = isGBMO || isAccountant;
-  // External = guest role only; internal = student/faculty/staff/admin
-  const isExternal = currentUser.role === 'guest';
+  
+  // Clients are anyone who needs to pay (guests, and now students/faculty for fundraising)
+  const isClient = currentUser.role === 'guest' || currentUser.role === 'student' || currentUser.role === 'faculty';
 
   const [payments, setPayments] = useState<PaymentEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
 
-  // Client upload state (external only)
+  // Client upload state
   const [uploadOpen, setUploadOpen] = useState(false);
   const [selectedPayment, setSelectedPayment] = useState<PaymentEntry | null>(null);
   const [orNumber, setOrNumber] = useState('');
@@ -85,7 +86,7 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
 
   const fetchPayments = async () => {
     try {
-      const url = isExternal
+      const url = isClient
         ? `/api/payments?userEmail=${currentUser.email}`
         : '/api/payments';
       const res = await fetchWithAuth(url);
@@ -96,19 +97,17 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
 
   useEffect(() => { fetchPayments(); }, []);
 
-  // SRS 3.1.3 + 3.1.4: External client submits OR number + receipt photo
+  // SRS 3.1.3 + 3.1.4: Client submits OR number + receipt photo
   const handleSubmitProof = async () => {
     if (!orNumber.trim() || !paymentDate || !amountPaid) {
       toast.error('Please fill in OR Number, payment date, and amount paid.');
       return;
     }
-    // SRS 3.1.4: receipt image is mandatory before button is active (enforced above via receiptFile check)
     if (!receiptFile) {
       toast.error('Please upload your official receipt photo before submitting.');
       return;
     }
     try {
-      // Convert file to base64 for demo (production should use file upload endpoint)
       const reader = new FileReader();
       reader.onload = async (ev) => {
         const base64 = ev.target?.result as string;
@@ -206,22 +205,6 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
 
   const isDeadlinePassed = (deadline: string | null) =>
     deadline ? new Date(deadline) < new Date() : false;
-
-  if (!isExternal && !isVerifier) {
-    // Internal clients (student/faculty/staff) do NOT have payment management
-    return (
-      <div className="flex flex-col items-center justify-center py-20 text-center space-y-4">
-        <div className="p-4 bg-blue-50 rounded-full">
-          <DollarSign className="w-10 h-10 text-blue-400" />
-        </div>
-        <h3 className="text-lg font-semibold text-gray-700">No Payment Required</h3>
-        <p className="text-sm text-gray-500 max-w-md">
-          As an internal university user, you are not subject to facility rental fees.
-          Payment management applies to <strong>external clients only</strong>.
-        </p>
-      </div>
-    );
-  }
 
   if (loading) return <div className="text-center py-12 text-gray-500">Loading payment records...</div>;
 
@@ -334,8 +317,8 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
 
                 {/* Action Buttons */}
                 <div className="flex gap-2 flex-wrap pt-1">
-                  {/* SRS 3.1.3–3.1.4: External client uploads proof */}
-                  {isExternal && p.paymentStatus === 'unpaid' && !overdue && (
+                  {/* SRS 3.1.3–3.1.4: Client uploads proof */}
+                  {isClient && p.paymentStatus === 'unpaid' && !overdue && (
                     <Button
                       size="sm"
                       className="bg-[#C41E3A] hover:bg-[#A01830]"
@@ -345,7 +328,7 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
                     </Button>
                   )}
                   {/* SRS 3.1.2: Download billing invoice */}
-                  {(isExternal || isVerifier) && (
+                  {(isClient || isVerifier) && (
                     <Button size="sm" variant="outline" onClick={() => handlePrintInvoice(p)}>
                       <Download className="w-4 h-4 mr-2" />Download Invoice
                     </Button>

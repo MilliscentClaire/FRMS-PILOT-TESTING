@@ -417,7 +417,9 @@ function App() {
             (
               currentUser.role === 'guest' ||
               (currentUser.role === 'admin' && currentUser.subtype === 'gbmo') ||
-              (currentUser.role === 'staff' && currentUser.subtype === 'accountant')
+              (currentUser.role === 'staff' && currentUser.subtype === 'accountant') ||
+              currentUser.role === 'student' ||
+              currentUser.role === 'faculty'
             )
               ? <PaymentManagement currentUser={currentUser} />
               : <Navigate to="/dashboard" replace />
