@@ -38,9 +38,9 @@ function ResourceRow({
   qty?: string; onQtyChange?: (v: string) => void; unit?: string; availableQty?: number;
 }) {
   return (
-    <div className="flex items-center gap-3 py-3 px-3 border-b border-gray-100 last:border-0 hover:bg-gray-50 transition-colors">
+    <div className="flex items-center gap-3 py-2.5 px-3 border-b border-gray-100 last:border-0 hover:bg-gray-50 transition-colors">
       <Checkbox id={id} checked={checked} onCheckedChange={onToggle} className="flex-shrink-0" disabled={availableQty === 0} />
-      <div className="flex-1">
+      <div className="flex-1 min-w-0">
         <label htmlFor={id} className={`text-sm cursor-pointer select-none ${availableQty === 0 ? 'text-gray-400' : ''}`}>
           {label}
         </label>
@@ -51,9 +51,9 @@ function ResourceRow({
         )}
       </div>
       {unit && (
-        <div className="w-36 flex-shrink-0">
+        <div className="w-36 flex-shrink-0 flex flex-col justify-center">
           {checked ? (
-            <div className="space-y-0.5">
+            <>
               <Input
                 type="number"
                 min="1"
@@ -69,9 +69,9 @@ function ResourceRow({
                 className="h-7 text-sm"
               />
               {availableQty !== undefined && availableQty > 0 && (
-                <p className="text-[10px] text-gray-400 pl-0.5">max {availableQty} {unit}</p>
+                <p className="text-[10px] text-gray-400 pl-0.5 mt-0.5">max {availableQty} {unit}</p>
               )}
-            </div>
+            </>
           ) : (
             <div className="h-7" />
           )}

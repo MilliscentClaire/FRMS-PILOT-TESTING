@@ -32,6 +32,11 @@ export function Layout({
   
   const currentPage = location.pathname.substring(1) || 'dashboard';
 
+  // Count unread notifications that require action (for Approvals badge)
+  const pendingApprovalCount = notifications.filter(
+    n => !n.read && (n.type === 'pending' || n.type === 'submission' || n.type === 'approval')
+  ).length;
+
   const isVenueCoordStaff = currentUser.role === 'staff' && currentUser.subtype === 'venue_coordinator';
   const isTechnicalStaff = currentUser.role === 'staff' && currentUser.subtype === 'technical';
   const isAccountant = currentUser.role === 'staff' && currentUser.subtype === 'accountant';
@@ -118,6 +123,7 @@ export function Layout({
       {visibleItems.map((item) => {
         const Icon = item.icon;
         const collapsed = !isMobile && isSidebarCollapsed;
+        const showBadge = item.id === 'approvals' && pendingApprovalCount > 0;
         return (
           <button
             key={item.id}
@@ -129,9 +135,21 @@ export function Layout({
                 : 'text-gray-300 hover:bg-[#2a2426] hover:text-white'
             }`}
           >
-            <Icon className="w-5 h-5 flex-shrink-0" />
+            {/* Icon with dot-badge when collapsed */}
+            <span className="relative flex-shrink-0">
+              <Icon className="w-5 h-5" />
+              {showBadge && collapsed && (
+                <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-rose-400 ring-1 ring-[#1e1b1e]" />
+              )}
+            </span>
             {(!collapsed) && (
-              <span className="font-medium tracking-wide truncate">{item.label}</span>
+              <span className="font-medium tracking-wide truncate flex-1 text-left">{item.label}</span>
+            )}
+            {/* Full count badge when sidebar is expanded */}
+            {showBadge && !collapsed && (
+              <span className="ml-auto flex-shrink-0 min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[11px] font-bold flex items-center justify-center leading-none">
+                {pendingApprovalCount > 9 ? '9+' : pendingApprovalCount}
+              </span>
             )}
           </button>
         );
