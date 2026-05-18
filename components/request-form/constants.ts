@@ -54,14 +54,15 @@ export const guestActivityTypes = [
 ];
 
 // ── Section III: Resources Needed (Physical — from GBM Sheet UNC-FM-GB-25/26) ──
-// Single-count items (checkbox only)
+// These items now all have a `unit` so the quantity input appears when checked.
+// Checking one means the student must specify how many they need.
 export const physicalResources = [
-  { id: 'philippineFlag',   label: 'Philippine Flag' },
-  { id: 'uncFlag',          label: 'UNC Flag' },
-  { id: 'aeratron',         label: 'Aeratron' },
-  { id: 'rostrum',          label: 'Rostrum' },
-  { id: 'redCarpet',        label: 'Red Carpet' },
-  { id: 'standbyGenerator', label: 'Standby Generator' },
+  { id: 'philippineFlag',   label: 'Philippine Flag',    unit: 'pcs'   },
+  { id: 'uncFlag',          label: 'UNC Flag',            unit: 'pcs'   },
+  { id: 'aeratron',         label: 'Aeratron',            unit: 'units' },
+  { id: 'rostrum',          label: 'Rostrum',             unit: 'pcs'   },
+  { id: 'redCarpet',        label: 'Red Carpet',          unit: 'pcs'   },
+  { id: 'standbyGenerator', label: 'Standby Generator',   unit: 'units' },
 ];
 
 // Quantity-based items (checkbox + number input)
@@ -74,9 +75,6 @@ export const quantityResources = [
   { id: 'monoblocChairs', label: 'Monobloc Chairs',   unit: 'pcs'   },
   { id: 'longTable',      label: 'Long Table',        unit: 'pcs'   },
 ];
-
-// Special free-text resource
-export const hasOtherResource = true;   // shows "Others (Pls. specify)" text field
 
 // ── Section IV: ICT Resources (from GBM Sheet UNC-FM-GB-25/26) ───────────────
 // Single-count items

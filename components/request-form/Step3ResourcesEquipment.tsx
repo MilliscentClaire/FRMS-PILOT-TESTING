@@ -117,6 +117,9 @@ export function Step3ResourcesEquipment({
                 label={r.label}
                 checked={selectedResources[r.id] || false}
                 onToggle={() => handleResourceToggle(r.id)}
+                qty={resourceQuantities[r.id]}
+                onQtyChange={v => setResourceQuantities(prev => ({ ...prev, [r.id]: v }))}
+                unit={(r as any).unit}
                 availableQty={availableQuantities?.[r.label]}
               />
             ))}

@@ -465,9 +465,17 @@ const confirmSubmit = async () => {
             .map(([value]) => value),
           equipmentRequests: (() => {
             const reqs: Record<string, number> = {};
-            physicalResources.forEach(r => { if (selectedResources[r.id]) reqs[r.label] = 1; });
+            // Physical resources: qty comes from resourceQuantities (user-entered)
+            physicalResources.forEach(r => {
+              if (selectedResources[r.id] && resourceQuantities[r.id]) {
+                reqs[r.label] = parseInt(resourceQuantities[r.id]) || 0;
+              }
+            });
+            // Quantity-based resources
             quantityResources.forEach(r => { if (selectedResources[r.id] && resourceQuantities[r.id]) reqs[r.label] = parseInt(resourceQuantities[r.id]) || 0; });
+            // ICT single-count (no quantity input, stays at 1)
             ictResources.forEach(r => { if (selectedICT[r.id]) reqs[r.label] = 1; });
+            // ICT quantity-based
             ictQuantityResources.forEach(r => { if (selectedICT[r.id] && ictQuantities[r.id]) reqs[r.label] = parseInt(ictQuantities[r.id]) || 0; });
             return reqs;
           })(),

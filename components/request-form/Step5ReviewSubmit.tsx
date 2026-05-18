@@ -155,7 +155,7 @@ export function Step5ReviewSubmit({
                   .filter(r => selectedResources[r.id])
                   .map(r => (
                     <Badge key={r.id} variant="secondary" className="bg-green-100 text-green-800">
-                      {r.label}
+                      {r.label}{resourceQuantities[r.id] ? `: ${resourceQuantities[r.id]} ${(r as any).unit}` : ''}
                     </Badge>
                   ))}
                 {quantityResources
