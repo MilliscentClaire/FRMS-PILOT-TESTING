@@ -10,7 +10,7 @@
 
 ---
 
-## ✨ Key Features
+## Key Features
 
 - **Multi-role access** — Student, Faculty, Staff, Admin (GBMO, VP Administration), and Guest portals
 - **Multi-stage approval workflow** — Sequential approval routing with automated notifications at each stage
@@ -23,7 +23,7 @@
 
 ---
 
-## 🛠️ Tech Stack
+## Tech Stack
 
 | Layer | Technology |
 |---|---|
@@ -37,7 +37,7 @@
 
 ---
 
-## 📁 Project Structure
+## Project Structure
 
 ```
 FREAS PROTOTYPE 1/
@@ -58,7 +58,7 @@ FREAS PROTOTYPE 1/
 
 ---
 
-## 🚀 Installation Guide
+## Installation Guide
 
 Follow these steps to set up the development environment locally.
 
@@ -132,7 +132,7 @@ The application will be available at `http://localhost:5173`.
 
 ---
 
-## 🗄️ Default Seeded Accounts
+## Default Seeded Accounts
 
 After running `npm run seed`, the following accounts are available for testing:
 
@@ -146,7 +146,7 @@ After running `npm run seed`, the following accounts are available for testing:
 
 ---
 
-## 🧪 Running Tests
+## Running Tests
 
 ```bash
 npm run test
@@ -154,20 +154,20 @@ npm run test
 
 ---
 
-## 🔧 Other Useful Scripts
+## Other Useful Scripts
 
 | Script | Description |
 |---|---|
 | `npm run dev` | Start the Vite frontend dev server |
 | `npm run server` | Start the Express.js backend API |
 | `npm run seed` | Seed the database with default data |
-| `npm run db:reset` | **⚠️ DANGER:** Drop all data and re-seed from scratch |
+| `npm run db:reset` | Drop all data and re-seed from scratch |
 | `npm run build` | Build the production frontend bundle |
 | `npm run test` | Run the Vitest test suite |
 
 ---
 
-## 📄 License
+## License
 
 This project is developed as an academic capstone submission for **University of Nueva Caceres**.  
 All rights reserved © 2026.
