@@ -112,7 +112,8 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
     if (!stage) return;
 
     const pendingStage = selectedRequest.workflowStages?.find((s: any) => s.status === 'pending');
-    const isInitialAdminCheck = isGBMO && selectedRequest.workflowStages?.length === 5 && pendingStage?.roleType === 'final-admin';
+    const hasAccountantStage = selectedRequest.workflowStages?.some((s: any) => s.roleType === 'accountant');
+    const isInitialAdminCheck = isGBMO && hasAccountantStage && pendingStage?.roleType === 'final-admin';
     const invoiceTotal = invoiceItems.reduce((sum, item) => sum + item.amount, 0);
 
     // Accountant must provide payment details before approving
