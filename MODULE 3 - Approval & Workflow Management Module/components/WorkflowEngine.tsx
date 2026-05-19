@@ -1,0 +1,182 @@
+// Dynamic Workflow Engine for F.R.E.A.S.-UNC
+// Updated per GBM Facility/Activity Sheet UNC-FM-GB-25
+
+export interface ApproverInfo {
+  id: string;
+  name: string;
+  role: string;
+  email: string;
+  roleType?: string;
+}
+
+export interface ApprovalStageDefinition {
+  roleType: 'safety-officer' | 'initial-faculty' | 'venue-coordinator' | 'final-admin' | 'vp-admin' | 'accountant';
+  stageName: string;
+  approver: ApproverInfo;
+  priority: number;
+}
+
+export interface RequestData {
+  requestingDepartment: string;
+  activityType: 'student' | 'university' | 'guest';
+  facility: string;
+  expectedAttendees?: number;
+  suspendClasses?: boolean;
+  isGuest?: boolean;
+  isFundraising?: boolean; // student-sponsored fundraising triggers CFO payment stage
+}
+
+/**
+ * Dynamic Workflow Engine
+ * Updated routing per GBM sheet UNC-FM-GB-25:
+ *
+ * Stage 1 — Safety Officer          (IX. Safety Compliance on the form)
+ * Stage 2 — Dean / Department Head  (Approved for Activity signatory)
+ * Stage 3 — Venue Coordinator       (GBMO initial staff)
+ * Stage 4 — Grounds & Buildings Superintendent  (Engr. Christian R. Encila)
+ * Stage 5 — VP for Admin & Auxiliary Services   (Engr. Leon B. Palmiero IV)
+ *
+ * Guest gets extra: after Stage 4 → Chief Financial Officer (payment) → VP (final)
+ */
+export class WorkflowEngine {
+
+  generateApprovalChain(requestData: RequestData): ApprovalStageDefinition[] {
+    if (requestData.isGuest || requestData.activityType === 'guest') {
+      return this.generateGuestApprovalChain();
+    }
+    if (requestData.isFundraising && requestData.activityType === 'student') {
+      return this.generateStudentFundraisingChain();
+    }
+    return this.generateInternalApprovalChain();
+  }
+
+  /** Standard 5-stage chain for students, faculty, university events */
+  private generateInternalApprovalChain(): ApprovalStageDefinition[] {
+    return [
+      {
+        roleType: 'safety-officer',
+        stageName: 'Safety Officer (Safety Compliance)',
+        approver: { id: 'safety-officer', name: 'Safety Officer', role: 'Safety Officer', email: 'safety.officer@unc.edu.ph' },
+        priority: 0,
+      },
+      {
+        roleType: 'initial-faculty',
+        stageName: 'Dean / Department Head',
+        approver: { id: 'dean-dept-head', name: 'Dean / Department Head', role: 'Dean / Department Head', email: 'dean.cs@unc.edu.ph' },
+        priority: 1,
+      },
+      {
+        roleType: 'venue-coordinator',
+        stageName: 'Venue Coordinator (GBMO Staff)',
+        approver: { id: 'venue-coordinator', name: 'Venue Coordinator', role: 'Venue Coordinator', email: 'coord.sportspalace@unc.edu.ph' },
+        priority: 2,
+      },
+      {
+        roleType: 'final-admin',
+        stageName: 'Grounds and Buildings Superintendent',
+        approver: { id: 'admin-gbmo', name: 'Engr. Christian R. Encila', role: 'Grounds and Buildings Superintendent', email: 'admin.gbmo@unc.edu.ph' },
+        priority: 3,
+      },
+      {
+        roleType: 'vp-admin',
+        stageName: 'VP for Administration & Auxiliary Services',
+        approver: { id: 'vp-admin', name: 'Engr. Leon B. Palmiero IV', role: 'VP for Administration & Auxiliary Services', email: 'admin.vp@unc.edu.ph' },
+        priority: 4,
+      },
+    ];
+  }
+
+  /**
+   * Student Fundraising 6-stage chain (Rule 7):
+   * Safety Officer → Dean → Venue Coord → GBMO → CFO (payment) → VP Admin
+   */
+  private generateStudentFundraisingChain(): ApprovalStageDefinition[] {
+    return [
+      {
+        roleType: 'safety-officer',
+        stageName: 'Safety Officer (Safety Compliance)',
+        approver: { id: 'safety-officer', name: 'Safety Officer', role: 'Safety Officer', email: 'safety.officer@unc.edu.ph' },
+        priority: 0,
+      },
+      {
+        roleType: 'initial-faculty',
+        stageName: 'Dean / Department Head',
+        approver: { id: 'dean-dept-head', name: 'Dean / Department Head', role: 'Dean / Department Head', email: 'dean.cs@unc.edu.ph' },
+        priority: 1,
+      },
+      {
+        roleType: 'venue-coordinator',
+        stageName: 'Venue Coordinator (GBMO Staff)',
+        approver: { id: 'venue-coordinator', name: 'Venue Coordinator', role: 'Venue Coordinator', email: 'coord.sportspalace@unc.edu.ph' },
+        priority: 2,
+      },
+      {
+        roleType: 'final-admin',
+        stageName: 'Grounds and Buildings Superintendent',
+        approver: { id: 'admin-gbmo', name: 'Engr. Christian R. Encila', role: 'Grounds and Buildings Superintendent', email: 'admin.gbmo@unc.edu.ph' },
+        priority: 3,
+      },
+      {
+        roleType: 'accountant',
+        stageName: 'Chief Financial Officer (Payment Verification)',
+        approver: { id: 'accountant', name: 'Sheryl M. Bascuña', role: 'Chief Financial Officer', email: 'accountant@unc.edu.ph' },
+        priority: 4,
+      },
+      {
+        roleType: 'vp-admin',
+        stageName: 'VP for Administration & Auxiliary Services',
+        approver: { id: 'vp-admin', name: 'Engr. Leon B. Palmiero IV', role: 'VP for Administration & Auxiliary Services', email: 'admin.vp@unc.edu.ph' },
+        priority: 5,
+      },
+    ];
+  }
+
+  /** Guest 5-stage chain: Safety → Venue Coord → GBMO → CFO (payment) → VP Admin */
+  private generateGuestApprovalChain(): ApprovalStageDefinition[] {
+    return [
+      {
+        roleType: 'safety-officer',
+        stageName: 'Safety Officer (Safety Compliance)',
+        approver: { id: 'safety-officer', name: 'Safety Officer', role: 'Safety Officer', email: 'safety.officer@unc.edu.ph' },
+        priority: 0,
+      },
+      {
+        roleType: 'venue-coordinator',
+        stageName: 'Venue Coordinator (GBMO Staff)',
+        approver: { id: 'venue-coordinator', name: 'Venue Coordinator', role: 'Venue Coordinator', email: 'coord.sportspalace@unc.edu.ph' },
+        priority: 1,
+      },
+      {
+        roleType: 'final-admin',
+        stageName: 'Grounds and Buildings Superintendent (Initial Check)',
+        approver: { id: 'admin-gbmo', name: 'Engr. Christian R. Encila', role: 'Grounds and Buildings Superintendent', email: 'admin.gbmo@unc.edu.ph' },
+        priority: 2,
+      },
+      {
+        roleType: 'accountant',
+        stageName: 'Chief Financial Officer (Payment Verification)',
+        approver: { id: 'accountant', name: 'Sheryl M. Bascuña', role: 'Chief Financial Officer', email: 'accountant@unc.edu.ph' },
+        priority: 3,
+      },
+      {
+        roleType: 'vp-admin',
+        stageName: 'VP for Administration & Auxiliary Services (Final Confirmation)',
+        approver: { id: 'vp-admin', name: 'Engr. Leon B. Palmiero IV', role: 'VP for Administration & Auxiliary Services', email: 'admin.vp@unc.edu.ph' },
+        priority: 4,
+      },
+    ];
+  }
+
+  getTotalStages(requestData: RequestData): number {
+    return this.generateApprovalChain(requestData).length;
+  }
+}
+
+// Export singleton instance
+export const workflowEngine = new WorkflowEngine();
+
+export function generateApprovalWorkflow(requestData: RequestData) {
+  return workflowEngine.generateApprovalChain(requestData);
+}
+
+
