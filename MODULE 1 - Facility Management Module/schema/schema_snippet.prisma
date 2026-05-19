@@ -1,0 +1,7 @@
+// Prisma Schema Snippet for MODULE 1 - Facility Management Module
+// Key Models associated with this module:
+
+// - Model: Facility
+// - Model: BlockedDate
+
+// Refer to root prisma/schema.prisma for exact attributes and relations.
