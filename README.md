@@ -53,7 +53,7 @@ FREAS PROTOTYPE 1/
 ├── App.tsx              # Root React component with routing
 ├── main.tsx             # Application entry point
 ├── vite.config.ts       # Vite bundler configuration
-└── vercel.json          # Vercel deployment configuration
+├── vercel.json          # Vercel deployment configuration
 ```
 
 ---
@@ -71,7 +71,7 @@ Follow these steps to set up the development environment locally.
 ### 1. Clone the repository
 
 ```bash
-git clone [Your Repository URL]
+git clone https://github.com/Jambyyy-23/FREAS-System-Project-Final.git
 ```
 
 ### 2. Navigate to the project directory
@@ -171,3 +171,4 @@ npm run test
 
 This project is developed as an academic capstone submission for **University of Nueva Caceres**.  
 All rights reserved © 2026.
+
