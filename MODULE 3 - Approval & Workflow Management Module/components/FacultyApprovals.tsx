@@ -1,0 +1,586 @@
+import { fetchWithAuth } from '../lib/apiClient';
+import { useState, useEffect } from 'react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
+import { Badge } from './ui/badge';
+import { Button } from './ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog';
+import { Textarea } from './ui/textarea';
+import { Label } from './ui/label';
+import { Calendar, Clock, MapPin, User, CheckCircle, XCircle, AlertCircle, Building2, Users, Wrench, Shield, Info } from 'lucide-react';
+import { toast } from 'sonner';
+import { ProgressTracker } from './ProgressTracker';
+import { Alert, AlertDescription } from './ui/alert';
+import type { User as UserType, FacilityRequest } from '../App';
+
+interface FacultyApprovalsProps {
+  currentUser: UserType;
+}
+
+export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
+  const [requests, setRequests] = useState<any[]>([]);
+  const [selectedRequest, setSelectedRequest] = useState<any | null>(null);
+  const [showApproveDialog, setShowApproveDialog] = useState(false);
+  const [showRejectDialog, setShowRejectDialog] = useState(false);
+  const [approvalComments, setApprovalComments] = useState('');
+  const [rejectionReason, setRejectionReason] = useState('');
+
+  const fetchBookings = async () => {
+    try {
+      const res = await fetchWithAuth('/api/bookings');
+      if (res.ok) {
+        const data = await res.json();
+        setRequests(Array.isArray(data) ? data : []);
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  useEffect(() => {
+    fetchBookings();
+  }, []);
+
+  // Determine if the current user is a venue coordinator (staff), safety officer (staff), or faculty
+  const isVenueCoord = currentUser.role === 'staff' && currentUser.subtype === 'venue_coordinator';
+  const isSafetyOfficer = currentUser.role === 'staff' && currentUser.subtype === 'safety_officer';
+
+  // Helper context checks — strictly separated by role/subtype
+  const getMyStage = (request: any, requirePending = false) => {
+    const stages = request.workflowStages || [];
+    if (isVenueCoord) {
+      return stages.find((s: any) => 
+        (requirePending ? s.status === 'pending' : true) &&
+        (s.roleType === 'venue-coordinator' || s.stageName.toLowerCase().includes('venue coordinator') || s.stageName.toLowerCase().includes('venue coord'))
+      );
+    }
+    if (isSafetyOfficer) {
+      return stages.find((s: any) =>
+        (requirePending ? s.status === 'pending' : true) &&
+        (s.roleType === 'safety-officer' || s.stageName.toLowerCase().includes('safety officer') || s.stageName.toLowerCase().includes('safety compliance'))
+      );
+    }
+    // Faculty: matches initial-faculty Stage 1 or Stage 2
+    return stages.find((s: any) =>
+      (requirePending ? s.status === 'pending' : true) &&
+      (s.roleType === 'initial-faculty' || s.stageName.toLowerCase().includes('student activities') || s.stageName.toLowerCase().includes('dean') || s.stageName.toLowerCase().includes('sac') || s.stageName.toLowerCase().includes('faculty'))
+    );
+  };
+
+  const isMyTurn = (request: any) => {
+    const stage = getMyStage(request, true);
+    return stage && stage.status === 'pending';
+  };
+
+  const myPendingRequests = requests.filter(r => r.status === 'pending' && isMyTurn(r));
+  
+  const myReviewedRequests = requests.filter(r => {
+    const stage = getMyStage(r);
+    return stage && (stage.status === 'approved' || stage.status === 'rejected');
+  });
+
+  const allMyRequests = requests.filter(r => getMyStage(r));
+
+  const handleApprove = (request: any) => {
+    setSelectedRequest(request);
+    setApprovalComments('');
+    setShowApproveDialog(true);
+  };
+
+  const handleReject = (request: any) => {
+    setSelectedRequest(request);
+    setRejectionReason('');
+    setShowRejectDialog(true);
+  };
+
+  const confirmApprove = async () => {
+    if (!selectedRequest) return;
+    const stage = getMyStage(selectedRequest, true); // Get the pending stage to approve!
+    if (!stage) return;
+
+    try {
+      const response = await fetchWithAuth('/api/approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          stageId: stage.id,
+          action: 'approve',
+          comments: approvalComments,
+          userEmail: currentUser.email
+        })
+      });
+
+      if (response.ok) {
+        toast.success(`Request approved!`);
+        fetchBookings();
+      } else {
+        toast.error('Failed to approve request');
+      }
+    } catch (e) {
+      toast.error('Network error');
+    }
+
+    setShowApproveDialog(false);
+    setSelectedRequest(null);
+  };
+
+  const confirmReject = async () => {
+    if (!selectedRequest || !rejectionReason.trim()) {
+      toast.error('Please provide a reason for rejection');
+      return;
+    }
+    const stage = getMyStage(selectedRequest, true); // Get the pending stage to reject!
+    if (!stage) return;
+
+    try {
+      const response = await fetchWithAuth('/api/approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          stageId: stage.id,
+          action: 'reject',
+          comments: rejectionReason,
+          userEmail: currentUser.email
+        })
+      });
+
+      if (response.ok) {
+        toast.error(`Request rejected`);
+        fetchBookings();
+      } else {
+        toast.error('Failed to reject request');
+      }
+    } catch (e) {
+      toast.error('Network error');
+    }
+
+    setShowRejectDialog(false);
+    setSelectedRequest(null);
+    setRejectionReason('');
+  };
+
+  const getOverallStatusBadge = (status: string) => {
+    switch (status) {
+      case 'approved':
+        return <Badge className="bg-green-600">Fully Approved</Badge>;
+      case 'rejected':
+        return <Badge variant="destructive">Rejected</Badge>;
+      case 'pending':
+        return <Badge className="bg-yellow-600">In Progress</Badge>;
+      default:
+        return <Badge variant="secondary">{status}</Badge>;
+    }
+  };
+
+  const getStageTypeLabel = (roleType: string) => {
+    switch (roleType) {
+      case 'initial-faculty':
+        return '👨‍🏫 Faculty Approval';
+      case 'venue-coordinator':
+        return '🏢 Venue Approval';
+      case 'final-admin':
+        return '✅ Final Approval';
+      default:
+        return roleType;
+    }
+  };
+
+  const getMyRole = () => {
+    if (isVenueCoord) return 'Venue Coordinator';
+    if (isSafetyOfficer) return 'Safety Officer';
+    if (currentUser.subtype === 'sac') return 'Student Activities Coordinator';
+    if (currentUser.subtype === 'dean') return `Dean — ${currentUser.department || 'Department'}`;
+    return currentUser.department || 'Faculty Member';
+  };
+
+  const RequestCard = ({ request }: { request: any }) => {
+    const canApproveRequest = isMyTurn(request);
+    // Find the stage to show in the blue box - prefer the pending one if it's our turn, otherwise fallback to any matching stage
+    const myStage = canApproveRequest ? getMyStage(request, true) : getMyStage(request);
+    const isMyTurnRightNow = canApproveRequest;
+    
+    // Find first pending stage to determine "current" stage
+    const currentStageData = request.workflowStages.find((s: any) => s.status === 'pending');
+    const currentStageIndex = currentStageData ? currentStageData.stageOrder : request.workflowStages.length;
+
+    return (
+      <Card className="mb-4">
+        <CardHeader>
+          <div className="flex items-start justify-between">
+            <div className="flex-1">
+              <CardTitle className="flex items-center gap-2 flex-wrap">
+                <span>{request.user?.name || 'Unknown User'}</span>
+                {getOverallStatusBadge(request.status)}
+                {isMyTurnRightNow && (
+                  <Badge className="bg-green-100 text-green-800 border-green-300">
+                    Your Turn
+                  </Badge>
+                )}
+              </CardTitle>
+              <div className="mt-1 text-sm text-gray-600">
+                <div className="flex items-center gap-4 flex-wrap">
+                  <span className="flex items-center gap-1">
+                    <Building2 className="w-3 h-3" />
+                    {request.user?.department || 'N/A'}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <User className="w-3 h-3" />
+                    {request.user?.role || request.activityType}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {myStage && (
+            <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 flex items-start gap-3 text-sm text-blue-900">
+              <Shield className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
+              <div>
+                <strong>Your Role:</strong> {myStage.roleType} (Stage {myStage.stageOrder})
+                {myStage.status === 'approved' && (
+                  <span className="ml-2 text-green-700 font-medium">✓ You approved this on {new Date(myStage.approvedAt!).toLocaleString()}</span>
+                )}
+                {myStage.status === 'rejected' && (
+                  <span className="ml-2 text-red-700 font-medium">✗ You rejected this on {new Date(myStage.approvedAt!).toLocaleString()}</span>
+                )}
+                {myStage.status === 'waiting' && (
+                  <span className="ml-2 text-gray-600 font-medium">⏳ Waiting for previous approvals</span>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="bg-gray-50 p-4 rounded-lg">
+            <h4 className="text-sm font-medium mb-3 text-gray-700">Approval Progress</h4>
+            <ProgressTracker stages={request.workflowStages} variant="compact" />
+          </div>
+
+          {/* Request Details */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+            <div className="flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-gray-500" />
+              <div>
+                <span className="text-gray-600">Facility:</span>
+                <span className="ml-2 font-medium">{request.facility?.name || 'Unknown'}</span>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-gray-500" />
+              <div>
+                <span className="text-gray-600">Date:</span>
+                <span className="ml-2 font-medium">
+                  {new Date(request.timeStart).toLocaleDateString('en-US', {
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                  })}
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 text-gray-500" />
+              <div>
+                <span className="text-gray-600">Time:</span>
+                <span className="ml-2 font-medium">
+                   {new Date(request.timeStart).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} - {new Date(request.timeEnd).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-gray-500" />
+              <div>
+                <span className="text-gray-600">Attendees:</span>
+                <span className="ml-2 font-medium">{request.expectedAttendees}</span>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <span className="text-sm text-gray-600">Purpose:</span>
+            <p className="text-sm mt-1">{request.purpose}</p>
+          </div>
+
+          {request.equipmentNeeded && request.equipmentNeeded.length > 0 && (
+            <div>
+              <span className="text-sm text-gray-600 flex items-center gap-1">
+                <Wrench className="w-3 h-3" />
+                Equipment Needed:
+              </span>
+              <div className="flex flex-wrap gap-1 mt-1">
+                {request.equipmentNeeded.map((item: string, idx: number) => (
+                  <Badge key={idx} variant="outline" className="text-xs">
+                    {item}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Current Stage Info */}
+          {request.status === 'pending' && currentStageData && (
+            <div className="bg-blue-50 border border-blue-200 p-3 rounded-lg">
+              <div className="text-sm space-y-1">
+                <p className="font-medium text-blue-900">
+                  Current Stage: {currentStageData.stageName} (Stage {currentStageIndex} of {request.workflowStages.length})
+                </p>
+                <p className="text-blue-700 text-xs">
+                  {getStageTypeLabel(currentStageData.roleType)}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Action Buttons - Only show if it's the user's turn */}
+          {canApproveRequest && request.status === 'pending' && (
+            <div className="flex gap-2 pt-2">
+              <Button
+                onClick={() => handleApprove(request)}
+                className="flex-1 bg-green-600 hover:bg-green-700"
+              >
+                <CheckCircle className="w-4 h-4 mr-2" />
+                Approve
+              </Button>
+              <Button
+                onClick={() => handleReject(request)}
+                variant="destructive"
+                className="flex-1"
+              >
+                <XCircle className="w-4 h-4 mr-2" />
+                Reject
+              </Button>
+            </div>
+          )}
+
+          {/* Not Your Turn Message */}
+          {!canApproveRequest && myStage?.status === 'waiting' && request.status === 'pending' && (
+            <Alert>
+              <Info className="w-4 h-4" />
+              <AlertDescription className="text-sm">
+                This request is currently at Stage {currentStageIndex} ({currentStageData?.stageName}). 
+                You will be able to review it when it reaches Stage {myStage.stageOrder}.
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {/* Submission Info */}
+          <div className="text-xs text-gray-500 pt-2 border-t">
+            Submitted: {new Date(request.createdAt).toLocaleString()}
+            {request.updatedAt !== request.createdAt && (
+              <> • Last Update: {new Date(request.updatedAt).toLocaleString()}</>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-[#C41E3A]">My Approvals</h2>
+        <p className="text-gray-600 mt-1">
+          Review facility requests assigned to you as <strong>{getMyRole()}</strong>
+        </p>
+      </div>
+
+      {/* Role-Based Permission Notice */}
+      <div className="flex items-start gap-3 bg-amber-50 border border-amber-200 p-4 rounded-lg">
+        <Shield className="w-5 h-5 text-amber-600 mt-0.5 shrink-0" />
+        <div className="text-sm text-amber-900">
+          <strong className="block mb-1">Role-Based Permissions:</strong> 
+          You can only approve or reject requests at stages where you are the assigned approver. 
+          Requests at other stages are not accessible to you.
+        </div>
+      </div>
+
+      {/* Stats Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-600">Awaiting My Review</p>
+                <p className="text-2xl font-bold text-yellow-600">{myPendingRequests.length}</p>
+              </div>
+              <AlertCircle className="w-8 h-8 text-yellow-600" />
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-600">I've Reviewed</p>
+                <p className="text-2xl font-bold text-blue-600">{myReviewedRequests.length}</p>
+              </div>
+              <CheckCircle className="w-8 h-8 text-blue-600" />
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-600">Total Assigned</p>
+                <p className="text-2xl font-bold text-gray-600">{allMyRequests.length}</p>
+              </div>
+              <Users className="w-8 h-8 text-gray-600" />
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Requests Tabs */}
+      <Tabs defaultValue="pending" className="space-y-4">
+        <TabsList>
+          <TabsTrigger value="pending" className="gap-2">
+            Awaiting My Review
+            {myPendingRequests.length > 0 && (
+              <Badge variant="secondary" className="ml-1">
+                {myPendingRequests.length}
+              </Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="reviewed">I've Reviewed</TabsTrigger>
+          <TabsTrigger value="all">All Assigned to Me</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="pending" className="space-y-4">
+          {myPendingRequests.length === 0 ? (
+            <Card>
+              <CardContent className="py-8 text-center text-gray-500">
+                <CheckCircle className="w-12 h-12 mx-auto mb-2 text-gray-400" />
+                <p>No requests awaiting your review at this time</p>
+              </CardContent>
+            </Card>
+          ) : (
+            myPendingRequests.map(request => (
+              <RequestCard key={request.id} request={request} />
+            ))
+          )}
+        </TabsContent>
+
+        <TabsContent value="reviewed" className="space-y-4">
+          {myReviewedRequests.length === 0 ? (
+            <Card>
+              <CardContent className="py-8 text-center text-gray-500">
+                No reviewed requests yet
+              </CardContent>
+            </Card>
+          ) : (
+            myReviewedRequests.map(request => (
+              <RequestCard key={request.id} request={request} />
+            ))
+          )}
+        </TabsContent>
+
+        <TabsContent value="all" className="space-y-4">
+          {allMyRequests.length === 0 ? (
+            <Card>
+              <CardContent className="py-8 text-center text-gray-500">
+                No requests assigned to you
+              </CardContent>
+            </Card>
+          ) : (
+            allMyRequests.map(request => (
+              <RequestCard key={request.id} request={request} />
+            ))
+          )}
+        </TabsContent>
+      </Tabs>
+
+      {/* Approve Dialog */}
+      <Dialog open={showApproveDialog} onOpenChange={setShowApproveDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Approve Request</DialogTitle>
+            <DialogDescription>
+              {selectedRequest && (
+                <>
+                  You are approving the request for <strong>{selectedRequest.facility?.name || selectedRequest.purpose}</strong> on{' '}
+                  <strong>{new Date(selectedRequest.timeStart).toLocaleDateString()}</strong>.
+                  {(() => {
+                    const pendingStage = selectedRequest.workflowStages?.find((s: any) => s.status === 'pending');
+                    return pendingStage ? ` Stage ${pendingStage.stageOrder}: ${pendingStage.stageName}` : '';
+                  })()}
+                </>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="comments">Comments (Optional)</Label>
+              <Textarea
+                id="comments"
+                placeholder="Add any comments or notes..."
+                value={approvalComments}
+                onChange={(e) => setApprovalComments(e.target.value)}
+                rows={3}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowApproveDialog(false)}>
+              Cancel
+            </Button>
+            <Button onClick={confirmApprove} className="bg-green-600 hover:bg-green-700">
+              <CheckCircle className="w-4 h-4 mr-2" />
+              Approve
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Reject Dialog */}
+      <Dialog open={showRejectDialog} onOpenChange={setShowRejectDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reject Request</DialogTitle>
+            <DialogDescription>
+              {selectedRequest && (
+                <>
+                  You are rejecting the request for <strong>{selectedRequest.facility?.name || selectedRequest.purpose}</strong> on{' '}
+                  <strong>{new Date(selectedRequest.timeStart).toLocaleDateString()}</strong>.
+                  This action will stop the approval workflow.
+                </>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="rejection-reason">
+                Reason for Rejection <span className="text-red-600">*</span>
+              </Label>
+              <Textarea
+                id="rejection-reason"
+                placeholder="Please provide a clear reason for rejection..."
+                value={rejectionReason}
+                onChange={(e) => setRejectionReason(e.target.value)}
+                rows={4}
+                className="resize-none"
+              />
+              <p className="text-xs text-gray-500">
+                This reason will be visible to the requester and will help them understand why their request was rejected.
+              </p>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowRejectDialog(false)}>
+              Cancel
+            </Button>
+            <Button 
+              onClick={confirmReject} 
+              variant="destructive"
+              disabled={!rejectionReason.trim()}
+            >
+              <XCircle className="w-4 h-4 mr-2" />
+              Reject Request
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+

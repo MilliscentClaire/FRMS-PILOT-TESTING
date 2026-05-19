@@ -1,0 +1,7 @@
+// Prisma Schema Snippet for MODULE 3 - Approval & Workflow Management Module
+// Key Models associated with this module:
+
+// - Model: WorkflowStage
+// - Model: Notification
+
+// Refer to root prisma/schema.prisma for exact attributes and relations.

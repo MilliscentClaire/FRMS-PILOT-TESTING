@@ -1,0 +1,217 @@
+import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { PrismaClient } from '@prisma/client';
+import { verifyToken } from '../lib/auth.js';
+
+const prisma = new PrismaClient();
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (req.method !== 'POST') return res.status(405).json({ message: 'Method not allowed' });
+
+  const tokenUser = verifyToken(req);
+  if (!tokenUser) return res.status(401).json({ error: 'Unauthorized' });
+
+  const { stageId, action, comments } = req.body;
+  if (!stageId || !action) return res.status(400).json({ error: 'stageId and action are required' });
+  if (!['approve', 'reject'].includes(action)) return res.status(400).json({ error: 'action must be "approve" or "reject"' });
+
+  try {
+    const stage = await prisma.workflowStage.findUnique({
+      where: { id: stageId },
+      include: {
+        reservation: {
+          include: {
+            user: true,
+            facility: true,
+            workflowStages: { orderBy: { stageOrder: 'asc' } },
+            resourceRequests: true,
+            personnel: true
+          }
+        }
+      }
+    });
+
+    if (!stage) {
+      return res.status(404).json({ error: 'Workflow stage not found' });
+    }
+
+    // Only allow action on "pending" stages
+    if (stage.status !== 'pending') {
+      return res.status(400).json({ error: `This stage is currently "${stage.status}" and cannot be acted upon. Only "pending" stages can be approved or rejected.` });
+    }
+
+    const reservation = stage.reservation;
+    const allStages = reservation.workflowStages;
+
+    if (action === 'approve') {
+      // Mark this stage as approved
+      await prisma.workflowStage.update({
+        where: { id: stageId },
+        data: { status: 'approved', comments, approvedAt: new Date() }
+      });
+
+      // Find the next stage (next stageOrder)
+      const nextStage = allStages.find((s: any) => s.stageOrder === stage.stageOrder + 1);
+
+      if (nextStage) {
+        // Activate the next stage
+        await prisma.workflowStage.update({
+          where: { id: nextStage.id },
+          data: { status: 'pending' }
+        });
+
+        // Notify the next approver
+        const nextApprovers = await findApproversByStage(nextStage);
+        for (const approver of nextApprovers) {
+          await prisma.notification.create({
+            data: {
+              type: 'pending',
+              title: 'Request Ready for Your Review',
+              message: `A reservation for "${reservation.facility.name}" by ${reservation.user.name} has passed Stage ${stage.stageOrder} and now needs your approval (Stage ${nextStage.stageOrder}: ${nextStage.stageName}).`,
+              userId: approver.id,
+              reservationId: reservation.id
+            }
+          });
+        }
+
+        // Notify the original requester about progress
+        await prisma.notification.create({
+          data: {
+            type: 'approval',
+            title: `Stage ${stage.stageOrder} Approved`,
+            message: `Your reservation for "${reservation.facility.name}" has been approved by ${stage.stageName}. Now pending: ${nextStage.stageName}.`,
+            userId: reservation.userId,
+            reservationId: reservation.id
+          }
+        });
+
+        // If accountant stage just approved → send payment receipt to guest
+        if (stage.roleType === 'accountant') {
+          await prisma.notification.create({
+            data: {
+              type: 'approval',
+              title: '🧾 Payment Receipt — Confirmed',
+              message: `Your payment for the reservation at "${reservation.facility.name}" has been recorded and verified by the Chief Financial Officer. ${comments ? 'Details: ' + comments : ''} Your booking is now pending final VP confirmation.`,
+              userId: reservation.userId,
+              reservationId: reservation.id
+            }
+          });
+        } else if (stage.roleType === 'final-admin' && nextStage.roleType === 'accountant') {
+          // Initial GBMO check approved → send Invoice to guest
+          await prisma.notification.create({
+            data: {
+              type: 'payment',
+              title: '🧾 Invoice Ready for Payment',
+              message: `Your reservation at "${reservation.facility.name}" has passed initial checks. Please proceed to the University Cashier to settle your manual payment. ${comments ? 'Note: ' + comments : ''}`,
+              userId: reservation.userId,
+              reservationId: reservation.id
+            }
+          });
+        }
+      } else {
+        // This was the last stage — mark reservation as fully approved!
+        await prisma.reservation.update({
+          where: { id: reservation.id },
+          data: { status: 'approved' }
+        });
+
+        // Resource availability is tracked per-date (via date-range overlap queries in /api/resources)
+        // No permanent stock decrement needed
+
+        // Notify the requester of final approval
+        await prisma.notification.create({
+          data: {
+            type: 'approval',
+            title: 'Request Fully Approved! 🎉',
+            message: `Your reservation for "${reservation.facility.name}" has been fully approved by all stages. Your event is confirmed!`,
+            userId: reservation.userId,
+            reservationId: reservation.id
+          }
+        });
+
+        // Notify relevant personnel
+        if ((reservation as any).personnel && (reservation as any).personnel.length > 0) {
+          const roles = (reservation as any).personnel.map((p: any) => p.role);
+          const staffUsers = await prisma.user.findMany({
+            where: { role: 'staff', subtype: { in: roles } }
+          });
+          for (const staffMember of staffUsers) {
+            await prisma.notification.create({
+              data: {
+                type: 'approval',
+                title: '📋 Event Assignment Confirmed',
+                message: `The event "${reservation.purpose}" at "${reservation.facility.name}" has been fully approved. You have been assigned as required personnel.`,
+                userId: staffMember.id,
+                reservationId: reservation.id
+              }
+            });
+          }
+        }
+      }
+    } else {
+      // REJECT
+      await prisma.workflowStage.update({
+        where: { id: stageId },
+        data: { status: 'rejected', comments, approvedAt: new Date() }
+      });
+
+      await prisma.reservation.update({
+        where: { id: reservation.id },
+        data: { status: 'rejected' }
+      });
+
+      await prisma.notification.create({
+        data: {
+          type: 'rejection',
+          title: 'Request Rejected',
+          message: `Your reservation for "${reservation.facility.name}" was rejected at Stage ${stage.stageOrder} (${stage.stageName}).${comments ? ' Reason: ' + comments : ''}`,
+          userId: reservation.userId,
+          reservationId: reservation.id
+        }
+      });
+    }
+
+    return res.status(200).json({ success: true, action, stageId });
+  } catch (error: any) {
+    console.error('Approval error:', error);
+    return res.status(500).json({ error: 'Failed to process approval', details: String(error) });
+  }
+}
+
+// Helper: find approver users based on stage info using subtype
+async function findApproversByStage(stage: any) {
+  const name = (stage.stageName || '').toLowerCase();
+  const roleType = (stage.roleType || '').toLowerCase();
+
+  // Stage 1: Safety Officer
+  if (roleType === 'safety-officer' || name.includes('safety')) {
+    return prisma.user.findMany({ where: { role: 'staff', subtype: 'safety_officer' } });
+  }
+
+  // Stage 2: Dean / Department Head (faculty)
+  if (roleType === 'initial-faculty' || name.includes('dean') || name.includes('department head') || name.includes('sac')) {
+    return prisma.user.findMany({ where: { role: 'faculty' } });
+  }
+
+  // Stage 3: Venue Coordinator (GBMO Staff)
+  if (roleType === 'venue-coordinator' || name.includes('venue coord')) {
+    return prisma.user.findMany({ where: { role: 'staff', subtype: 'venue_coordinator' } });
+  }
+
+  // Stage 4: Grounds and Buildings Superintendent (GBMO Admin)
+  if (roleType === 'final-admin' || name.includes('superintendent') || name.includes('grounds') || name.includes('gbmo')) {
+    return prisma.user.findMany({ where: { role: 'admin', subtype: 'gbmo' } });
+  }
+
+  // Stage 5 / Guest final: VP for Administration & Auxiliary Services
+  if (roleType === 'vp-admin' || name.includes('vp') || name.includes('vice president') || name.includes('auxiliary')) {
+    return prisma.user.findMany({ where: { role: 'admin', subtype: 'vp_administration' } });
+  }
+
+  // Accountant (Guest payment verification)
+  if (roleType === 'accountant' || name.includes('accountant') || name.includes('payment verification')) {
+    return prisma.user.findMany({ where: { role: 'staff', subtype: 'accountant' } });
+  }
+
+  // Fallback: all admins
+  return prisma.user.findMany({ where: { role: 'admin' } });
+}
