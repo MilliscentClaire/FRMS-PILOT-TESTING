@@ -103,10 +103,9 @@
   body {
     background-color: var(--background);
     color: var(--foreground);
-    /* Open Sans as the base body font - official UNC branding */
-    font-family: 'Open Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    /* Inter — clean, professional default-style font used by GitHub, Notion, Linear */
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
     font-size: var(--font-size);
-    /* UNC's smooth scroll aesthetic */
     scroll-behavior: smooth;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
@@ -114,10 +113,10 @@
     min-height: 100dvh;
   }
 
-  /* ── TRAJAN PRO LOOK: Cinzel on all headers ── */
+  /* Clean Inter for all headers — readable, professional, standard UI font */
   h1, h2, h3, h4 {
-    font-family: 'Cinzel', 'Times New Roman', Georgia, serif;
-    letter-spacing: 0.02em;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    letter-spacing: -0.01em;
   }
 
   /* Enhanced keyboard focus visibility */
@@ -189,12 +188,12 @@
 }
 
 /* ═══════════════════════════════════════════════
-   LOGO / BRAND TITLE — always Cinzel
+   LOGO / BRAND TITLE — Inter Bold for clean branding
 ═══════════════════════════════════════════════ */
 .freas-brand-title {
-  font-family: 'Cinzel', serif !important;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif !important;
   font-weight: 700 !important;
-  letter-spacing: 0.05em;
+  letter-spacing: -0.02em;
 }
 
 /* ═══════════════════════════════════════════════
