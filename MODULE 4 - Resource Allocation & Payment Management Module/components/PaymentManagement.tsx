@@ -318,13 +318,20 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
                 {/* Action Buttons */}
                 <div className="flex gap-2 flex-wrap pt-1">
                   {/* SRS 3.1.3–3.1.4: Client uploads proof */}
-                  {isClient && p.paymentStatus === 'unpaid' && !overdue && (
+                  {isClient && (p.paymentStatus === 'unpaid' || p.paymentStatus === 'rejected') && !overdue && (
                     <Button
                       size="sm"
                       className="bg-[#C41E3A] hover:bg-[#A01830]"
-                      onClick={() => { setSelectedPayment(p); setUploadOpen(true); }}
+                      onClick={() => {
+                        setSelectedPayment(p);
+                        setOrNumber(p.orNumber || '');
+                        setPaymentDate(p.paymentDate ? p.paymentDate.split('T')[0] : '');
+                        setAmountPaid(p.amountPaid ? String(p.amountPaid) : '');
+                        setReceiptFile(null);
+                        setUploadOpen(true);
+                      }}
                     >
-                      <Upload className="w-4 h-4 mr-2" />Submit Proof of Payment
+                      <Upload className="w-4 h-4 mr-2" />{p.paymentStatus === 'rejected' ? 'Resubmit Proof of Payment' : 'Submit Proof of Payment'}
                     </Button>
                   )}
                   {/* SRS 3.1.2: Download billing invoice */}
