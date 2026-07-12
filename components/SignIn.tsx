@@ -299,7 +299,7 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
                     <span>faculty.shs@unc.edu.ph / <code className="text-rose-600 font-bold">faculty123</code></span>
                   </div>
                   <div className="flex justify-between px-3 py-2">
-                    <span className="font-semibold text-indigo-700">Advisor 📋</span>
+                    <span className="font-semibold text-indigo-700">Advisor</span>
                     <span>faculty.advisor@unc.edu.ph / <code className="text-rose-600 font-bold">faculty123</code></span>
                   </div>
                   <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
@@ -330,7 +330,7 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
                     <span>staff.ict@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
                   </div>
                   <div className="flex justify-between px-3 py-2 bg-blue-50 rounded-lg">
-                    <span className="font-semibold text-blue-700">ICT Head 🖥️</span>
+                    <span className="font-semibold text-blue-700">ICT Head</span>
                     <span>ict.head@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
                   </div>
                   <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
