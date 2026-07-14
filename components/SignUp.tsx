@@ -162,7 +162,7 @@ export function SignUp({ onSignUpComplete, onNavigateToLogin }: SignUpProps) {
             <img src={imgSeal} alt="UNC Logo" className="w-12 h-12 drop-shadow-lg" />
           </div>
           <h1 className="text-2xl font-bold text-white tracking-tight">Sign Up</h1>
-          <p className="text-[#bf3b4f] font-semibold tracking-widest text-[10px] uppercase">F.R.E.A.S. - UNC</p>
+          <p className="text-[#bf3b4f] font-semibold tracking-widest text-[10px] uppercase">F.E.M.S. - UNC</p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">

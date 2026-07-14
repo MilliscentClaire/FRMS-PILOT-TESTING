@@ -77,7 +77,7 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
               Welcome Back
             </h1>
             <p className="text-sm font-medium text-rose-600 tracking-wide uppercase">
-              F.R.E.A.S.-UNC
+              F.E.M.S.-UNC
             </p>
           </div>
 
@@ -153,7 +153,7 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
             
             <div className="mt-4 text-center">
               <span className="text-zinc-500 text-xs">
-                New to F.R.E.A.S.?{' '}
+                New to F.E.M.S.?{' '}
               </span>
               <button
                 type="button"
@@ -195,7 +195,7 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
               University of Nueva Caceres
             </h2>
             <p className="text-zinc-200 text-sm leading-relaxed">
-              Facility Reservation and Event Approval System.
+              Facility and Event Management System.
               Streamline your bookings, track approvals, and manage campus resources from one centralized platform.
             </p>
           </div>
