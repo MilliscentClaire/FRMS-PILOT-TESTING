@@ -274,24 +274,58 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
         </div>
       )}
 
-      {/* Filter — hidden when category is locked (technical staff or ICT head) */}
-      <div className="flex flex-col sm:flex-row gap-4 justify-between items-start sm:items-center">
-        {!categoryFilter && !isICTHead && (
-          <div className="flex gap-2 flex-wrap">
-            <Button variant={filter === 'all' ? 'default' : 'outline'} size="sm" onClick={() => setFilter('all')} className={filter === 'all' ? 'bg-[#C41E3A]' : ''}>All ({equipment.length})</Button>
-            {CATEGORIES.map(c => {
-              const count = equipment.filter(e => e.category === c.value).length;
-              if (count === 0) return null;
-              return <Button key={c.value} variant={filter === c.value ? 'default' : 'outline'} size="sm" onClick={() => setFilter(c.value)} className={filter === c.value ? 'bg-[#C41E3A]' : ''}>{c.label} ({count})</Button>;
-            })}
+      {/* Filters Container */}
+      <div className="bg-white p-4 rounded-xl border border-zinc-200 shadow-sm space-y-4">
+        <div className="flex flex-col md:flex-row gap-4 justify-between items-start md:items-center">
+          {/* Left: Category Tabs */}
+          {!categoryFilter && !isICTHead ? (
+            <div className="flex gap-1.5 flex-wrap bg-zinc-100 p-1 rounded-lg border border-zinc-200">
+              <Button 
+                variant="ghost" 
+                size="sm" 
+                onClick={() => setFilter('all')} 
+                className={`h-8 text-xs ${filter === 'all' ? 'bg-white shadow-sm font-semibold text-[#C41E3A]' : 'text-zinc-600 hover:text-zinc-950'}`}
+              >
+                All ({equipment.length})
+              </Button>
+              {CATEGORIES.map(c => {
+                const count = equipment.filter(e => e.category === c.value).length;
+                if (count === 0) return null;
+                return (
+                  <Button 
+                    key={c.value} 
+                    variant="ghost" 
+                    size="sm" 
+                    onClick={() => setFilter(c.value)} 
+                    className={`h-8 text-xs ${filter === c.value ? 'bg-white shadow-sm font-semibold text-[#C41E3A]' : 'text-zinc-600 hover:text-zinc-950'}`}
+                  >
+                    {c.label} ({count})
+                  </Button>
+                );
+              })}
+            </div>
+          ) : <div />}
+
+          {/* Right: Search bar */}
+          <div className="relative w-full md:w-72 flex-shrink-0">
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+            <Input 
+              placeholder="Search resource name, location..." 
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-9 h-9 bg-zinc-50 border-zinc-200 focus:bg-white text-sm"
+            />
           </div>
-        )}
-        
-        <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto flex-wrap">
+        </div>
+
+        {/* Row 2: Secondary Dropdown Filters */}
+        <div className="flex flex-wrap gap-2 items-center pt-3 border-t border-zinc-100">
+          <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mr-2">Filter By:</span>
+          
           {/* Condition Filter */}
           <Select value={conditionFilter} onValueChange={setConditionFilter}>
-            <SelectTrigger className="h-9 w-full sm:w-40 bg-white"><SelectValue placeholder="All Conditions" /></SelectTrigger>
-            <SelectContent className="bg-white border-zinc-200">
+            <SelectTrigger className="h-8 w-40 bg-zinc-50 border-zinc-200 text-xs"><SelectValue placeholder="All Conditions" /></SelectTrigger>
+            <SelectContent className="bg-white border-zinc-200 text-xs">
               <SelectItem value="all">All Conditions</SelectItem>
               {CONDITIONS.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
             </SelectContent>
@@ -299,8 +333,8 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
 
           {/* Location Filter */}
           <Select value={locationFilter} onValueChange={setLocationFilter}>
-            <SelectTrigger className="h-9 w-full sm:w-48 bg-white"><SelectValue placeholder="All Locations" /></SelectTrigger>
-            <SelectContent className="bg-white border-zinc-200">
+            <SelectTrigger className="h-8 w-48 bg-zinc-50 border-zinc-200 text-xs"><SelectValue placeholder="All Locations" /></SelectTrigger>
+            <SelectContent className="bg-white border-zinc-200 text-xs">
               <SelectItem value="all">All Locations</SelectItem>
               {Array.from(new Set(equipment.map(e => e.location).filter(Boolean))).map(loc => (
                 <SelectItem key={loc} value={loc!}>{loc}</SelectItem>
@@ -308,16 +342,21 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
             </SelectContent>
           </Select>
 
-          {/* Search bar */}
-          <div className="relative w-full sm:w-64 flex-shrink-0">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-500" />
-            <Input 
-              placeholder="Search resources..." 
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-9 h-9 bg-white"
-            />
-          </div>
+          {(conditionFilter !== 'all' || locationFilter !== 'all' || searchQuery || filter !== 'all') && (
+            <Button 
+              variant="ghost" 
+              size="sm" 
+              className="h-8 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+              onClick={() => {
+                setConditionFilter('all');
+                setLocationFilter('all');
+                setSearchQuery('');
+                setFilter('all');
+              }}
+            >
+              Reset Filters
+            </Button>
+          )}
         </div>
       </div>
 
@@ -485,8 +524,31 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                     <div className="text-zinc-500">
                       Timeframe: {new Date(req.reservation?.timeStart).toLocaleDateString()} - {new Date(req.reservation?.timeEnd).toLocaleDateString()}
                     </div>
-                    <div className="pt-1 mt-1 border-t text-[10px] text-zinc-400">
-                      Request ID: {req.id}
+                    <div className="flex gap-2 pt-2 mt-2 border-t justify-between items-center">
+                      <span className="text-[9px] text-zinc-400">ID: {req.id}</span>
+                      <Button 
+                        size="sm"
+                        className="h-6 text-[10px] bg-green-600 hover:bg-green-700 text-white"
+                        onClick={async () => {
+                          try {
+                            const res = await fetchWithAuth('/api/equipment-requests', {
+                              method: 'PATCH',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ id: req.id, status: 'returned_good' })
+                            });
+                            if (res.ok) {
+                              toast.success('Resource successfully marked as returned (Good) and resolved!');
+                              fetchRequests();
+                            } else {
+                              toast.error('Failed to update status');
+                            }
+                          } catch (e) {
+                            toast.error('Network error');
+                          }
+                        }}
+                      >
+                        Mark as Returned (Resolve)
+                      </Button>
                     </div>
                   </div>
                 ));
