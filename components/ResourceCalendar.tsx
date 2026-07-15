@@ -82,19 +82,24 @@ export function ResourceCalendar({ currentUser }: ResourceCalendarProps) {
            d1.getDate() === d2.getDate();
   };
 
-  const handleReturnResource = async (id: string, condition: 'returned_good' | 'returned_damaged') => {
+  const handleReturnResource = async (id: string, condition: 'returned_good' | 'returned_damaged' | 'missing') => {
     try {
       const res = await fetchWithAuth('/api/equipment-requests', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          id, 
+          id,
           status: condition,
           performedBy: currentUser.email,
         }),
       });
       if (res.ok) {
-        toast.success(condition === 'returned_good' ? 'Resource marked as returned (Good)' : 'Resource marked as returned (Damaged)');
+        const msg = condition === 'returned_good'
+          ? 'Marked as returned (Good)'
+          : condition === 'returned_damaged'
+          ? 'Marked as returned (Damaged)'
+          : 'Marked as missing — inventory updated';
+        toast.success(msg);
         fetchRequests();
       } else {
         toast.error('Failed to update status');
@@ -254,13 +259,33 @@ export function ResourceCalendar({ currentUser }: ResourceCalendarProps) {
                       </div>
 
                       {!isReturned && ACTIVE_RESERVATION_STATUSES.includes(req.reservation.status) && (
-                        <div className="flex gap-2 mt-2 pt-3 border-t">
-                          <Button size="sm" className="w-full bg-green-600 hover:bg-green-700" onClick={() => handleReturnResource(req.id, 'returned_good')}>
-                            <CheckCircle className="w-4 h-4 mr-1" /> Mark Returned
-                          </Button>
-                          <Button size="sm" variant="outline" className="w-full border-red-200 text-red-600 hover:bg-red-50" onClick={() => handleReturnResource(req.id, 'returned_damaged')}>
-                            <AlertTriangle className="w-4 h-4 mr-1" /> Returned (Damaged)
-                          </Button>
+                        <div className="mt-2 pt-3 border-t space-y-1">
+                          <p className="text-[10px] text-gray-400 font-medium uppercase tracking-wide">Mark as:</p>
+                          <div className="flex gap-1.5">
+                            <Button
+                              size="sm"
+                              className="flex-1 h-7 text-[11px] bg-green-600 hover:bg-green-700 px-2"
+                              onClick={() => handleReturnResource(req.id, 'returned_good')}
+                            >
+                              <CheckCircle className="w-3 h-3 mr-1" /> Returned
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="flex-1 h-7 text-[11px] border-red-300 text-red-600 hover:bg-red-50 px-2"
+                              onClick={() => handleReturnResource(req.id, 'returned_damaged')}
+                            >
+                              <AlertTriangle className="w-3 h-3 mr-1" /> Damaged
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="flex-1 h-7 text-[11px] border-gray-300 text-gray-500 hover:bg-gray-100 px-2"
+                              onClick={() => handleReturnResource(req.id, 'missing')}
+                            >
+                              Missing
+                            </Button>
+                          </div>
                         </div>
                       )}
                     </div>

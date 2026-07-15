@@ -52,6 +52,7 @@ const CONDITIONS = [
   { value: 'fair', label: 'Fair', color: 'bg-yellow-500' },
   { value: 'needs_repair', label: 'Needs Repair', color: 'bg-orange-500' },
   { value: 'out_of_service', label: 'Out of Service', color: 'bg-red-500' },
+  { value: 'missing', label: 'Missing', color: 'bg-gray-500' },
 ];
 
 export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentManagementProps) {
@@ -133,10 +134,18 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
 
   const handleSave = async (id: string) => {
     try {
+      // Compute available from breakdown if present
+      const breakdown = (editValues as any).breakdown as Record<string,number> | undefined;
+      let available = editValues.available ?? 0;
+      if (breakdown) {
+        available = (breakdown.good || 0) + (breakdown.fair || 0);
+      }
+      // Strip internal breakdown field, send clean payload
+      const { breakdown: _b, ...cleanValues } = editValues as any;
       const res = await fetchWithAuth('/api/resources', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, ...editValues }),
+        body: JSON.stringify({ id, ...cleanValues, available }),
       });
       if (res.ok) {
         toast.success('Equipment updated');
@@ -392,12 +401,28 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
               const isEditing = editingId === item.id;
 
               if (isEditing) {
+                // Build initial breakdown from tracker data for reference
+                const editBreakdown = (editValues as any).breakdown as Record<string,number> | undefined;
+                const bd = editBreakdown || {
+                  good: item.available,
+                  fair: 0,
+                  needs_repair: 0,
+                  damaged: 0,
+                  missing: 0,
+                };
+                const totalQty = editValues.quantity ?? item.quantity;
+                const autoAvailable = (bd.good || 0) + (bd.fair || 0);
+
+                const updateBd = (key: string, val: number) => {
+                  setEditValues(p => ({ ...p, breakdown: { ...((p as any).breakdown || bd), [key]: Math.max(0, val) }, available: autoAvailable } as any));
+                };
+
                 return (
                   <tr key={item.id} className="bg-rose-50">
                     <td colSpan={canEdit ? 6 : 5} className="p-4">
                       <div className="space-y-3">
                         <p className="text-sm font-semibold text-[#C41E3A]">Editing: {item.name}</p>
-                        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                           <div><Label className="text-xs">Category</Label>
                             <Select value={editValues.category || 'physical'} onValueChange={v => setEditValues(p => ({...p, category: v}))}>
                               <SelectTrigger className="h-8 mt-1"><SelectValue /></SelectTrigger>
@@ -405,14 +430,33 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                             </Select>
                           </div>
                           <div><Label className="text-xs">Total Qty</Label><Input type="number" min="0" value={editValues.quantity ?? 0} onChange={e => setEditValues(p => ({...p, quantity: parseInt(e.target.value)||0}))} className="h-8 mt-1" /></div>
-                          <div><Label className="text-xs">Condition</Label>
-                            <Select value={editValues.condition || 'good'} onValueChange={v => setEditValues(p => ({...p, condition: v}))}>
-                              <SelectTrigger className="h-8 mt-1"><SelectValue /></SelectTrigger>
-                              <SelectContent>{CONDITIONS.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}</SelectContent>
-                            </Select>
-                          </div>
                           <div className="col-span-2"><Label className="text-xs">Location</Label><Input value={editValues.location || ''} onChange={e => setEditValues(p => ({...p, location: e.target.value}))} className="h-8 mt-1" /></div>
                         </div>
+
+                        {/* Condition Breakdown */}
+                        <div className="bg-white rounded-lg border border-rose-100 p-3">
+                          <p className="text-xs font-semibold text-gray-700 mb-2">Condition Breakdown <span className="font-normal text-gray-400">(must sum to {totalQty})</span></p>
+                          <div className="grid grid-cols-5 gap-2">
+                            {(['good', 'fair', 'needs_repair', 'damaged', 'missing'] as const).map(key => (
+                              <div key={key}>
+                                <Label className="text-[10px] capitalize text-gray-500">{key.replace('_', ' ')}</Label>
+                                <Input
+                                  type="number" min="0" max={totalQty}
+                                  value={bd[key] || 0}
+                                  onChange={e => updateBd(key, parseInt(e.target.value) || 0)}
+                                  className="h-8 mt-1 text-center"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                          <p className="text-[10px] text-green-700 mt-2 font-medium">
+                            ✓ Available for requests: {autoAvailable} units (Good + Fair only)
+                          </p>
+                          {(bd.good||0)+(bd.fair||0)+(bd.needs_repair||0)+(bd.damaged||0)+(bd.missing||0) !== totalQty && (
+                            <p className="text-[10px] text-red-500 mt-1">⚠ Breakdown total doesn't match Total Qty</p>
+                          )}
+                        </div>
+
                         <div className="flex gap-2 pt-1">
                           <Button size="sm" onClick={() => handleSave(item.id)} className="bg-[#C41E3A] hover:bg-[#A01830]"><Save className="w-3.5 h-3.5 mr-1" />Save</Button>
                           <Button size="sm" variant="outline" onClick={() => setEditingId(null)}><X className="w-3.5 h-3.5 mr-1" />Cancel</Button>
@@ -441,7 +485,7 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                       const itemRequests = equipmentRequests.filter(req => req.resourceId === item.id);
                       const damagedCount = itemRequests.filter(req => req.status === 'returned_damaged').length;
                       const overdueRequests = itemRequests.filter(req => {
-                        return new Date(req.reservation.timeEnd) < new Date() && !req.status.startsWith('returned') && req.status !== 'pending';
+                        return req.reservation?.timeEnd && new Date(req.reservation.timeEnd) < new Date() && !req.status.startsWith('returned') && req.status !== 'pending';
                       });
                       const overdueCount = overdueRequests.reduce((sum, req) => sum + req.quantityRequested, 0);
                       
@@ -450,17 +494,17 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                       return (
                         <div className="text-[10px] text-gray-500 mt-1 flex flex-col items-center gap-0.5 whitespace-nowrap">
                           {damagedCount > 0 && (
-                            <span 
+                            <span
                               className="text-red-600 font-medium cursor-pointer hover:underline"
-                              onClick={() => { setTraceItem(item); setTraceType('damaged'); }}
+                              onClick={(e) => { e.stopPropagation(); setTraceItem(item); setTraceType('damaged'); }}
                             >
                               ⚠️ {damagedCount} Damaged
                             </span>
                           )}
                           {overdueCount > 0 && (
-                            <span 
+                            <span
                               className="text-orange-600 font-medium cursor-pointer hover:underline"
-                              onClick={() => { setTraceItem(item); setTraceType('overdue'); }}
+                              onClick={(e) => { e.stopPropagation(); setTraceItem(item); setTraceType('overdue'); }}
                             >
                               ⏳ {overdueCount} Overdue
                             </span>
@@ -543,7 +587,7 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                   if (traceType === 'damaged') {
                     return req.status === 'returned_damaged';
                   } else {
-                    return new Date(req.reservation.timeEnd) < new Date() && !req.status.startsWith('returned') && req.status !== 'pending';
+                    return req.reservation?.timeEnd && new Date(req.reservation.timeEnd) < new Date() && !req.status.startsWith('returned') && req.status !== 'pending';
                   }
                 });
 
