@@ -535,6 +535,8 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
         <p className="text-gray-600 mt-1">
           {isVPAdmin
             ? '🏛️ VP for Administration — you approve Stage 2 (VP Admin) requests'
+            : isAccountantStaff
+            ? '💰 Accountant — you verify payments and approve the payment verification stage'
             : '✅ GBMO — you approve the final stage of all facility requests'}
         </p>
       </div>
