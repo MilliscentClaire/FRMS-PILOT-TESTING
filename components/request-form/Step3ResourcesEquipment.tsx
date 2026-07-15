@@ -104,7 +104,7 @@ export function Step3ResourcesEquipment({
           <div className="flex items-center gap-2 mb-1">
             <div className="w-2.5 h-2.5 rounded-full bg-green-600" />
             <h4 className="font-semibold text-sm uppercase tracking-wide text-green-800">
-              III — Resources Needed
+              RESOURCES NEEDED
             </h4>
           </div>
 
@@ -168,7 +168,7 @@ export function Step3ResourcesEquipment({
           <div className="flex items-center gap-2 mb-1">
             <div className="w-2.5 h-2.5 rounded-full bg-blue-600" />
             <h4 className="font-semibold text-sm uppercase tracking-wide text-blue-800">
-              IV — ICT Resources
+              ICT RESOURCES
             </h4>
           </div>
 

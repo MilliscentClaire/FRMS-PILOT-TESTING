@@ -266,7 +266,7 @@ export function Step5ReviewSubmit({
                           <li>Generator Operator (If Necessary)</li>
                           <li>Requesting Party</li>
                         </ul>
-                        <em className="text-xs text-blue-600 block mt-1">(Note: F.R.E.A.S. automatically distributes these via email upon final approval.)</em>
+                        <em className="text-xs text-blue-600 block mt-1">(Note: F.E.M.S. automatically distributes these via email upon final approval.)</em>
                       </li>
                       <li>Only officers of accredited student organizations in the university are authorized to make requests for the use of University facilities.</li>
                       <li>The use of the facilities for fund raising activities sponsored by the students or any other school and organization shall be charged accordingly.</li>

@@ -4,7 +4,7 @@ import imgUnsplashEVgsAbL51Rk from "figma:asset/c3f346fbd411667ab32612b13c713652
 function Text() {
   return (
     <div className="absolute content-stretch flex h-[24px] items-start left-[207.89px] top-[0.29px] w-[194px]" data-name="Text">
-      <p className="font-['Averia_Serif_Libre:Regular',_sans-serif] leading-[24px] not-italic relative shrink-0 text-[#8b1538] text-[24px] text-center text-nowrap whitespace-pre">F.R.E.A.S.-UNC</p>
+      <p className="font-['Averia_Serif_Libre:Regular',_sans-serif] leading-[24px] not-italic relative shrink-0 text-[#8b1538] text-[24px] text-center text-nowrap whitespace-pre">F.E.M.S.-UNC</p>
     </div>
   );
 }
