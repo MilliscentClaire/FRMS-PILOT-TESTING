@@ -73,6 +73,8 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
   // Traceability states
   const [traceItem, setTraceItem] = useState<any | null>(null);
   const [traceType, setTraceType] = useState<'damaged' | 'overdue' | null>(null);
+  // Per-request quantity splits: { [reqId]: { returned_good: 10, repair_needed: 5, ... } }
+  const [splitQtys, setSplitQtys] = useState<Record<string, Record<string, number>>>({});
 
   // Role-based access
   const isICTHead = currentUser.role === 'staff' && currentUser.subtype === 'ict_head';
@@ -166,7 +168,6 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
         body: JSON.stringify({ id: reqId, status: newReqStatus }),
       });
       if (res.ok) {
-        // Optionally update the resource item's condition too
         if (newItemCondition && traceItem) {
           await fetchWithAuth('/api/resources', {
             method: 'PATCH',
@@ -180,6 +181,53 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
       } else {
         toast.error('Failed to update status');
       }
+    } catch (e) {
+      toast.error('Network error');
+    }
+  };
+
+  // Handle split-quantity resolution submit
+  // options: array of { key: statusValue, condKey?: itemConditionValue, label: string }
+  const handleSplitSubmit = async (reqId: string, total: number, options: { key: string; condKey?: string }[]) => {
+    const split = splitQtys[reqId] || {};
+    const entries = options.map(o => ({ ...o, qty: split[o.key] || 0 })).filter(e => e.qty > 0);
+    const sum = entries.reduce((s, e) => s + e.qty, 0);
+
+    if (sum !== total) {
+      toast.error(`Quantities must add up to ${total} (currently ${sum})`);
+      return;
+    }
+
+    try {
+      // Determine dominant status (highest qty wins for the request status)
+      const dominant = entries.sort((a, b) => b.qty - a.qty)[0];
+      await fetchWithAuth('/api/equipment-requests', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: reqId, status: dominant.key }),
+      });
+
+      // Update resource item condition to worst outcome that had qty > 0
+      if (traceItem) {
+        const worstCond = entries.find(e => e.condKey === 'beyond_repair') ||
+                          entries.find(e => e.condKey === 'untraceable') ||
+                          entries.find(e => e.condKey === 'missing') ||
+                          entries.find(e => e.condKey === 'needs_repair');
+        if (worstCond?.condKey) {
+          await fetchWithAuth('/api/resources', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: traceItem.id, condition: worstCond.condKey }),
+          });
+          fetchEquipment();
+        }
+      }
+
+      const summary = entries.map(e => `${e.qty} → ${e.key.replace(/_/g, ' ')}`).join(', ');
+      toast.success(`Resolved: ${summary}`);
+      fetchRequests();
+      // Clear the split for this request
+      setSplitQtys(prev => { const n = { ...prev }; delete n[reqId]; return n; });
     } catch (e) {
       toast.error('Network error');
     }
@@ -637,60 +685,63 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                     <div className="text-zinc-500">
                       Timeframe: {new Date(req.reservation?.timeStart).toLocaleDateString()} - {new Date(req.reservation?.timeEnd).toLocaleDateString()}
                     </div>
-                    <div className="pt-2 mt-2 border-t space-y-2">
+                    <div className="pt-2 mt-2 border-t space-y-2.5">
                       <span className="text-[9px] text-zinc-400">ID: {req.id}</span>
 
-                      {traceType === 'damaged' ? (
-                        /* Damaged items: classify how bad the damage is */
-                        <div>
-                          <p className="text-[10px] font-semibold text-zinc-500 mb-1.5 uppercase tracking-wide">Resolve damage as:</p>
-                          <div className="flex gap-1.5 flex-wrap">
-                            <Button
-                              size="sm" className="h-6 text-[10px] bg-green-600 hover:bg-green-700 text-white px-2"
-                              onClick={() => resolveRequest(req.id, 'returned_good')}
-                            >
-                              ✓ Returned &amp; OK
-                            </Button>
-                            <Button
-                              size="sm" variant="outline" className="h-6 text-[10px] border-orange-400 text-orange-700 hover:bg-orange-50 px-2"
-                              onClick={() => resolveRequest(req.id, 'repair_needed', 'needs_repair')}
-                            >
-                              🔧 Needs Repair
-                            </Button>
-                            <Button
-                              size="sm" variant="outline" className="h-6 text-[10px] border-red-700 text-red-800 hover:bg-red-50 px-2"
-                              onClick={() => resolveRequest(req.id, 'beyond_repair', 'beyond_repair')}
-                            >
-                              ✖ Beyond Repair
-                            </Button>
+                      {(() => {
+                        const total = req.quantityRequested;
+                        const split = splitQtys[req.id] || {};
+                        const setSplit = (key: string, val: number) =>
+                          setSplitQtys(prev => ({ ...prev, [req.id]: { ...(prev[req.id] || {}), [key]: Math.max(0, val) } }));
+
+                        const damagedOptions = [
+                          { key: 'returned_good',  label: '✓ Returned & OK',   cls: 'text-green-700 font-semibold', condKey: undefined },
+                          { key: 'repair_needed',  label: '🔧 Needs Repair',   cls: 'text-orange-600', condKey: 'needs_repair' },
+                          { key: 'beyond_repair',  label: '✖ Beyond Repair',   cls: 'text-red-700',    condKey: 'beyond_repair' },
+                        ];
+                        const overdueOptions = [
+                          { key: 'returned_good',      label: '✓ Returned (Resolved)',  cls: 'text-green-700 font-semibold', condKey: undefined },
+                          { key: 'confirmed_missing',  label: '⚠ Confirmed Missing',    cls: 'text-orange-600', condKey: 'missing' },
+                          { key: 'untraceable',        label: '🚫 Untraceable',          cls: 'text-gray-600',   condKey: 'untraceable' },
+                        ];
+                        const opts = traceType === 'damaged' ? damagedOptions : overdueOptions;
+                        const currentSum = opts.reduce((s, o) => s + (split[o.key] || 0), 0);
+                        const isValid = currentSum === total;
+                        const heading = traceType === 'damaged' ? 'Resolve damage as:' : 'Resolve overdue as:';
+
+                        return (
+                          <div>
+                            <p className="text-[10px] font-semibold text-zinc-500 mb-2 uppercase tracking-wide">{heading}</p>
+                            <div className="space-y-1.5">
+                              {opts.map(opt => (
+                                <div key={opt.key} className="flex items-center gap-2">
+                                  <span className={`text-[11px] w-36 flex-shrink-0 ${opt.cls}`}>{opt.label}</span>
+                                  <Input
+                                    type="number" min="0" max={total}
+                                    value={split[opt.key] ?? 0}
+                                    onChange={e => setSplit(opt.key, parseInt(e.target.value) || 0)}
+                                    className="h-6 w-16 text-center text-xs px-1"
+                                  />
+                                  <span className="text-[10px] text-zinc-400">/ {total}</span>
+                                </div>
+                              ))}
+                            </div>
+                            <div className="flex items-center justify-between mt-2">
+                              <span className={`text-[10px] font-medium ${isValid ? 'text-green-600' : 'text-red-500'}`}>
+                                {isValid ? `✓ Sum: ${currentSum}/${total}` : `Sum: ${currentSum}/${total} — must equal ${total}`}
+                              </span>
+                              <Button
+                                size="sm"
+                                disabled={!isValid}
+                                className="h-6 text-[10px] bg-[#C41E3A] hover:bg-[#A01830] text-white px-3 disabled:opacity-40"
+                                onClick={() => handleSplitSubmit(req.id, total, opts)}
+                              >
+                                Apply
+                              </Button>
+                            </div>
                           </div>
-                        </div>
-                      ) : (
-                        /* Overdue/missing items: resolve, confirm missing, or mark untraceable */
-                        <div>
-                          <p className="text-[10px] font-semibold text-zinc-500 mb-1.5 uppercase tracking-wide">Resolve overdue as:</p>
-                          <div className="flex gap-1.5 flex-wrap">
-                            <Button
-                              size="sm" className="h-6 text-[10px] bg-green-600 hover:bg-green-700 text-white px-2"
-                              onClick={() => resolveRequest(req.id, 'returned_good')}
-                            >
-                              ✓ Returned (Resolved)
-                            </Button>
-                            <Button
-                              size="sm" variant="outline" className="h-6 text-[10px] border-orange-400 text-orange-700 hover:bg-orange-50 px-2"
-                              onClick={() => resolveRequest(req.id, 'confirmed_missing', 'missing')}
-                            >
-                              ⚠ Confirmed Missing
-                            </Button>
-                            <Button
-                              size="sm" variant="outline" className="h-6 text-[10px] border-gray-600 text-gray-700 hover:bg-gray-100 px-2"
-                              onClick={() => resolveRequest(req.id, 'untraceable', 'untraceable')}
-                            >
-                              🚫 Untraceable
-                            </Button>
-                          </div>
-                        </div>
-                      )}
+                        );
+                      })()}
                     </div>
                   </div>
                 ));
