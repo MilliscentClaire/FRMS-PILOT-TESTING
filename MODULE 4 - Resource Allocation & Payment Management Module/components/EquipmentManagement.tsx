@@ -278,8 +278,6 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
               <th className="text-left text-xs font-semibold text-gray-600 py-3 pl-4 pr-2">Resource Name</th>
               <th className="text-left text-xs font-semibold text-gray-600 py-3 px-2">Category</th>
               <th className="text-center text-xs font-semibold text-gray-600 py-3 px-2">Total</th>
-              <th className="text-center text-xs font-semibold text-gray-600 py-3 px-2">Available</th>
-              <th className="text-center text-xs font-semibold text-gray-600 py-3 px-2">Reserved</th>
               <th className="text-left text-xs font-semibold text-gray-600 py-3 px-2">Condition</th>
               <th className="text-left text-xs font-semibold text-gray-600 py-3 px-2 hidden md:table-cell">Location</th>
               {canEdit && <th className="text-right text-xs font-semibold text-gray-600 py-3 pl-2 pr-4">Actions</th>}
@@ -288,7 +286,7 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
           <tbody className="divide-y divide-gray-100">
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={canEdit ? 8 : 7} className="text-center py-12 text-gray-400">
+                <td colSpan={canEdit ? 6 : 5} className="text-center py-12 text-gray-400">
                   <Package className="w-10 h-10 mx-auto mb-2 opacity-30" />
                   <p>No equipment found{filter !== 'all' ? ` in "${getCategoryLabel(filter)}"` : ''}</p>
                 </td>
@@ -301,7 +299,7 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
               if (isEditing) {
                 return (
                   <tr key={item.id} className="bg-rose-50">
-                    <td colSpan={canEdit ? 8 : 7} className="p-4">
+                    <td colSpan={canEdit ? 6 : 5} className="p-4">
                       <div className="space-y-3">
                         <p className="text-sm font-semibold text-[#C41E3A]">Editing: {item.name}</p>
                         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
@@ -343,8 +341,6 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                     <Badge variant="outline" className="text-xs">{getCategoryLabel(item.category)}</Badge>
                   </td>
                   <td className="py-3 px-2 text-sm text-center font-medium">{item.quantity}</td>
-                  <td className="py-3 px-2 text-sm text-center font-semibold text-green-600">{item.available}</td>
-                  <td className="py-3 px-2 text-sm text-center font-semibold text-[#C41E3A]">{item.quantity - item.available}</td>
                   <td className="py-3 px-2">
                     <Badge className={`${condInfo.color} text-white text-xs`}>{condInfo.label}</Badge>
                   </td>
