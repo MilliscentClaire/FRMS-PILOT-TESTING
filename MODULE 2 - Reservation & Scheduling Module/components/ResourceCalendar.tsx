@@ -12,6 +12,9 @@ interface ResourceCalendarProps {
   currentUser: User;
 }
 
+// Statuses that mean the reservation is active/confirmed and resources should be tracked
+const ACTIVE_RESERVATION_STATUSES = ['approved', 'confirmed'];
+
 interface EquipmentReq {
   id: string;
   quantityRequested: number;
@@ -101,7 +104,13 @@ export function ResourceCalendar({ currentUser }: ResourceCalendarProps) {
     }
   };
 
-  const selectedDayRequests = requests.filter(r => {
+  // ICT head only sees ICT category resources
+  const isICTHead = currentUser.role === 'staff' && currentUser.subtype === 'ict_head';
+  const visibleRequests = isICTHead
+    ? requests.filter(r => (r as any).resource?.category === 'ict')
+    : requests;
+
+  const selectedDayRequests = visibleRequests.filter(r => {
     const d = new Date(r.reservation.timeStart);
     return isSameDay(d, selectedDate);
   });
@@ -135,8 +144,8 @@ export function ResourceCalendar({ currentUser }: ResourceCalendarProps) {
               {getDaysInMonth(currentMonth).map((date, i) => {
                 if (!date) return <div key={`empty-${i}`} className="p-2 border border-transparent" />;
                 
-                const dayRequests = requests.filter(r => isSameDay(new Date(r.reservation.timeStart), date));
-                const pendingReturns = dayRequests.filter(r => r.reservation.status === 'approved' && !r.status.startsWith('returned'));
+                const dayRequests = visibleRequests.filter(r => isSameDay(new Date(r.reservation.timeStart), date));
+                const pendingReturns = dayRequests.filter(r => ACTIVE_RESERVATION_STATUSES.includes(r.reservation.status) && !r.status.startsWith('returned'));
                 const pendingApprovals = dayRequests.filter(r => r.reservation.status === 'pending');
                 const hasPendingReturns = pendingReturns.length > 0;
                 const hasPendingApprovals = pendingApprovals.length > 0;
@@ -244,7 +253,7 @@ export function ResourceCalendar({ currentUser }: ResourceCalendarProps) {
                         </div>
                       </div>
 
-                      {!isReturned && req.reservation.status === 'approved' && (
+                      {!isReturned && ACTIVE_RESERVATION_STATUSES.includes(req.reservation.status) && (
                         <div className="flex gap-2 mt-2 pt-3 border-t">
                           <Button size="sm" className="w-full bg-green-600 hover:bg-green-700" onClick={() => handleReturnResource(req.id, 'returned_good')}>
                             <CheckCircle className="w-4 h-4 mr-1" /> Mark Returned

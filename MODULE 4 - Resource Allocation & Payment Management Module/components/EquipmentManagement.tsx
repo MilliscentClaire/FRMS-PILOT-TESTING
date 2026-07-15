@@ -177,6 +177,11 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
     ? equipment.filter(e => e.category === forcedCategory)
     : filter === 'all' ? equipment : equipment.filter(e => e.category === filter);
     
+  // Stats always scoped to the user's visible set (before search/condition/location filters)
+  const scopedEquipment = forcedCategory
+    ? equipment.filter(e => e.category === forcedCategory)
+    : equipment;
+
   if (conditionFilter !== 'all') {
     filtered = filtered.filter(e => e.condition === conditionFilter);
   }
@@ -255,12 +260,12 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
         )}
       </div>
 
-      {/* Summary */}
+      {/* Summary — scoped to user's visible items */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card><CardHeader className="pb-3"><CardTitle className="text-sm text-gray-600">Total Items</CardTitle></CardHeader><CardContent><div className="text-2xl font-semibold">{equipment.length}</div><p className="text-xs text-gray-500 mt-1">Equipment types</p></CardContent></Card>
-        <Card><CardHeader className="pb-3"><CardTitle className="text-sm text-gray-600">Total Units</CardTitle></CardHeader><CardContent><div className="text-2xl font-semibold">{equipment.reduce((s, e) => s + e.quantity, 0)}</div><p className="text-xs text-gray-500 mt-1">Across all items</p></CardContent></Card>
-        <Card><CardHeader className="pb-3"><CardTitle className="text-sm text-gray-600">Low Stock</CardTitle></CardHeader><CardContent><div className="text-2xl font-semibold text-yellow-600">{equipment.filter(e => e.available > 0 && (e.available / e.quantity) < 0.5).length}</div><p className="text-xs text-gray-500 mt-1">Needs attention</p></CardContent></Card>
-        <Card><CardHeader className="pb-3"><CardTitle className="text-sm text-gray-600">Out of Stock</CardTitle></CardHeader><CardContent><div className="text-2xl font-semibold text-red-600">{equipment.filter(e => e.available === 0).length}</div><p className="text-xs text-gray-500 mt-1">Unavailable</p></CardContent></Card>
+        <Card><CardHeader className="pb-3"><CardTitle className="text-sm text-gray-600">Total Items</CardTitle></CardHeader><CardContent><div className="text-2xl font-semibold">{scopedEquipment.length}</div><p className="text-xs text-gray-500 mt-1">Equipment types</p></CardContent></Card>
+        <Card><CardHeader className="pb-3"><CardTitle className="text-sm text-gray-600">Total Units</CardTitle></CardHeader><CardContent><div className="text-2xl font-semibold">{scopedEquipment.reduce((s, e) => s + e.quantity, 0)}</div><p className="text-xs text-gray-500 mt-1">Across all items</p></CardContent></Card>
+        <Card><CardHeader className="pb-3"><CardTitle className="text-sm text-gray-600">Low Stock</CardTitle></CardHeader><CardContent><div className="text-2xl font-semibold text-yellow-600">{scopedEquipment.filter(e => e.available > 0 && (e.available / e.quantity) < 0.5).length}</div><p className="text-xs text-gray-500 mt-1">Needs attention</p></CardContent></Card>
+        <Card><CardHeader className="pb-3"><CardTitle className="text-sm text-gray-600">Out of Stock</CardTitle></CardHeader><CardContent><div className="text-2xl font-semibold text-red-600">{scopedEquipment.filter(e => e.available === 0).length}</div><p className="text-xs text-gray-500 mt-1">Unavailable</p></CardContent></Card>
       </div>
 
       {/* Technical Staff Info Banner */}
@@ -465,7 +470,41 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                     })()}
                   </td>
                   <td className="py-3 px-2">
-                    <Badge className={`${condInfo.color} text-white text-xs`}>{condInfo.label}</Badge>
+                    {(() => {
+                      const itemReqs = equipmentRequests.filter(req => req.resourceId === item.id);
+                      const damagedCount = itemReqs.filter(req => req.status === 'returned_damaged').reduce((s, r) => s + r.quantityRequested, 0);
+                      const overdueCount = itemReqs.filter(req => {
+                        return new Date(req.reservation.timeEnd) < new Date() && !req.status.startsWith('returned') && req.status !== 'pending';
+                      }).reduce((s, r) => s + r.quantityRequested, 0);
+                      const problemCount = damagedCount + overdueCount;
+                      const goodCount = Math.max(0, item.quantity - problemCount);
+
+                      if (problemCount === 0) {
+                        return <Badge className={`${condInfo.color} text-white text-xs`}>{condInfo.label}</Badge>;
+                      }
+
+                      return (
+                        <div className="flex flex-col gap-0.5">
+                          {goodCount > 0 && <Badge className="bg-green-600 text-white text-[10px] px-1.5 py-0.5 w-fit">{goodCount} Good</Badge>}
+                          {damagedCount > 0 && (
+                            <Badge 
+                              className="bg-red-600 text-white text-[10px] px-1.5 py-0.5 w-fit cursor-pointer hover:bg-red-700"
+                              onClick={() => { setTraceItem(item); setTraceType('damaged'); }}
+                            >
+                              {damagedCount} Damaged
+                            </Badge>
+                          )}
+                          {overdueCount > 0 && (
+                            <Badge 
+                              className="bg-orange-500 text-white text-[10px] px-1.5 py-0.5 w-fit cursor-pointer hover:bg-orange-600"
+                              onClick={() => { setTraceItem(item); setTraceType('overdue'); }}
+                            >
+                              {overdueCount} Overdue
+                            </Badge>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </td>
                   <td className="py-3 px-2 text-xs text-gray-500 hidden md:table-cell">{item.location || '—'}</td>
                   {canEdit && (
