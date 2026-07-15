@@ -56,6 +56,7 @@ const CONDITIONS = [
 
 export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentManagementProps) {
   const [equipment, setEquipment] = useState<DBEquipment[]>([]);
+  const [equipmentRequests, setEquipmentRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValues, setEditValues] = useState<Partial<DBEquipment>>({});
@@ -63,6 +64,12 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
   const [newItem, setNewItem] = useState({ name: '', category: categoryFilter || 'physical', quantity: 1, available: 1, condition: 'good', location: '', notes: '' });
   const [filter, setFilter] = useState(categoryFilter || 'all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [conditionFilter, setConditionFilter] = useState('all');
+  const [locationFilter, setLocationFilter] = useState('all');
+
+  // Traceability states
+  const [traceItem, setTraceItem] = useState<any | null>(null);
+  const [traceType, setTraceType] = useState<'damaged' | 'overdue' | null>(null);
 
   // Role-based access
   const isICTHead = currentUser.role === 'staff' && currentUser.subtype === 'ict_head';
@@ -84,12 +91,25 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
       }
     } catch (e) {
       console.error(e);
-    } finally {
-      setLoading(false);
     }
   };
 
-  useEffect(() => { fetchEquipment(); }, []);
+  const fetchRequests = async () => {
+    try {
+      const res = await fetchWithAuth('/api/equipment-requests');
+      if (res.ok) {
+        const data = await res.json();
+        setEquipmentRequests(Array.isArray(data) ? data : []);
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  useEffect(() => {
+    setLoading(true);
+    Promise.all([fetchEquipment(), fetchRequests()]).finally(() => setLoading(false));
+  }, []);
 
   const handleAdd = async () => {
     if (!newItem.name.trim()) { toast.error('Equipment name is required'); return; }
@@ -157,6 +177,14 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
     ? equipment.filter(e => e.category === forcedCategory)
     : filter === 'all' ? equipment : equipment.filter(e => e.category === filter);
     
+  if (conditionFilter !== 'all') {
+    filtered = filtered.filter(e => e.condition === conditionFilter);
+  }
+
+  if (locationFilter !== 'all') {
+    filtered = filtered.filter(e => e.location === locationFilter);
+  }
+
   if (searchQuery.trim()) {
     const q = searchQuery.toLowerCase();
     filtered = filtered.filter(e => e.name.toLowerCase().includes(q) || (e.location && e.location.toLowerCase().includes(q)));
@@ -259,14 +287,37 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
           </div>
         )}
         
-        <div className="relative w-full sm:w-64 flex-shrink-0">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-500" />
-          <Input 
-            placeholder="Search resources..." 
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-9 h-9"
-          />
+        <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto flex-wrap">
+          {/* Condition Filter */}
+          <Select value={conditionFilter} onValueChange={setConditionFilter}>
+            <SelectTrigger className="h-9 w-full sm:w-40 bg-white"><SelectValue placeholder="All Conditions" /></SelectTrigger>
+            <SelectContent className="bg-white border-zinc-200">
+              <SelectItem value="all">All Conditions</SelectItem>
+              {CONDITIONS.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+
+          {/* Location Filter */}
+          <Select value={locationFilter} onValueChange={setLocationFilter}>
+            <SelectTrigger className="h-9 w-full sm:w-48 bg-white"><SelectValue placeholder="All Locations" /></SelectTrigger>
+            <SelectContent className="bg-white border-zinc-200">
+              <SelectItem value="all">All Locations</SelectItem>
+              {Array.from(new Set(equipment.map(e => e.location).filter(Boolean))).map(loc => (
+                <SelectItem key={loc} value={loc!}>{loc}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          {/* Search bar */}
+          <div className="relative w-full sm:w-64 flex-shrink-0">
+            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-500" />
+            <Input 
+              placeholder="Search resources..." 
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-9 h-9 bg-white"
+            />
+          </div>
         </div>
       </div>
 
@@ -340,7 +391,40 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                   <td className="py-3 px-2">
                     <Badge variant="outline" className="text-xs">{getCategoryLabel(item.category)}</Badge>
                   </td>
-                  <td className="py-3 px-2 text-sm text-center font-medium">{item.quantity}</td>
+                  <td className="py-3 px-2 text-sm text-center">
+                    <div className="font-semibold text-gray-800">{item.quantity}</div>
+                    {(() => {
+                      const itemRequests = equipmentRequests.filter(req => req.resourceId === item.id);
+                      const damagedCount = itemRequests.filter(req => req.status === 'returned_damaged').length;
+                      const overdueRequests = itemRequests.filter(req => {
+                        return new Date(req.reservation.timeEnd) < new Date() && !req.status.startsWith('returned') && req.status !== 'pending';
+                      });
+                      const overdueCount = overdueRequests.reduce((sum, req) => sum + req.quantityRequested, 0);
+                      
+                      if (damagedCount === 0 && overdueCount === 0) return null;
+
+                      return (
+                        <div className="text-[10px] text-gray-500 mt-1 flex flex-col items-center gap-0.5 whitespace-nowrap">
+                          {damagedCount > 0 && (
+                            <span 
+                              className="text-red-600 font-medium cursor-pointer hover:underline"
+                              onClick={() => { setTraceItem(item); setTraceType('damaged'); }}
+                            >
+                              ⚠️ {damagedCount} Damaged
+                            </span>
+                          )}
+                          {overdueCount > 0 && (
+                            <span 
+                              className="text-orange-600 font-medium cursor-pointer hover:underline"
+                              onClick={() => { setTraceItem(item); setTraceType('overdue'); }}
+                            >
+                              ⏳ {overdueCount} Overdue
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </td>
                   <td className="py-3 px-2">
                     <Badge className={`${condInfo.color} text-white text-xs`}>{condInfo.label}</Badge>
                   </td>
@@ -361,6 +445,59 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
           </tbody>
         </table>
       </div>
+
+      {/* Traceability Dialog */}
+      {traceItem && (
+        <Dialog open={!!traceItem} onOpenChange={open => !open && setTraceItem(null)}>
+          <DialogContent className="sm:max-w-[480px] bg-white">
+            <DialogHeader>
+              <DialogTitle className="text-[#C41E3A] flex items-center gap-2">
+                <span>Accountability Trace: {traceItem.name}</span>
+              </DialogTitle>
+              <DialogDescription>
+                Showing users associated with {traceType === 'damaged' ? 'damaged' : 'missing (overdue)'} units of this resource.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3 my-2 max-h-[350px] overflow-y-auto pr-1">
+              {(() => {
+                const itemRequests = equipmentRequests.filter(req => req.resourceId === traceItem.id);
+                const matched = itemRequests.filter(req => {
+                  if (traceType === 'damaged') {
+                    return req.status === 'returned_damaged';
+                  } else {
+                    return new Date(req.reservation.timeEnd) < new Date() && !req.status.startsWith('returned') && req.status !== 'pending';
+                  }
+                });
+
+                if (matched.length === 0) {
+                  return <div className="text-center py-6 text-gray-400">No active trace logs found.</div>;
+                }
+
+                return matched.map(req => (
+                  <div key={req.id} className="p-3 border rounded-lg bg-zinc-50 space-y-1 text-xs text-zinc-600">
+                    <div className="flex justify-between font-semibold text-zinc-950">
+                      <span>User: {req.reservation?.user?.name || 'Unknown'}</span>
+                      <span className="text-rose-600">Qty: {req.quantityRequested}</span>
+                    </div>
+                    <div className="text-zinc-500">Email: {req.reservation?.user?.email || '—'}</div>
+                    <div className="text-zinc-500">Event: {req.reservation?.purpose || '—'}</div>
+                    <div className="text-zinc-500">Facility: {req.reservation?.facility?.name || '—'}</div>
+                    <div className="text-zinc-500">
+                      Timeframe: {new Date(req.reservation?.timeStart).toLocaleDateString()} - {new Date(req.reservation?.timeEnd).toLocaleDateString()}
+                    </div>
+                    <div className="pt-1 mt-1 border-t text-[10px] text-zinc-400">
+                      Request ID: {req.id}
+                    </div>
+                  </div>
+                ));
+              })()}
+            </div>
+            <DialogFooter>
+              <Button onClick={() => setTraceItem(null)} className="bg-zinc-950 hover:bg-zinc-800 text-white">Close Trace</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }
