@@ -231,7 +231,7 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
             { label: 'Awaiting Verification', val: payments.filter(p => p.paymentStatus === 'pending_verification').length, color: 'text-yellow-600' },
             { label: 'Verified & Confirmed',  val: payments.filter(p => p.paymentStatus === 'verified').length,              color: 'text-green-600' },
             { label: 'Rejected',              val: payments.filter(p => p.paymentStatus === 'rejected').length,              color: 'text-red-600' },
-            { label: 'Overdue / Unpaid',      val: payments.filter(p => p.paymentStatus === 'unpaid' && isDeadlinePassed(p.paymentDeadline)).length, color: 'text-red-800' },
+            { label: 'Overdue / Unpaid',      val: payments.filter(p => p.paymentStatus === 'unpaid').length, color: 'text-red-800' },
           ].map(s => (
             <Card key={s.label}>
               <CardHeader className="pb-2">

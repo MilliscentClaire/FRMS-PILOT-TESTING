@@ -52,13 +52,21 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
     fetchBookings();
   }, []);
 
-  const pendingRequests = requests.filter(r => r.status === 'pending');
-  const approvedRequests = requests.filter(r => r.status === 'approved');
-  const rejectedRequests = requests.filter(r => r.status === 'rejected');
-
   const isVPAdmin = currentUser.subtype === 'vp_administration';
   const isGBMO = currentUser.subtype === 'gbmo' || !currentUser.subtype; // fallback for unset admin
   const isAccountantStaff = currentUser.role === 'staff' && currentUser.subtype === 'accountant';
+
+  const filteredRequests = requests.filter(r => {
+    if (isAccountantStaff) {
+      // Accountant only sees requests with an 'accountant' workflow stage (guests/external)
+      return r.workflowStages?.some((s: any) => s.roleType === 'accountant');
+    }
+    return true;
+  });
+
+  const pendingRequests = filteredRequests.filter(r => r.status === 'pending');
+  const approvedRequests = filteredRequests.filter(r => r.status === 'approved');
+  const rejectedRequests = filteredRequests.filter(r => r.status === 'rejected');
 
   // Get the approval stage relevant to the current admin subtype
   const getMyStage = (request: any) => {
@@ -637,7 +645,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
         </TabsContent>
 
         <TabsContent value="all" className="space-y-4">
-          {requests.map(request => (
+          {filteredRequests.map(request => (
             <RequestCard key={request.id} request={request} />
           ))}
         </TabsContent>
