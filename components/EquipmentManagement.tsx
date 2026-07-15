@@ -51,8 +51,10 @@ const CONDITIONS = [
   { value: 'good', label: 'Good', color: 'bg-green-500' },
   { value: 'fair', label: 'Fair', color: 'bg-yellow-500' },
   { value: 'needs_repair', label: 'Needs Repair', color: 'bg-orange-500' },
+  { value: 'beyond_repair', label: 'Beyond Repair', color: 'bg-red-700' },
   { value: 'out_of_service', label: 'Out of Service', color: 'bg-red-500' },
   { value: 'missing', label: 'Missing', color: 'bg-gray-500' },
+  { value: 'untraceable', label: 'Untraceable', color: 'bg-gray-700' },
 ];
 
 export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentManagementProps) {
@@ -153,6 +155,34 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
         fetchEquipment();
       }
     } catch (e) { toast.error('Failed to update'); }
+  };
+
+  // Resolve a traced request: update request status + optionally update item condition
+  const resolveRequest = async (reqId: string, newReqStatus: string, newItemCondition?: string) => {
+    try {
+      const res = await fetchWithAuth('/api/equipment-requests', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: reqId, status: newReqStatus }),
+      });
+      if (res.ok) {
+        // Optionally update the resource item's condition too
+        if (newItemCondition && traceItem) {
+          await fetchWithAuth('/api/resources', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: traceItem.id, condition: newItemCondition }),
+          });
+          fetchEquipment();
+        }
+        toast.success('Status updated and trace resolved.');
+        fetchRequests();
+      } else {
+        toast.error('Failed to update status');
+      }
+    } catch (e) {
+      toast.error('Network error');
+    }
   };
 
   const handleDelete = async (id: string, name: string) => {
@@ -607,31 +637,60 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                     <div className="text-zinc-500">
                       Timeframe: {new Date(req.reservation?.timeStart).toLocaleDateString()} - {new Date(req.reservation?.timeEnd).toLocaleDateString()}
                     </div>
-                    <div className="flex gap-2 pt-2 mt-2 border-t justify-between items-center">
+                    <div className="pt-2 mt-2 border-t space-y-2">
                       <span className="text-[9px] text-zinc-400">ID: {req.id}</span>
-                      <Button 
-                        size="sm"
-                        className="h-6 text-[10px] bg-green-600 hover:bg-green-700 text-white"
-                        onClick={async () => {
-                          try {
-                            const res = await fetchWithAuth('/api/equipment-requests', {
-                              method: 'PATCH',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({ id: req.id, status: 'returned_good' })
-                            });
-                            if (res.ok) {
-                              toast.success('Resource successfully marked as returned (Good) and resolved!');
-                              fetchRequests();
-                            } else {
-                              toast.error('Failed to update status');
-                            }
-                          } catch (e) {
-                            toast.error('Network error');
-                          }
-                        }}
-                      >
-                        Mark as Returned (Resolve)
-                      </Button>
+
+                      {traceType === 'damaged' ? (
+                        /* Damaged items: classify how bad the damage is */
+                        <div>
+                          <p className="text-[10px] font-semibold text-zinc-500 mb-1.5 uppercase tracking-wide">Resolve damage as:</p>
+                          <div className="flex gap-1.5 flex-wrap">
+                            <Button
+                              size="sm" className="h-6 text-[10px] bg-green-600 hover:bg-green-700 text-white px-2"
+                              onClick={() => resolveRequest(req.id, 'returned_good')}
+                            >
+                              ✓ Returned &amp; OK
+                            </Button>
+                            <Button
+                              size="sm" variant="outline" className="h-6 text-[10px] border-orange-400 text-orange-700 hover:bg-orange-50 px-2"
+                              onClick={() => resolveRequest(req.id, 'repair_needed', 'needs_repair')}
+                            >
+                              🔧 Needs Repair
+                            </Button>
+                            <Button
+                              size="sm" variant="outline" className="h-6 text-[10px] border-red-700 text-red-800 hover:bg-red-50 px-2"
+                              onClick={() => resolveRequest(req.id, 'beyond_repair', 'beyond_repair')}
+                            >
+                              ✖ Beyond Repair
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        /* Overdue/missing items: resolve, confirm missing, or mark untraceable */
+                        <div>
+                          <p className="text-[10px] font-semibold text-zinc-500 mb-1.5 uppercase tracking-wide">Resolve overdue as:</p>
+                          <div className="flex gap-1.5 flex-wrap">
+                            <Button
+                              size="sm" className="h-6 text-[10px] bg-green-600 hover:bg-green-700 text-white px-2"
+                              onClick={() => resolveRequest(req.id, 'returned_good')}
+                            >
+                              ✓ Returned (Resolved)
+                            </Button>
+                            <Button
+                              size="sm" variant="outline" className="h-6 text-[10px] border-orange-400 text-orange-700 hover:bg-orange-50 px-2"
+                              onClick={() => resolveRequest(req.id, 'confirmed_missing', 'missing')}
+                            >
+                              ⚠ Confirmed Missing
+                            </Button>
+                            <Button
+                              size="sm" variant="outline" className="h-6 text-[10px] border-gray-600 text-gray-700 hover:bg-gray-100 px-2"
+                              onClick={() => resolveRequest(req.id, 'untraceable', 'untraceable')}
+                            >
+                              🚫 Untraceable
+                            </Button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 ));
