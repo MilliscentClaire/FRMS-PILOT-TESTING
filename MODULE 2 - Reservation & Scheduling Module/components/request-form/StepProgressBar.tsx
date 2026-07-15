@@ -53,7 +53,9 @@ export function StepProgressBar({ steps, currentStep, highestReached, onStepClic
                 aria-current={isCurrent ? 'step' : undefined}
                 title={!canClick && step.id > highestReached + 1 ? 'Complete previous steps first' : step.name}
               >
-                {isCompleted ? <Check className="w-5 h-5" /> : step.id}
+                <span className="flex items-center justify-center w-full h-full leading-none translate-y-[1px]">
+                  {isCompleted ? <Check className="w-5 h-5" /> : step.id}
+                </span>
               </button>
 
               <div className="mt-2 text-center hidden sm:block">
