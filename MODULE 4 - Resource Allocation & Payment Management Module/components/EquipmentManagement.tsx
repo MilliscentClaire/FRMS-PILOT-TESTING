@@ -64,7 +64,10 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValues, setEditValues] = useState<Partial<DBEquipment>>({});
   const [isAddOpen, setIsAddOpen] = useState(false);
-  const [newItem, setNewItem] = useState({ name: '', category: categoryFilter || 'physical', quantity: 1, available: 1, condition: 'good', location: '', notes: '' });
+  const [newItem, setNewItem] = useState({ 
+    name: '', category: categoryFilter || 'physical', quantity: 1, available: 1, condition: 'good', location: '', notes: '',
+    breakdown: { good: 1, fair: 0, needs_repair: 0, damaged: 0, missing: 0 } as Record<string, number>
+  });
   const [filter, setFilter] = useState(categoryFilter || 'all');
   const [searchQuery, setSearchQuery] = useState('');
   const [conditionFilter, setConditionFilter] = useState('all');
@@ -118,15 +121,30 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
 
   const handleAdd = async () => {
     if (!newItem.name.trim()) { toast.error('Equipment name is required'); return; }
+
+    const totalQty = (newItem.breakdown.good || 0) + (newItem.breakdown.fair || 0) + 
+                     (newItem.breakdown.needs_repair || 0) + (newItem.breakdown.damaged || 0) + 
+                     (newItem.breakdown.missing || 0);
+
+    const available = (newItem.breakdown.good || 0) + (newItem.breakdown.fair || 0);
+    
+    if (totalQty === 0) {
+      toast.error('Total quantity from breakdown must be greater than 0'); return;
+    }
+
     try {
+      const { breakdown, ...cleanValues } = newItem as any;
       const res = await fetchWithAuth('/api/resources', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newItem),
+        body: JSON.stringify({ ...cleanValues, quantity: totalQty, available }),
       });
       if (res.ok) {
         toast.success(`"${newItem.name}" added to inventory`);
-        setNewItem({ name: '', category: 'other', quantity: 1, available: 1, condition: 'good', location: '', notes: '' });
+        setNewItem({ 
+          name: '', category: 'other', quantity: 1, available: 1, condition: 'good', location: '', notes: '',
+          breakdown: { good: 1, fair: 0, needs_repair: 0, damaged: 0, missing: 0 }
+        });
         setIsAddOpen(false);
         fetchEquipment();
       } else {
@@ -314,12 +332,34 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                   {isICTHead && <p className="text-xs text-blue-600 mt-1">ICT Head can only add ICT category items.</p>}
                 </div>
                 <div className="grid grid-cols-2 gap-4">
-                  <div><Label>Total Qty</Label><Input type="number" min="1" value={newItem.quantity} onChange={e => setNewItem(p => ({...p, quantity: parseInt(e.target.value)||1, available: parseInt(e.target.value)||1}))} /></div>
-                  <div><Label>Condition</Label>
-                    <Select value={newItem.condition} onValueChange={v => setNewItem(p => ({...p, condition: v}))}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>{CONDITIONS.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}</SelectContent>
-                    </Select>
+                  <div className="col-span-2">
+                    <Label>Condition Breakdown</Label>
+                    <div className="bg-white rounded-lg border border-zinc-200 p-3 mt-1">
+                      <div className="grid grid-cols-5 gap-2">
+                        {(['good', 'fair', 'needs_repair', 'damaged', 'missing'] as const).map(key => (
+                          <div key={key}>
+                            <Label className="text-[10px] capitalize text-gray-500">{key.replace('_', ' ')}</Label>
+                            <Input
+                              type="number" min="0"
+                              value={newItem.breakdown[key] || 0}
+                              onChange={e => setNewItem(p => ({
+                                ...p, 
+                                breakdown: { ...p.breakdown, [key]: parseInt(e.target.value) || 0 }
+                              }))}
+                              className="h-8 mt-1 text-center"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex justify-between items-center mt-2">
+                        <p className="text-[10px] text-gray-500 font-medium">
+                          Total Qty: {(newItem.breakdown.good||0)+(newItem.breakdown.fair||0)+(newItem.breakdown.needs_repair||0)+(newItem.breakdown.damaged||0)+(newItem.breakdown.missing||0)}
+                        </p>
+                        <p className="text-[10px] text-green-700 font-medium">
+                          ✓ Available: {(newItem.breakdown.good||0)+(newItem.breakdown.fair||0)}
+                        </p>
+                      </div>
+                    </div>
                   </div>
                 </div>
                 <div><Label>Location</Label><Input value={newItem.location} onChange={e => setNewItem(p => ({...p, location: e.target.value}))} placeholder="e.g. AV Storage Room" /></div>
