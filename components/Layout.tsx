@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Menu, Home, FileText, Calendar, CheckSquare, BarChart3, Users, LogOut, Ban, ClipboardList, BookOpen, UserCircle, DollarSign, Package, ChevronLeft, ChevronRight, LayoutDashboard, UserCheck } from 'lucide-react';
+import { Menu, Home, FileText, Calendar, CheckSquare, BarChart3, Users, LogOut, Ban, ClipboardList, BookOpen, UserCircle, DollarSign, Package, ChevronLeft, ChevronRight, LayoutDashboard, UserCheck, Building2 } from 'lucide-react';
 import { Button } from './ui/button';
 import { Sheet, SheetContent, SheetTrigger, SheetTitle, SheetDescription } from './ui/sheet';
 import type { User, Page } from '../App';
@@ -57,6 +57,7 @@ export function Layout({
     { id: 'calendar',            label: 'Calendar',              icon: Calendar,       roles: ['student', 'faculty', 'staff', 'admin', 'guest'] },
     { id: 'approvals',           label: 'Approvals',             icon: CheckSquare,    roles: ['faculty', 'admin'] },
     { id: 'bookings',            label: 'All Bookings',          icon: BookOpen,       roles: ['admin'] },
+    { id: 'facilities',          label: 'Facility Management',   icon: Building2,      roles: ['admin'] },
     // SRS 3.1.5: GBMO oversees; Accountant verifies payments; guest submits proof. Now also for fundraising students/faculty.
     { id: 'payments',            label: 'Payments',              icon: DollarSign,     roles: ['admin', 'guest', 'staff', 'student', 'faculty'] },
     // SRS 2.1.3: Inventory management — admin only (or technical staff)
@@ -98,11 +99,12 @@ export function Layout({
     }
 
     if (currentUser.role === 'admin') {
-      // GBMO sees payments too; VP Admin and others do not
+      // GBMO sees payments + facility management; VP Admin and others do not
       if (currentUser.subtype === 'gbmo') {
-        return item.roles.includes('admin'); // gbmo sees all admin items incl. payments
+        return item.roles.includes('admin'); // gbmo sees all admin items
       }
-      return !['payments'].includes(item.id) && item.roles.includes('admin');
+      // Non-GBMO admins: hide payments and facility management
+      return !['payments', 'facilities'].includes(item.id) && item.roles.includes('admin');
     }
 
     if (currentUser.role === 'guest') {

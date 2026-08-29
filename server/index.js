@@ -199,6 +199,138 @@ app.get('/api/facilities', async (req, res) => {
   }
 });
 
+// PATCH /api/facilities - Update facility fields
+app.patch('/api/facilities', authenticateToken, async (req, res) => {
+  try {
+    const { id, name, type, capacity, isAvailable } = req.body;
+    if (!id) return res.status(400).json({ error: 'Facility ID is required' });
+
+    const updateData = {};
+    if (name !== undefined) updateData.name = name;
+    if (type !== undefined) updateData.type = type;
+    if (capacity !== undefined) updateData.capacity = capacity;
+    if (isAvailable !== undefined) updateData.isAvailable = isAvailable;
+
+    const facility = await prisma.facility.update({
+      where: { id },
+      data: updateData,
+    });
+    res.json(facility);
+  } catch (error) {
+    console.error('PATCH /api/facilities error:', error);
+    if (error.code === 'P2025') return res.status(404).json({ error: 'Facility not found' });
+    res.status(500).json({ error: 'Failed to update facility' });
+  }
+});
+
+// DELETE /api/facilities - Soft-delete (default) or hard-delete
+app.delete('/api/facilities', authenticateToken, async (req, res) => {
+  try {
+    const { id, hard } = req.body || {};
+    if (!id) return res.status(400).json({ error: 'Facility ID is required' });
+
+    if (hard) {
+      const reservationCount = await prisma.reservation.count({ where: { facilityId: id } });
+      if (reservationCount > 0) {
+        return res.status(409).json({
+          error: 'Cannot permanently delete facility with existing reservations. Use soft-delete instead.',
+          reservationCount,
+        });
+      }
+      await prisma.blockedDate.deleteMany({ where: { facilityId: id } });
+      await prisma.facility.delete({ where: { id } });
+      return res.json({ message: 'Facility permanently deleted' });
+    }
+
+    // Soft-delete: set isAvailable = false
+    const facility = await prisma.facility.update({
+      where: { id },
+      data: { isAvailable: false },
+    });
+    res.json(facility);
+  } catch (error) {
+    console.error('DELETE /api/facilities error:', error);
+    if (error.code === 'P2025') return res.status(404).json({ error: 'Facility not found' });
+    res.status(500).json({ error: 'Failed to delete facility' });
+  }
+});
+
+// GET /api/facilities/analytics - Facility utilization & booking frequency
+app.get('/api/facilities/analytics', authenticateToken, async (req, res) => {
+  try {
+    const facilities = await prisma.facility.findMany({ orderBy: { name: 'asc' } });
+
+    // Get all reservations with facility info
+    const reservations = await prisma.reservation.findMany({
+      select: {
+        id: true,
+        facilityId: true,
+        status: true,
+        timeStart: true,
+        timeEnd: true,
+        createdAt: true,
+      },
+    });
+
+    // Per-facility stats
+    const facilityStats = facilities.map(f => {
+      const facilityBookings = reservations.filter(r => r.facilityId === f.id);
+      const approved = facilityBookings.filter(r => r.status === 'approved' || r.status === 'confirmed' || r.status === 'completed');
+      const totalHours = approved.reduce((sum, r) => {
+        const hours = (new Date(r.timeEnd).getTime() - new Date(r.timeStart).getTime()) / (1000 * 60 * 60);
+        return sum + Math.max(0, hours);
+      }, 0);
+
+      return {
+        facilityId: f.id,
+        facilityName: f.name,
+        facilityType: f.type,
+        isAvailable: f.isAvailable,
+        capacity: f.capacity,
+        totalBookings: facilityBookings.length,
+        approvedBookings: approved.length,
+        rejectedBookings: facilityBookings.filter(r => r.status === 'rejected').length,
+        pendingBookings: facilityBookings.filter(r => r.status === 'pending').length,
+        totalBookedHours: Math.round(totalHours * 10) / 10,
+        approvalRate: facilityBookings.length > 0
+          ? Math.round((approved.length / facilityBookings.length) * 100)
+          : 0,
+      };
+    });
+
+    // Monthly breakdown (last 6 months)
+    const monthlyData = [];
+    const now = new Date();
+    for (let i = 5; i >= 0; i--) {
+      const monthStart = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const monthEnd = new Date(now.getFullYear(), now.getMonth() - i + 1, 0, 23, 59, 59);
+      const monthBookings = reservations.filter(r => {
+        const created = new Date(r.createdAt);
+        return created >= monthStart && created <= monthEnd;
+      });
+      monthlyData.push({
+        month: monthStart.toLocaleString('default', { month: 'short', year: 'numeric' }),
+        bookings: monthBookings.length,
+        approved: monthBookings.filter(r => r.status === 'approved' || r.status === 'confirmed' || r.status === 'completed').length,
+      });
+    }
+
+    res.json({
+      facilityStats,
+      monthlyData,
+      summary: {
+        totalFacilities: facilities.length,
+        activeFacilities: facilities.filter(f => f.isAvailable).length,
+        totalBookings: reservations.length,
+        totalBookedHours: facilityStats.reduce((sum, f) => sum + f.totalBookedHours, 0),
+      },
+    });
+  } catch (error) {
+    console.error('GET /api/facilities/analytics error:', error);
+    res.status(500).json({ error: 'Failed to fetch analytics' });
+  }
+});
+
 // ============================================================
 // BOOKINGS (Reservations) ROUTES - matches frontend API calls
 // ============================================================

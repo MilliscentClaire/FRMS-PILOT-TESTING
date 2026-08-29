@@ -12,6 +12,7 @@ import { FacultyApprovals } from "./components/FacultyApprovals";
 import { Reports } from "./components/Reports";
 import { UserManagement } from "./components/UserManagement";
 import { FacilityBlocking } from "./components/FacilityBlocking";
+import { FacilityManagement } from "./components/FacilityManagement";
 import { EquipmentManagement } from "./components/EquipmentManagement";
 import { RequestTracking } from "./components/RequestTracking";
 import { AllBookings } from "./components/AllBookings";
@@ -118,7 +119,8 @@ export type Page =
   | "profile"
   | "payments"
   | "equipment"
-  | "equipment-dashboard";
+  | "equipment-dashboard"
+  | "facilities";
 
 // Sample notifications data for demonstration
 const generateSampleNotifications = (
@@ -409,6 +411,11 @@ function App() {
           } />
           <Route path="/reports" element={<Reports currentUser={currentUser} />} />
           <Route path="/users" element={<UserManagement currentUser={currentUser} />} />
+          <Route path="/facilities" element={
+            (currentUser.role === 'admin' && currentUser.subtype === 'gbmo')
+              ? <FacilityManagement currentUser={currentUser} />
+              : <Navigate to="/dashboard" replace />
+          } />
           <Route path="/blocking" element={<FacilityBlocking currentUser={currentUser} />} />
           <Route path="/tracking" element={<RequestTracking currentUser={currentUser} />} />
           <Route path="/bookings" element={<AllBookings currentUser={currentUser} />} />

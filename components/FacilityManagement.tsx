@@ -1,0 +1,832 @@
+import { fetchWithAuth, apiFetch } from '../lib/apiClient';
+import { useState, useEffect } from 'react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
+import { Button } from './ui/button';
+import { Input } from './ui/input';
+import { Label } from './ui/label';
+import { Badge } from './ui/badge';
+import { Switch } from './ui/switch';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
+import {
+  Building2, Plus, Edit2, Trash2, Search, TrendingUp, Users, Clock, CheckCircle,
+  XCircle, BarChart3, AlertTriangle, ToggleLeft, ToggleRight, RefreshCw
+} from 'lucide-react';
+import { toast } from 'sonner';
+import {
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip,
+  ResponsiveContainer, PieChart, Pie, Cell, Legend
+} from 'recharts';
+import type { User } from '../App';
+
+// ── Types ────────────────────────────────────────────────────────────────
+interface Facility {
+  id: string;
+  name: string;
+  type: string;
+  capacity: number;
+  isAvailable: boolean;
+  createdAt: string;
+}
+
+interface FacilityStat {
+  facilityId: string;
+  facilityName: string;
+  facilityType: string;
+  isAvailable: boolean;
+  capacity: number;
+  totalBookings: number;
+  approvedBookings: number;
+  rejectedBookings: number;
+  pendingBookings: number;
+  totalBookedHours: number;
+  approvalRate: number;
+}
+
+interface MonthlyData {
+  month: string;
+  bookings: number;
+  approved: number;
+}
+
+interface AnalyticsData {
+  facilityStats: FacilityStat[];
+  monthlyData: MonthlyData[];
+  summary: {
+    totalFacilities: number;
+    activeFacilities: number;
+    totalBookings: number;
+    totalBookedHours: number;
+  };
+}
+
+interface FacilityManagementProps {
+  currentUser: User;
+}
+
+// ── Constants ────────────────────────────────────────────────────────────
+const FACILITY_TYPES = [
+  { value: 'sports', label: 'Sports Facility' },
+  { value: 'events', label: 'Events Venue' },
+  { value: 'academic', label: 'Academic Space' },
+];
+
+const TYPE_COLORS: Record<string, string> = {
+  sports: 'bg-blue-500/10 text-blue-700 border-blue-200',
+  events: 'bg-purple-500/10 text-purple-700 border-purple-200',
+  academic: 'bg-emerald-500/10 text-emerald-700 border-emerald-200',
+};
+
+const CHART_COLORS = ['#e11d48', '#8b5cf6', '#0ea5e9', '#10b981', '#f59e0b', '#6366f1'];
+
+// ── Component ────────────────────────────────────────────────────────────
+export function FacilityManagement({ currentUser }: FacilityManagementProps) {
+  // Data state
+  const [facilities, setFacilities] = useState<Facility[]>([]);
+  const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [analyticsLoading, setAnalyticsLoading] = useState(true);
+
+  // UI state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [activeTab, setActiveTab] = useState('facilities');
+
+  // Dialog state
+  const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isEditOpen, setIsEditOpen] = useState(false);
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const [selectedFacility, setSelectedFacility] = useState<Facility | null>(null);
+
+  // Form state
+  const [formData, setFormData] = useState({ name: '', type: 'sports', capacity: 0 });
+  const [saving, setSaving] = useState(false);
+
+  // ── Data Loading ─────────────────────────────────────────────────────
+  const fetchFacilities = async () => {
+    try {
+      const res = await fetchWithAuth('/api/facilities');
+      const data = await res.json();
+      if (Array.isArray(data)) setFacilities(data);
+    } catch (err) {
+      console.error('Failed to load facilities', err);
+      toast.error('Failed to load facilities');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchAnalytics = async () => {
+    try {
+      const res = await fetchWithAuth('/api/facilities/analytics');
+      if (res.ok) {
+        const data = await res.json();
+        setAnalytics(data);
+      }
+    } catch (err) {
+      console.error('Failed to load analytics', err);
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchFacilities();
+    fetchAnalytics();
+  }, []);
+
+  // ── Filtering ────────────────────────────────────────────────────────
+  const filteredFacilities = facilities.filter(f => {
+    const matchesSearch = f.name.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesType = typeFilter === 'all' || f.type === typeFilter;
+    const matchesStatus = statusFilter === 'all'
+      || (statusFilter === 'active' && f.isAvailable)
+      || (statusFilter === 'inactive' && !f.isAvailable);
+    return matchesSearch && matchesType && matchesStatus;
+  });
+
+  // ── CRUD Handlers ────────────────────────────────────────────────────
+  const handleAdd = async () => {
+    if (!formData.name.trim()) {
+      toast.error('Facility name is required');
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await apiFetch('/api/facilities', {
+        method: 'POST',
+        body: { name: formData.name.trim(), type: formData.type, capacity: Number(formData.capacity) || 0 },
+      });
+      if (res.ok) {
+        toast.success('Facility created successfully');
+        setIsAddOpen(false);
+        setFormData({ name: '', type: 'sports', capacity: 0 });
+        await fetchFacilities();
+        await fetchAnalytics();
+      } else {
+        const err = await res.json();
+        toast.error(err.error || 'Failed to create facility');
+      }
+    } catch (err) {
+      toast.error('Failed to create facility');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleEdit = async () => {
+    if (!selectedFacility) return;
+    if (!formData.name.trim()) {
+      toast.error('Facility name is required');
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await apiFetch('/api/facilities', {
+        method: 'PATCH',
+        body: {
+          id: selectedFacility.id,
+          name: formData.name.trim(),
+          type: formData.type,
+          capacity: Number(formData.capacity) || 0,
+        },
+      });
+      if (res.ok) {
+        toast.success('Facility updated successfully');
+        setIsEditOpen(false);
+        setSelectedFacility(null);
+        await fetchFacilities();
+        await fetchAnalytics();
+      } else {
+        const err = await res.json();
+        toast.error(err.error || 'Failed to update facility');
+      }
+    } catch (err) {
+      toast.error('Failed to update facility');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggleAvailability = async (facility: Facility) => {
+    try {
+      const res = await apiFetch('/api/facilities', {
+        method: 'PATCH',
+        body: { id: facility.id, isAvailable: !facility.isAvailable },
+      });
+      if (res.ok) {
+        toast.success(`${facility.name} ${facility.isAvailable ? 'deactivated' : 'reactivated'}`);
+        await fetchFacilities();
+        await fetchAnalytics();
+      } else {
+        const err = await res.json();
+        toast.error(err.error || 'Failed to update facility');
+      }
+    } catch (err) {
+      toast.error('Failed to toggle facility status');
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!selectedFacility) return;
+    setSaving(true);
+    try {
+      const res = await apiFetch('/api/facilities', {
+        method: 'DELETE',
+        body: { id: selectedFacility.id, hard: true },
+      });
+      if (res.ok) {
+        toast.success('Facility permanently deleted');
+        setIsDeleteOpen(false);
+        setSelectedFacility(null);
+        await fetchFacilities();
+        await fetchAnalytics();
+      } else {
+        const err = await res.json();
+        // If conflict (has reservations), offer soft-delete instead
+        if (res.status === 409) {
+          toast.error(`Cannot permanently delete — ${err.reservationCount} reservation(s) linked. Deactivating instead.`);
+          await handleToggleAvailability(selectedFacility);
+          setIsDeleteOpen(false);
+          setSelectedFacility(null);
+        } else {
+          toast.error(err.error || 'Failed to delete facility');
+        }
+      }
+    } catch (err) {
+      toast.error('Failed to delete facility');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openEdit = (facility: Facility) => {
+    setSelectedFacility(facility);
+    setFormData({ name: facility.name, type: facility.type, capacity: facility.capacity });
+    setIsEditOpen(true);
+  };
+
+  const openDelete = (facility: Facility) => {
+    setSelectedFacility(facility);
+    setIsDeleteOpen(true);
+  };
+
+  // ── Analytics chart data ─────────────────────────────────────────────
+  const typeDistribution = FACILITY_TYPES.map(t => ({
+    name: t.label,
+    value: facilities.filter(f => f.type === t.value).length,
+  })).filter(d => d.value > 0);
+
+  // ── Render ───────────────────────────────────────────────────────────
+  return (
+    <div className="space-y-6">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+            <Building2 className="w-7 h-7 text-rose-600" />
+            Facility Management
+          </h1>
+          <p className="text-gray-500 mt-1">Manage all campus facilities, availability, and view utilization analytics.</p>
+        </div>
+        <Button
+          onClick={() => { setFormData({ name: '', type: 'sports', capacity: 0 }); setIsAddOpen(true); }}
+          className="bg-rose-600 hover:bg-rose-700 text-white shadow-md"
+        >
+          <Plus className="w-4 h-4 mr-2" />
+          Add Facility
+        </Button>
+      </div>
+
+      {/* Tabs: Facilities | Analytics */}
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList className="bg-white border shadow-sm">
+          <TabsTrigger value="facilities" className="data-[state=active]:bg-rose-50 data-[state=active]:text-rose-700">
+            <Building2 className="w-4 h-4 mr-2" />
+            Facilities
+          </TabsTrigger>
+          <TabsTrigger value="analytics" className="data-[state=active]:bg-rose-50 data-[state=active]:text-rose-700">
+            <BarChart3 className="w-4 h-4 mr-2" />
+            Analytics
+          </TabsTrigger>
+        </TabsList>
+
+        {/* ═══════════ FACILITIES TAB ═══════════ */}
+        <TabsContent value="facilities" className="mt-4 space-y-4">
+          {/* Summary Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <Card className="border-l-4 border-l-rose-500">
+              <CardContent className="pt-4 pb-3 px-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Total Facilities</p>
+                    <p className="text-2xl font-bold text-gray-900 mt-1">{facilities.length}</p>
+                  </div>
+                  <Building2 className="w-8 h-8 text-rose-400" />
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="border-l-4 border-l-green-500">
+              <CardContent className="pt-4 pb-3 px-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Active</p>
+                    <p className="text-2xl font-bold text-green-700 mt-1">{facilities.filter(f => f.isAvailable).length}</p>
+                  </div>
+                  <CheckCircle className="w-8 h-8 text-green-400" />
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="border-l-4 border-l-amber-500">
+              <CardContent className="pt-4 pb-3 px-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Inactive</p>
+                    <p className="text-2xl font-bold text-amber-700 mt-1">{facilities.filter(f => !f.isAvailable).length}</p>
+                  </div>
+                  <XCircle className="w-8 h-8 text-amber-400" />
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="border-l-4 border-l-blue-500">
+              <CardContent className="pt-4 pb-3 px-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Total Capacity</p>
+                    <p className="text-2xl font-bold text-blue-700 mt-1">{facilities.reduce((sum, f) => sum + f.capacity, 0).toLocaleString()}</p>
+                  </div>
+                  <Users className="w-8 h-8 text-blue-400" />
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Filters */}
+          <Card>
+            <CardContent className="py-3 px-4">
+              <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                  <Input
+                    placeholder="Search facilities..."
+                    value={searchQuery}
+                    onChange={e => setSearchQuery(e.target.value)}
+                    className="pl-9"
+                  />
+                </div>
+                <Select value={typeFilter} onValueChange={setTypeFilter}>
+                  <SelectTrigger className="w-[180px]">
+                    <SelectValue placeholder="All Types" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Types</SelectItem>
+                    {FACILITY_TYPES.map(t => (
+                      <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                  <SelectTrigger className="w-[160px]">
+                    <SelectValue placeholder="All Status" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Status</SelectItem>
+                    <SelectItem value="active">Active</SelectItem>
+                    <SelectItem value="inactive">Inactive</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Button variant="outline" size="sm" onClick={() => { fetchFacilities(); fetchAnalytics(); }}>
+                  <RefreshCw className="w-4 h-4" />
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Facilities Table */}
+          <Card>
+            <CardContent className="p-0">
+              {loading ? (
+                <div className="flex items-center justify-center py-16 text-gray-400">
+                  <RefreshCw className="w-5 h-5 animate-spin mr-2" />
+                  Loading facilities...
+                </div>
+              ) : filteredFacilities.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-16 text-gray-400">
+                  <Building2 className="w-10 h-10 mb-2" />
+                  <p className="font-medium">No facilities found</p>
+                  <p className="text-sm">Try adjusting your search or filters.</p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <thead>
+                      <tr className="border-b bg-gray-50/80">
+                        <th className="text-left py-3 px-4 font-semibold text-xs uppercase tracking-wider text-gray-500">Name</th>
+                        <th className="text-left py-3 px-4 font-semibold text-xs uppercase tracking-wider text-gray-500">Type</th>
+                        <th className="text-center py-3 px-4 font-semibold text-xs uppercase tracking-wider text-gray-500">Capacity</th>
+                        <th className="text-center py-3 px-4 font-semibold text-xs uppercase tracking-wider text-gray-500">Status</th>
+                        <th className="text-center py-3 px-4 font-semibold text-xs uppercase tracking-wider text-gray-500">Available</th>
+                        <th className="text-right py-3 px-4 font-semibold text-xs uppercase tracking-wider text-gray-500">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {filteredFacilities.map(facility => (
+                        <tr key={facility.id} className="hover:bg-gray-50/60 transition-colors">
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-3">
+                              <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${facility.isAvailable ? 'bg-rose-50 text-rose-600' : 'bg-gray-100 text-gray-400'}`}>
+                                <Building2 className="w-4 h-4" />
+                              </div>
+                              <div>
+                                <p className="font-semibold text-gray-900 text-sm">{facility.name}</p>
+                                <p className="text-xs text-gray-400">ID: {facility.id.substring(0, 8)}...</p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <Badge variant="outline" className={`text-xs ${TYPE_COLORS[facility.type] || 'bg-gray-100 text-gray-600'}`}>
+                              {FACILITY_TYPES.find(t => t.value === facility.type)?.label || facility.type}
+                            </Badge>
+                          </td>
+                          <td className="py-3 px-4 text-center">
+                            <span className="font-semibold text-gray-700">{facility.capacity.toLocaleString()}</span>
+                          </td>
+                          <td className="py-3 px-4 text-center">
+                            <Badge className={facility.isAvailable
+                              ? 'bg-green-100 text-green-700 border-green-200 hover:bg-green-100'
+                              : 'bg-red-100 text-red-700 border-red-200 hover:bg-red-100'
+                            }>
+                              {facility.isAvailable ? 'Active' : 'Inactive'}
+                            </Badge>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="flex items-center justify-center">
+                              <Switch
+                                checked={facility.isAvailable}
+                                onCheckedChange={() => handleToggleAvailability(facility)}
+                                className="data-[state=checked]:bg-green-600"
+                              />
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <div className="flex items-center justify-end gap-1">
+                              <Button variant="ghost" size="sm" onClick={() => openEdit(facility)} className="text-blue-600 hover:text-blue-800 hover:bg-blue-50">
+                                <Edit2 className="w-4 h-4" />
+                              </Button>
+                              <Button variant="ghost" size="sm" onClick={() => openDelete(facility)} className="text-red-500 hover:text-red-700 hover:bg-red-50">
+                                <Trash2 className="w-4 h-4" />
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+          <p className="text-xs text-gray-400 text-right">
+            Showing {filteredFacilities.length} of {facilities.length} facilities
+          </p>
+        </TabsContent>
+
+        {/* ═══════════ ANALYTICS TAB ═══════════ */}
+        <TabsContent value="analytics" className="mt-4 space-y-6">
+          {analyticsLoading ? (
+            <div className="flex items-center justify-center py-16 text-gray-400">
+              <RefreshCw className="w-5 h-5 animate-spin mr-2" />
+              Loading analytics...
+            </div>
+          ) : analytics ? (
+            <>
+              {/* Summary Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <Card className="bg-gradient-to-br from-rose-50 to-white border-rose-100">
+                  <CardContent className="pt-4 pb-3 px-4">
+                    <p className="text-xs font-semibold text-rose-500 uppercase tracking-wider">Total Facilities</p>
+                    <p className="text-3xl font-bold text-gray-900 mt-1">{analytics.summary.totalFacilities}</p>
+                  </CardContent>
+                </Card>
+                <Card className="bg-gradient-to-br from-green-50 to-white border-green-100">
+                  <CardContent className="pt-4 pb-3 px-4">
+                    <p className="text-xs font-semibold text-green-600 uppercase tracking-wider">Active Facilities</p>
+                    <p className="text-3xl font-bold text-gray-900 mt-1">{analytics.summary.activeFacilities}</p>
+                  </CardContent>
+                </Card>
+                <Card className="bg-gradient-to-br from-blue-50 to-white border-blue-100">
+                  <CardContent className="pt-4 pb-3 px-4">
+                    <p className="text-xs font-semibold text-blue-600 uppercase tracking-wider">Total Bookings</p>
+                    <p className="text-3xl font-bold text-gray-900 mt-1">{analytics.summary.totalBookings}</p>
+                  </CardContent>
+                </Card>
+                <Card className="bg-gradient-to-br from-purple-50 to-white border-purple-100">
+                  <CardContent className="pt-4 pb-3 px-4">
+                    <p className="text-xs font-semibold text-purple-600 uppercase tracking-wider">Total Booked Hours</p>
+                    <p className="text-3xl font-bold text-gray-900 mt-1">{analytics.summary.totalBookedHours.toLocaleString()}</p>
+                  </CardContent>
+                </Card>
+              </div>
+
+              {/* Charts Row */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* Bookings Per Facility */}
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <TrendingUp className="w-4 h-4 text-rose-500" />
+                      Bookings Per Facility
+                    </CardTitle>
+                    <CardDescription>Total bookings count by facility</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {analytics.facilityStats.length > 0 ? (
+                      <ResponsiveContainer width="100%" height={280}>
+                        <BarChart data={analytics.facilityStats} layout="vertical" margin={{ left: 20, right: 20 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                          <XAxis type="number" tick={{ fontSize: 12 }} />
+                          <YAxis
+                            type="category"
+                            dataKey="facilityName"
+                            width={120}
+                            tick={{ fontSize: 11 }}
+                          />
+                          <RechartsTooltip
+                            contentStyle={{ borderRadius: 8, border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}
+                          />
+                          <Bar dataKey="totalBookings" name="Total" fill="#e11d48" radius={[0, 4, 4, 0]} />
+                          <Bar dataKey="approvedBookings" name="Approved" fill="#10b981" radius={[0, 4, 4, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    ) : (
+                      <p className="text-gray-400 text-center py-12">No booking data available</p>
+                    )}
+                  </CardContent>
+                </Card>
+
+                {/* Facility Type Distribution */}
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <BarChart3 className="w-4 h-4 text-purple-500" />
+                      Facility Type Distribution
+                    </CardTitle>
+                    <CardDescription>Breakdown by facility type</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {typeDistribution.length > 0 ? (
+                      <ResponsiveContainer width="100%" height={280}>
+                        <PieChart>
+                          <Pie
+                            data={typeDistribution}
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={55}
+                            outerRadius={95}
+                            paddingAngle={4}
+                            dataKey="value"
+                            label={({ name, value }) => `${name}: ${value}`}
+                            labelLine={{ strokeWidth: 1 }}
+                          >
+                            {typeDistribution.map((_, index) => (
+                              <Cell key={`cell-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
+                            ))}
+                          </Pie>
+                          <RechartsTooltip />
+                          <Legend verticalAlign="bottom" height={36} />
+                        </PieChart>
+                      </ResponsiveContainer>
+                    ) : (
+                      <p className="text-gray-400 text-center py-12">No facilities available</p>
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
+
+              {/* Monthly Booking Frequency */}
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-blue-500" />
+                    Monthly Booking Frequency
+                  </CardTitle>
+                  <CardDescription>Booking trends over the last 6 months</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {analytics.monthlyData.length > 0 ? (
+                    <ResponsiveContainer width="100%" height={260}>
+                      <BarChart data={analytics.monthlyData} margin={{ left: 0, right: 20 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                        <XAxis dataKey="month" tick={{ fontSize: 12 }} />
+                        <YAxis tick={{ fontSize: 12 }} />
+                        <RechartsTooltip
+                          contentStyle={{ borderRadius: 8, border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}
+                        />
+                        <Bar dataKey="bookings" name="Total Bookings" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="approved" name="Approved" fill="#10b981" radius={[4, 4, 0, 0]} />
+                        <Legend />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <p className="text-gray-400 text-center py-12">No monthly data available</p>
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Per-Facility Utilization Table */}
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <BarChart3 className="w-4 h-4 text-emerald-500" />
+                    Facility Utilization Details
+                  </CardTitle>
+                  <CardDescription>Detailed booking statistics per facility</CardDescription>
+                </CardHeader>
+                <CardContent className="p-0">
+                  <div className="overflow-x-auto">
+                    <table className="w-full">
+                      <thead>
+                        <tr className="border-b bg-gray-50/80">
+                          <th className="text-left py-3 px-4 font-semibold text-xs uppercase tracking-wider text-gray-500">Facility</th>
+                          <th className="text-center py-3 px-4 font-semibold text-xs uppercase tracking-wider text-gray-500">Total</th>
+                          <th className="text-center py-3 px-4 font-semibold text-xs uppercase tracking-wider text-gray-500">Approved</th>
+                          <th className="text-center py-3 px-4 font-semibold text-xs uppercase tracking-wider text-gray-500">Pending</th>
+                          <th className="text-center py-3 px-4 font-semibold text-xs uppercase tracking-wider text-gray-500">Rejected</th>
+                          <th className="text-center py-3 px-4 font-semibold text-xs uppercase tracking-wider text-gray-500">Hours Booked</th>
+                          <th className="text-center py-3 px-4 font-semibold text-xs uppercase tracking-wider text-gray-500">Approval Rate</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y">
+                        {analytics.facilityStats.map(stat => (
+                          <tr key={stat.facilityId} className="hover:bg-gray-50/60 transition-colors">
+                            <td className="py-3 px-4">
+                              <div className="flex items-center gap-2">
+                                <span className={`w-2 h-2 rounded-full ${stat.isAvailable ? 'bg-green-500' : 'bg-red-400'}`} />
+                                <span className="font-medium text-sm text-gray-900">{stat.facilityName}</span>
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 text-center font-semibold text-gray-700">{stat.totalBookings}</td>
+                            <td className="py-3 px-4 text-center text-green-600 font-medium">{stat.approvedBookings}</td>
+                            <td className="py-3 px-4 text-center text-amber-600 font-medium">{stat.pendingBookings}</td>
+                            <td className="py-3 px-4 text-center text-red-500 font-medium">{stat.rejectedBookings}</td>
+                            <td className="py-3 px-4 text-center text-gray-700">{stat.totalBookedHours}h</td>
+                            <td className="py-3 px-4 text-center">
+                              <div className="flex items-center justify-center gap-2">
+                                <div className="w-16 bg-gray-200 rounded-full h-2">
+                                  <div
+                                    className="bg-rose-500 h-2 rounded-full transition-all"
+                                    style={{ width: `${Math.min(stat.approvalRate, 100)}%` }}
+                                  />
+                                </div>
+                                <span className="text-xs font-semibold text-gray-600">{stat.approvalRate}%</span>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </CardContent>
+              </Card>
+            </>
+          ) : (
+            <div className="text-center py-16 text-gray-400">
+              <BarChart3 className="w-10 h-10 mx-auto mb-2" />
+              <p>Unable to load analytics data</p>
+            </div>
+          )}
+        </TabsContent>
+      </Tabs>
+
+      {/* ═══════════ ADD DIALOG ═══════════ */}
+      <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Plus className="w-5 h-5 text-rose-600" />
+              Add New Facility
+            </DialogTitle>
+            <DialogDescription>Create a new campus facility.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="add-name">Facility Name</Label>
+              <Input
+                id="add-name"
+                placeholder="e.g., Sports Palace"
+                value={formData.name}
+                onChange={e => setFormData(prev => ({ ...prev, name: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="add-type">Type</Label>
+              <Select value={formData.type} onValueChange={v => setFormData(prev => ({ ...prev, type: v }))}>
+                <SelectTrigger id="add-type">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {FACILITY_TYPES.map(t => (
+                    <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="add-capacity">Capacity</Label>
+              <Input
+                id="add-capacity"
+                type="number"
+                min={0}
+                placeholder="0"
+                value={formData.capacity}
+                onChange={e => setFormData(prev => ({ ...prev, capacity: Number(e.target.value) || 0 }))}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsAddOpen(false)} disabled={saving}>Cancel</Button>
+            <Button onClick={handleAdd} disabled={saving} className="bg-rose-600 hover:bg-rose-700 text-white">
+              {saving ? 'Creating...' : 'Create Facility'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ═══════════ EDIT DIALOG ═══════════ */}
+      <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Edit2 className="w-5 h-5 text-blue-600" />
+              Edit Facility
+            </DialogTitle>
+            <DialogDescription>Update facility details.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-name">Facility Name</Label>
+              <Input
+                id="edit-name"
+                value={formData.name}
+                onChange={e => setFormData(prev => ({ ...prev, name: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-type">Type</Label>
+              <Select value={formData.type} onValueChange={v => setFormData(prev => ({ ...prev, type: v }))}>
+                <SelectTrigger id="edit-type">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {FACILITY_TYPES.map(t => (
+                    <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-capacity">Capacity</Label>
+              <Input
+                id="edit-capacity"
+                type="number"
+                min={0}
+                value={formData.capacity}
+                onChange={e => setFormData(prev => ({ ...prev, capacity: Number(e.target.value) || 0 }))}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsEditOpen(false)} disabled={saving}>Cancel</Button>
+            <Button onClick={handleEdit} disabled={saving} className="bg-blue-600 hover:bg-blue-700 text-white">
+              {saving ? 'Saving...' : 'Save Changes'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ═══════════ DELETE CONFIRMATION DIALOG ═══════════ */}
+      <Dialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-red-600">
+              <AlertTriangle className="w-5 h-5" />
+              Delete Facility
+            </DialogTitle>
+            <DialogDescription>
+              Are you sure you want to permanently delete <strong>{selectedFacility?.name}</strong>?
+              If there are existing reservations, the facility will be deactivated instead.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsDeleteOpen(false)} disabled={saving}>Cancel</Button>
+            <Button onClick={handleDelete} disabled={saving} className="bg-red-600 hover:bg-red-700 text-white">
+              {saving ? 'Deleting...' : 'Delete'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

@@ -48,6 +48,14 @@ export const createFacilitySchema = z.object({
   capacity: z.number().int().min(0).optional().default(0),
 });
 
+export const updateFacilitySchema = z.object({
+  id: z.string().min(1, 'Facility ID is required'),
+  name: z.string().min(1).optional(),
+  type: z.string().min(1).optional(),
+  capacity: z.number().int().min(0).optional(),
+  isAvailable: z.boolean().optional(),
+});
+
 // Equipment Validation
 export const createEquipmentSchema = z.object({
   name: z.string().min(1, 'Equipment name is required'),
