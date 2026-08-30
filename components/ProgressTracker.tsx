@@ -1,21 +1,24 @@
-import { Check, Clock, X, Circle } from 'lucide-react';
-import type { ApprovalStageData } from '../App';
+import { Check, Clock, X, Circle } from "lucide-react";
+import type { ApprovalStageData } from "../App";
 
 interface ProgressTrackerProps {
   stages: ApprovalStageData[];
-  variant?: 'compact' | 'detailed';
+  variant?: "compact" | "detailed";
 }
 
-export function ProgressTracker({ stages, variant = 'compact' }: ProgressTrackerProps) {
+export function ProgressTracker({
+  stages,
+  variant = "compact",
+}: ProgressTrackerProps) {
   const getStageIcon = (status: string) => {
     switch (status) {
-      case 'approved':
+      case "approved":
         return <Check className="w-4 h-4" />;
-      case 'rejected':
+      case "rejected":
         return <X className="w-4 h-4" />;
-      case 'pending':
+      case "pending":
         return <Clock className="w-4 h-4" />;
-      case 'waiting':
+      case "waiting":
         return <Circle className="w-3 h-3" />;
       default:
         return <Circle className="w-3 h-3" />;
@@ -24,66 +27,71 @@ export function ProgressTracker({ stages, variant = 'compact' }: ProgressTracker
 
   const getStageColor = (status: string) => {
     switch (status) {
-      case 'approved':
-        return 'bg-green-500 text-white border-green-500';
-      case 'rejected':
-        return 'bg-red-500 text-white border-red-500';
-      case 'pending':
-        return 'bg-yellow-500 text-white border-yellow-500';
-      case 'waiting':
-        return 'bg-gray-200 text-gray-500 border-gray-300';
+      case "approved":
+        return "bg-green-500 text-white border-green-500";
+      case "rejected":
+        return "bg-red-500 text-white border-red-500";
+      case "pending":
+        return "bg-yellow-500 text-white border-yellow-500";
+      case "waiting":
+        return "bg-gray-200 text-gray-500 border-gray-300";
       default:
-        return 'bg-gray-200 text-gray-500 border-gray-300';
+        return "bg-gray-200 text-gray-500 border-gray-300";
     }
   };
 
   const getStatusLabel = (status: string) => {
     switch (status) {
-      case 'approved':
-        return 'Approved';
-      case 'rejected':
-        return 'Rejected';
-      case 'pending':
-        return 'Pending';
-      case 'waiting':
-        return 'Waiting';
+      case "approved":
+        return "Approved";
+      case "rejected":
+        return "Rejected";
+      case "pending":
+        return "Pending";
+      case "waiting":
+        return "Waiting";
       default:
-        return 'Waiting';
+        return "Waiting";
     }
   };
 
   const getStatusEmoji = (status: string) => {
     switch (status) {
-      case 'approved':
-        return '✅';
-      case 'rejected':
-        return '❌';
-      case 'pending':
-        return '🟡';
-      case 'waiting':
-        return '⚪';
+      case "approved":
+        return "";
+      case "rejected":
+        return "";
+      case "pending":
+        return "🟡";
+      case "waiting":
+        return "";
       default:
-        return '⚪';
+        return "";
     }
   };
 
-  if (variant === 'compact') {
+  if (variant === "compact") {
     return (
       <div className="space-y-2">
         <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 sm:gap-1 text-xs">
           {stages.map((stage, index) => (
-            <div key={stage.id || stage.stageOrder} className="flex flex-col sm:flex-row sm:items-center gap-1">
+            <div
+              key={stage.id || stage.stageOrder}
+              className="flex flex-col sm:flex-row sm:items-center gap-1"
+            >
               <span className="font-medium text-gray-700">
                 {stage.stageOrder}. {stage.stageName}:
               </span>
               <div className="flex items-center gap-1 ml-4 sm:ml-0">
                 <span>{getStatusEmoji(stage.status)}</span>
-                <span className={`
-                  ${stage.status === 'approved' ? 'text-green-700' : ''}
-                  ${stage.status === 'rejected' ? 'text-red-700' : ''}
-                  ${stage.status === 'pending' ? 'text-yellow-700' : ''}
-                  ${stage.status === 'waiting' ? 'text-gray-500' : ''}
-                `}>
+                <span
+                  className={`
+ ${stage.status === "approved" ? "text-green-700" : ""}
+ ${stage.status === "rejected" ? "text-red-700" : ""}
+ ${stage.status === "pending" ? "text-yellow-700" : ""}
+ ${stage.status === "waiting" ? "text-gray-500" : ""}
+ `}
+                >
                   {getStatusLabel(stage.status)}
                 </span>
                 {index < stages.length - 1 && (
@@ -107,14 +115,18 @@ export function ProgressTracker({ stages, variant = 'compact' }: ProgressTracker
       <div className="overflow-x-auto pb-2">
         <div className="relative flex items-start min-w-max">
           {stages.map((stage, index) => (
-            <div key={stage.id || stage.stageOrder} className="flex flex-col items-center relative" style={{ minWidth: '80px', maxWidth: '100px' }}>
+            <div
+              key={stage.id || stage.stageOrder}
+              className="flex flex-col items-center relative"
+              style={{ minWidth: "80px", maxWidth: "100px" }}
+            >
               {/* Connector line to the right (except last) */}
               {index < stages.length - 1 && (
                 <div
                   className={`absolute top-5 left-1/2 w-full h-0.5 transition-colors ${
-                    stage.status === 'approved' ? 'bg-green-400' : 'bg-gray-200'
+                    stage.status === "approved" ? "bg-green-400" : "bg-gray-200"
                   }`}
-                  style={{ transform: 'translateX(0)' }}
+                  style={{ transform: "translateX(0)" }}
                 />
               )}
               {/* Circle — positioned above the line */}
@@ -125,7 +137,9 @@ export function ProgressTracker({ stages, variant = 'compact' }: ProgressTracker
               </div>
               {/* Label below circle */}
               <div className="mt-2 text-center px-1 w-full">
-                <p className={`text-[10px] font-medium leading-tight break-words ${stage.status === 'waiting' ? 'text-gray-400' : 'text-gray-900'}`}>
+                <p
+                  className={`text-[10px] font-medium leading-tight break-words ${stage.status === "waiting" ? "text-gray-400" : "text-gray-900"}`}
+                >
                   {stage.stageName}
                 </p>
               </div>
@@ -137,30 +151,36 @@ export function ProgressTracker({ stages, variant = 'compact' }: ProgressTracker
       {/* Stage Details */}
       <div className="space-y-2">
         {stages.map((stage) => (
-          <div key={stage.id || stage.stageOrder} className="flex items-start gap-2 text-sm">
+          <div
+            key={stage.id || stage.stageOrder}
+            className="flex items-start gap-2 text-sm"
+          >
             <div
               className={`
-                w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0
-                ${getStageColor(stage.status)}
-              `}
+ w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0
+ ${getStageColor(stage.status)}
+ `}
             >
               {getStageIcon(stage.status)}
             </div>
             <div className="flex-1">
               <div className="flex items-center gap-2">
                 <span className="font-medium">{stage.stageName}</span>
-                <span className={`
-                  px-2 py-0.5 rounded text-xs
-                  ${stage.status === 'approved' ? 'bg-green-100 text-green-700' : ''}
-                  ${stage.status === 'rejected' ? 'bg-red-100 text-red-700' : ''}
-                  ${stage.status === 'pending' ? 'bg-yellow-100 text-yellow-700' : ''}
-                  ${stage.status === 'waiting' ? 'bg-gray-100 text-gray-600' : ''}
-                `}>
+                <span
+                  className={`
+ px-2 py-0.5 rounded text-xs
+ ${stage.status === "approved" ? "bg-green-100 text-green-700" : ""}
+ ${stage.status === "rejected" ? "bg-red-100 text-red-700" : ""}
+ ${stage.status === "pending" ? "bg-yellow-100 text-yellow-700" : ""}
+ ${stage.status === "waiting" ? "bg-gray-100 text-gray-600" : ""}
+ `}
+                >
                   {getStatusLabel(stage.status)}
                 </span>
               </div>
               <p className="text-xs text-gray-600 mt-0.5">
-                {stage.approverRole} {stage.approverName && `- ${stage.approverName}`}
+                {stage.approverRole}{" "}
+                {stage.approverName && `- ${stage.approverName}`}
               </p>
               {stage.approvedAt && (
                 <p className="text-xs text-gray-500 mt-1">

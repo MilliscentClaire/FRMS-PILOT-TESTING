@@ -14,7 +14,10 @@
     { "source": "/api/equipment", "destination": "/api/equipment" },
     { "source": "/api/blocked-dates", "destination": "/api/blocked-dates" },
     { "source": "/api/payments", "destination": "/api/payments" },
+    { "source": "/api/payments/(.*)", "destination": "/api/payments" },
     { "source": "/api/users", "destination": "/api/users" },
+    { "source": "/api/resources", "destination": "/api/resources" },
+    { "source": "/api/resources/(.*)", "destination": "/api/resources" },
     { "source": "/api/adviser", "destination": "/api/bookings" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]

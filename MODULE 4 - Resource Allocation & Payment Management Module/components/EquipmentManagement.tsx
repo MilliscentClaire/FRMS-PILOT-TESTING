@@ -19,6 +19,9 @@ interface DBEquipment {
   category: string;
   quantity: number;
   available: number;
+  damagedQuantity?: number;
+  underRepairQuantity?: number;
+  unrepairableQuantity?: number;
   condition: string;
   location: string | null;
   notes: string | null;
@@ -76,6 +79,11 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
   // Traceability states
   const [traceItem, setTraceItem] = useState<any | null>(null);
   const [traceType, setTraceType] = useState<'damaged' | 'overdue' | null>(null);
+  // Damage Reporting states
+  const [damageItem, setDamageItem] = useState<DBEquipment | null>(null);
+  const [damageUnderRepair, setDamageUnderRepair] = useState('');
+  const [damageUnrepairable, setDamageUnrepairable] = useState('');
+  const [repairQty, setRepairQty] = useState('');
   // Per-request quantity splits: { [reqId]: { returned_good: 10, repair_needed: 5, ... } }
   const [splitQtys, setSplitQtys] = useState<Record<string, Record<string, number>>>();
 
@@ -656,6 +664,21 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                   {canEdit && (
                     <td className="py-3 pl-2 pr-4 text-right">
                       <div className="flex justify-end gap-1">
+                        {/* Report Damage Button */}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          title="Report Damage"
+                          onClick={() => {
+                            setDamageItem(item);
+                            setDamageUnderRepair(String(item.underRepairQuantity || 0));
+                            setDamageUnrepairable(String(item.unrepairableQuantity || 0));
+                            setRepairQty('');
+                          }}
+                          className="h-7 px-2 text-orange-500 hover:bg-orange-50"
+                        >
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                        </Button>
                         <Button variant="ghost" size="sm" onClick={() => { setEditingId(item.id); setEditValues({ category: item.category, quantity: item.quantity, available: item.available, condition: item.condition, location: item.location || '', notes: item.notes || '' }); }} className="h-7 px-2 text-[#C41E3A] hover:bg-rose-50"><Edit2 className="w-3.5 h-3.5" /></Button>
                         {canAdd && (
                           <Button variant="ghost" size="sm" onClick={() => handleDelete(item.id, item.name)} className="h-7 px-2 text-red-400 hover:bg-red-50"><Trash2 className="w-3.5 h-3.5" /></Button>
@@ -777,6 +800,144 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
           </DialogContent>
         </Dialog>
       )}
+
+      {/* Report Damage Dialog */}
+      <Dialog open={!!damageItem} onOpenChange={open => !open && setDamageItem(null)}>
+        <DialogContent className="sm:max-w-[480px] bg-white">
+          <DialogHeader>
+            <DialogTitle className="text-orange-600 flex items-center gap-2">
+              <AlertTriangle className="w-5 h-5" /> Report Damage: {damageItem?.name}
+            </DialogTitle>
+            <DialogDescription>
+              Update how many units are currently on repair or unrepairable. Available stock will be recalculated automatically.
+            </DialogDescription>
+          </DialogHeader>
+
+          {damageItem && (
+            <div className="space-y-4 py-2">
+              {/* Summary */}
+              <div className="grid grid-cols-3 gap-3 text-center text-sm">
+                <div className="bg-green-50 border border-green-100 rounded-lg p-2">
+                  <p className="text-xs text-gray-500">Total Stock</p>
+                  <p className="font-bold text-green-700">{damageItem.quantity}</p>
+                </div>
+                <div className="bg-orange-50 border border-orange-100 rounded-lg p-2">
+                  <p className="text-xs text-gray-500">On Repair</p>
+                  <p className="font-bold text-orange-600">{damageItem.underRepairQuantity || 0}</p>
+                </div>
+                <div className="bg-red-50 border border-red-100 rounded-lg p-2">
+                  <p className="text-xs text-gray-500">Unrepairable</p>
+                  <p className="font-bold text-red-600">{damageItem.unrepairableQuantity || 0}</p>
+                </div>
+              </div>
+
+              {/* Report Damage Fields */}
+              <div className="p-3 bg-orange-50 border border-orange-200 rounded-lg space-y-3">
+                <p className="text-sm font-semibold text-orange-800">📋 Update Damage Status</p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <Label className="text-xs">On Repair (units)</Label>
+                    <Input
+                      type="number" min="0" max={damageItem.quantity}
+                      value={damageUnderRepair}
+                      onChange={e => setDamageUnderRepair(e.target.value)}
+                      className="h-8 mt-1"
+                      placeholder="0"
+                    />
+                    <p className="text-[10px] text-orange-600 mt-0.5">Temporarily unavailable — will return when repaired</p>
+                  </div>
+                  <div>
+                    <Label className="text-xs">Unrepairable (units)</Label>
+                    <Input
+                      type="number" min="0" max={damageItem.quantity}
+                      value={damageUnrepairable}
+                      onChange={e => setDamageUnrepairable(e.target.value)}
+                      className="h-8 mt-1"
+                      placeholder="0"
+                    />
+                    <p className="text-[10px] text-red-600 mt-0.5">Permanently lost — will reduce total stock</p>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  className="bg-orange-600 hover:bg-orange-700 text-white w-full"
+                  onClick={async () => {
+                    try {
+                      const res = await fetchWithAuth('/api/resources', {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          id: damageItem.id,
+                          action: 'report_damage',
+                          underRepairQuantity: parseInt(damageUnderRepair) || 0,
+                          unrepairableQuantity: parseInt(damageUnrepairable) || 0,
+                        }),
+                      });
+                      if (res.ok) {
+                        toast.success('Damage status updated. Available stock recalculated.');
+                        setDamageItem(null);
+                        fetchEquipment();
+                      } else {
+                        const err = await res.json();
+                        toast.error(err.error || 'Failed to update damage');
+                      }
+                    } catch { toast.error('Network error'); }
+                  }}
+                >
+                  Apply Damage Report
+                </Button>
+              </div>
+
+              {/* Mark Repaired Section */}
+              {(damageItem.underRepairQuantity || 0) > 0 && (
+                <div className="p-3 bg-green-50 border border-green-200 rounded-lg space-y-3">
+                  <p className="text-sm font-semibold text-green-800">✅ Mark as Repaired (Restore to Available)</p>
+                  <div className="flex items-end gap-2">
+                    <div className="flex-1">
+                      <Label className="text-xs">Units Repaired</Label>
+                      <Input
+                        type="number" min="1" max={damageItem.underRepairQuantity}
+                        value={repairQty}
+                        onChange={e => setRepairQty(e.target.value)}
+                        className="h-8 mt-1"
+                        placeholder={`Max: ${damageItem.underRepairQuantity}`}
+                      />
+                    </div>
+                    <Button
+                      size="sm"
+                      className="bg-green-600 hover:bg-green-700 text-white"
+                      disabled={!repairQty || parseInt(repairQty) <= 0}
+                      onClick={async () => {
+                        try {
+                          const res = await fetchWithAuth('/api/resources', {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              id: damageItem.id,
+                              action: 'mark_repaired',
+                              repairedQuantity: parseInt(repairQty),
+                            }),
+                          });
+                          if (res.ok) {
+                            toast.success(`${repairQty} units marked as repaired and returned to available stock!`);
+                            setDamageItem(null);
+                            fetchEquipment();
+                          } else {
+                            const err = await res.json();
+                            toast.error(err.error || 'Failed to mark repaired');
+                          }
+                        } catch { toast.error('Network error'); }
+                      }}
+                    >
+                      Restore Stock
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

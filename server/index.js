@@ -187,75 +187,8 @@ app.post('/api/users', async (req, res) => {
   }
 });
 // ============================================================
-// FACILITY ROUTES
-// ============================================================
-
-app.get('/api/facilities', async (req, res) => {
-  try {
-    const facilities = await prisma.facility.findMany({ orderBy: { name: 'asc' } });
-    res.json(facilities);
-  } catch (error) {
-    res.status(500).json({ error: 'Internal server error' });
-  }
-});
-
-// PATCH /api/facilities - Update facility fields
-app.patch('/api/facilities', authenticateToken, async (req, res) => {
-  try {
-    const { id, name, type, capacity, isAvailable } = req.body;
-    if (!id) return res.status(400).json({ error: 'Facility ID is required' });
-
-    const updateData = {};
-    if (name !== undefined) updateData.name = name;
-    if (type !== undefined) updateData.type = type;
-    if (capacity !== undefined) updateData.capacity = capacity;
-    if (isAvailable !== undefined) updateData.isAvailable = isAvailable;
-
-    const facility = await prisma.facility.update({
-      where: { id },
-      data: updateData,
-    });
-    res.json(facility);
-  } catch (error) {
-    console.error('PATCH /api/facilities error:', error);
-    if (error.code === 'P2025') return res.status(404).json({ error: 'Facility not found' });
-    res.status(500).json({ error: 'Failed to update facility' });
-  }
-});
-
-// DELETE /api/facilities - Soft-delete (default) or hard-delete
-app.delete('/api/facilities', authenticateToken, async (req, res) => {
-  try {
-    const { id, hard } = req.body || {};
-    if (!id) return res.status(400).json({ error: 'Facility ID is required' });
-
-    if (hard) {
-      const reservationCount = await prisma.reservation.count({ where: { facilityId: id } });
-      if (reservationCount > 0) {
-        return res.status(409).json({
-          error: 'Cannot permanently delete facility with existing reservations. Use soft-delete instead.',
-          reservationCount,
-        });
-      }
-      await prisma.blockedDate.deleteMany({ where: { facilityId: id } });
-      await prisma.facility.delete({ where: { id } });
-      return res.json({ message: 'Facility permanently deleted' });
-    }
-
-    // Soft-delete: set isAvailable = false
-    const facility = await prisma.facility.update({
-      where: { id },
-      data: { isAvailable: false },
-    });
-    res.json(facility);
-  } catch (error) {
-    console.error('DELETE /api/facilities error:', error);
-    if (error.code === 'P2025') return res.status(404).json({ error: 'Facility not found' });
-    res.status(500).json({ error: 'Failed to delete facility' });
-  }
-});
-
 // GET /api/facilities/analytics - Facility utilization & booking frequency
+// IMPORTANT: must be registered BEFORE GET /api/facilities to avoid route conflict
 app.get('/api/facilities/analytics', authenticateToken, async (req, res) => {
   try {
     const facilities = await prisma.facility.findMany({ orderBy: { name: 'asc' } });
@@ -331,6 +264,89 @@ app.get('/api/facilities/analytics', authenticateToken, async (req, res) => {
   }
 });
 
+// GET /api/facilities - List all facilities
+app.get('/api/facilities', async (req, res) => {
+  try {
+    const facilities = await prisma.facility.findMany({ orderBy: { name: 'asc' } });
+    res.json(facilities);
+  } catch (error) {
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// POST /api/facilities - Create a new facility
+app.post('/api/facilities', authenticateToken, async (req, res) => {
+  try {
+    const { name, type, capacity } = req.body;
+    if (!name) return res.status(400).json({ error: 'Facility name is required' });
+    const facility = await prisma.facility.create({
+      data: { name, type: type || 'events', capacity: Number(capacity) || 0 },
+    });
+    res.status(201).json(facility);
+  } catch (error) {
+    console.error('POST /api/facilities error:', error);
+    if (error.code === 'P2002') return res.status(409).json({ error: 'Facility name already exists' });
+    res.status(500).json({ error: 'Failed to create facility' });
+  }
+});
+
+// PATCH /api/facilities - Update facility fields
+app.patch('/api/facilities', authenticateToken, async (req, res) => {
+  try {
+    const { id, name, type, capacity, isAvailable } = req.body;
+    if (!id) return res.status(400).json({ error: 'Facility ID is required' });
+
+    const updateData = {};
+    if (name !== undefined) updateData.name = name;
+    if (type !== undefined) updateData.type = type;
+    if (capacity !== undefined) updateData.capacity = capacity;
+    if (isAvailable !== undefined) updateData.isAvailable = isAvailable;
+
+    const facility = await prisma.facility.update({
+      where: { id },
+      data: updateData,
+    });
+    res.json(facility);
+  } catch (error) {
+    console.error('PATCH /api/facilities error:', error);
+    if (error.code === 'P2025') return res.status(404).json({ error: 'Facility not found' });
+    res.status(500).json({ error: 'Failed to update facility' });
+  }
+});
+
+// DELETE /api/facilities - Soft-delete (default) or hard-delete
+app.delete('/api/facilities', authenticateToken, async (req, res) => {
+  try {
+    const { id, hard } = req.body || {};
+    if (!id) return res.status(400).json({ error: 'Facility ID is required' });
+
+    if (hard) {
+      const reservationCount = await prisma.reservation.count({ where: { facilityId: id } });
+      if (reservationCount > 0) {
+        return res.status(409).json({
+          error: 'Cannot permanently delete facility with existing reservations. Use soft-delete instead.',
+          reservationCount,
+        });
+      }
+      await prisma.blockedDate.deleteMany({ where: { facilityId: id } });
+      await prisma.facility.delete({ where: { id } });
+      return res.json({ message: 'Facility permanently deleted' });
+    }
+
+    // Soft-delete: set isAvailable = false
+    const facility = await prisma.facility.update({
+      where: { id },
+      data: { isAvailable: false },
+    });
+    res.json(facility);
+  } catch (error) {
+    console.error('DELETE /api/facilities error:', error);
+    if (error.code === 'P2025') return res.status(404).json({ error: 'Facility not found' });
+    res.status(500).json({ error: 'Failed to delete facility' });
+  }
+});
+
+
 // ============================================================
 // BOOKINGS (Reservations) ROUTES - matches frontend API calls
 // ============================================================
@@ -343,10 +359,21 @@ app.get('/api/bookings', async (req, res) => {
         user: true,
         facility: true,
         workflowStages: { orderBy: { stageOrder: 'asc' } },
+        resourceRequests: { include: { resource: true } },
+        personnel: true,
+        payments: true,
       },
       orderBy: { createdAt: 'desc' },
     });
-    res.json(reservations);
+    
+    // Map backend relations to frontend-expected format
+    const mappedReservations = reservations.map(r => ({
+      ...r,
+      equipmentNeeded: r.resourceRequests.map(rr => `${rr.resource.name}${rr.quantityRequested > 1 ? `: ${rr.quantityRequested}` : ''}`),
+      personnelNeeded: r.personnel.map(p => p.role),
+    }));
+    
+    res.json(mappedReservations);
   } catch (error) {
     console.error('GET /api/bookings error:', error);
     res.status(500).json({ error: 'Failed to fetch bookings' });
@@ -363,9 +390,23 @@ app.post('/api/bookings', async (req, res) => {
       suspendClasses,
       timeStart,
       timeEnd,
+      dates,
+      dateTimes,
       userEmail,
       facilityName,
       workflowStages,
+      adviserName,
+      adviserEmail,
+      layoutFileUrl,
+      layoutDescription,
+      agreedToGuidelines,
+      programDetails,
+      contactPerson,
+      contactPhone,
+      contactEmail,
+      participants,
+      requestingOrg,
+      requestingDepartment,
     } = req.body;
 
     // Validate required fields
@@ -393,12 +434,48 @@ app.post('/api/bookings', async (req, res) => {
     }
 
     // Build workflow stages data
-    const stagesData = (workflowStages || []).map((stage) => ({
+    let stagesData = (workflowStages || []).map((stage) => ({
       stageOrder: stage.stageOrder,
       stageName: stage.stageName,
       roleType: stage.roleType,
       status: stage.status || 'waiting',
     }));
+
+    // ENFORCE 5-STAGE WORKFLOW ON BACKEND (same for all non-guest users)
+    if (user.role !== 'guest' && activityType !== 'guest') {
+      stagesData = [
+        { stageOrder: 1, stageName: 'Safety Officer (Safety Compliance)', roleType: 'safety-officer', status: 'pending' },
+        { stageOrder: 2, stageName: 'Dean / Department Head', roleType: 'initial-faculty', status: 'waiting' },
+        { stageOrder: 3, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'waiting' },
+        { stageOrder: 4, stageName: 'Grounds and Buildings Superintendent', roleType: 'final-admin', status: 'waiting' },
+        { stageOrder: 5, stageName: 'VP for Administration & Auxiliary Services', roleType: 'vp-admin', status: 'waiting' },
+      ];
+    }
+
+    // GUEST WORKFLOW: 7 stages — No Dean, CFO records initial payment, guest uploads receipt, CFO revalidates, VP final
+    if (user.role === 'guest' || activityType === 'guest') {
+      stagesData = [
+        { stageOrder: 1, stageName: 'Safety Officer (Safety Compliance)', roleType: 'safety-officer', status: 'pending' },
+        { stageOrder: 2, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'waiting' },
+        { stageOrder: 3, stageName: 'Grounds and Buildings Superintendent (Initial Check)', roleType: 'final-admin', status: 'waiting' },
+        { stageOrder: 4, stageName: 'Chief Financial Officer (Records Initial Receipt)', roleType: 'accountant', status: 'waiting' },
+        { stageOrder: 5, stageName: 'Client Receipt Submission', roleType: 'client-receipt-submission', status: 'waiting' },
+        { stageOrder: 6, stageName: 'Financial Officer Re-Validation', roleType: 'accountant-revalidation', status: 'waiting' },
+        { stageOrder: 7, stageName: 'VP for Administration & Auxiliary Services (Final Confirmation)', roleType: 'vp-admin', status: 'waiting' },
+      ];
+    }
+
+    // STUDENT FUNDRAISING WORKFLOW: 6 stages — keeps Dean, adds CFO before VP
+    if (user.role !== 'guest' && activityType !== 'guest' && req.body.isFundraising === true) {
+      stagesData = [
+        { stageOrder: 1, stageName: 'Safety Officer (Safety Compliance)', roleType: 'safety-officer', status: 'pending' },
+        { stageOrder: 2, stageName: 'Dean / Department Head', roleType: 'initial-faculty', status: 'waiting' },
+        { stageOrder: 3, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'waiting' },
+        { stageOrder: 4, stageName: 'Grounds and Buildings Superintendent', roleType: 'final-admin', status: 'waiting' },
+        { stageOrder: 5, stageName: 'Chief Financial Officer (Payment Verification)', roleType: 'accountant', status: 'waiting' },
+        { stageOrder: 6, stageName: 'VP for Administration & Auxiliary Services', roleType: 'vp-admin', status: 'waiting' },
+      ];
+    }
 
     // Build personnel data
     const personnelNeeded = req.body.personnelNeeded || [];
@@ -430,11 +507,26 @@ app.post('/api/bookings', async (req, res) => {
     const reservation = await prisma.reservation.create({
       data: {
         purpose,
+        programDetails: programDetails || null,
         activityType: activityType || 'student',
         expectedAttendees: parseInt(expectedAttendees) || 0,
         suspendClasses: suspendClasses || false,
         timeStart: new Date(timeStart),
         timeEnd: new Date(timeEnd),
+        dates: dates || null,
+        dateTimes: dateTimes || null,
+        adviserName: adviserName || null,
+        adviserEmail: adviserEmail || null,
+        adviserStatus: adviserName ? 'pending' : 'not_required',
+        layoutFileUrl: layoutFileUrl || null,
+        layoutDescription: layoutDescription || null,
+        agreedToGuidelines: agreedToGuidelines || false,
+        requestingOrg: requestingOrg || null,
+        requestingDepartment: requestingDepartment || null,
+        contactPerson: contactPerson || null,
+        contactPhone: contactPhone || null,
+        contactEmail: contactEmail || null,
+        participants: participants || null,
         userId: user.id,
         facilityId: facility.id,
         workflowStages: { create: stagesData },
@@ -598,6 +690,17 @@ app.post('/api/approve', async (req, res) => {
     const reservation = stage.reservation;
     const allStages = reservation.workflowStages;
 
+    // VP Lock Guard: Prevent VP from approving if Stage 6 (Re-Validation) is not yet approved
+    if (stage.roleType === 'vp-admin' && action === 'approve') {
+      const revalidationStage = allStages.find(s => s.roleType === 'accountant-revalidation');
+      if (revalidationStage && revalidationStage.status !== 'approved') {
+        return res.status(403).json({ 
+          error: 'Action Blocked', 
+          details: 'The VP cannot issue final approval until the Financial Officer completes receipt re-validation (Stage 6).' 
+        });
+      }
+    }
+
     if (action === 'approve') {
       await prisma.workflowStage.update({
         where: { id: stageId },
@@ -649,7 +752,7 @@ app.post('/api/approve', async (req, res) => {
         await prisma.notification.create({
           data: {
             type: 'approval',
-            title: 'Request Fully Approved! 🎉',
+            title: 'Request Fully Approved! ',
             message: `Your reservation for "${reservation.facility.name}" has been fully approved!`,
             userId: reservation.userId,
             reservationId: reservation.id,
@@ -1010,10 +1113,47 @@ app.patch('/api/payments', async (req, res) => {
           include: {
             user: { select: { name: true, email: true } },
             facility: { select: { name: true } },
+            workflowStages: { orderBy: { stageOrder: 'asc' } },
           },
         },
       },
     });
+
+    // AUTO-ADVANCE WORKFLOW: If guest just submitted their receipt proof,
+    // auto-approve Stage 5 (client-receipt-submission) and activate Stage 6 (accountant-revalidation)
+    if (data.paymentStatus === 'pending_verification' && payment.reservation) {
+      const stages = payment.reservation.workflowStages || [];
+      const stage5 = stages.find((s) => s.roleType === 'client-receipt-submission');
+      const stage6 = stages.find((s) => s.roleType === 'accountant-revalidation');
+
+      if (stage5 && stage5.status === 'pending') {
+        // Mark Stage 5 as approved (system-gated)
+        await prisma.workflowStage.update({
+          where: { id: stage5.id },
+          data: { status: 'approved', comments: 'Receipt submitted by client.', approvedAt: new Date() }
+        });
+      }
+      if (stage6 && stage6.status === 'waiting') {
+        // Activate Stage 6 for the accountant
+        await prisma.workflowStage.update({
+          where: { id: stage6.id },
+          data: { status: 'pending' }
+        });
+        // Notify all accountant staff to re-validate
+        const accountants = await prisma.user.findMany({ where: { role: 'staff', subtype: 'accountant' } });
+        for (const acc of accountants) {
+          await prisma.notification.create({
+            data: {
+              type: 'pending',
+              title: ' Receipt Re-Validation Required',
+              message: `The guest for "${payment.reservation.facility?.name}" has submitted their copy of the Official Receipt. Please go to Approval Management to cross-check and validate it against the cashier ledger.`,
+              userId: acc.id,
+              reservationId: payment.reservationId
+            }
+          });
+        }
+      }
+    }
 
     // SRS 4.1.2: Alert GBMO staff when client submits payment proof
     if (paymentStatus === 'pending_verification') {
@@ -1083,11 +1223,72 @@ app.post('/api/payments/verify', async (req, res) => {
         where: { id: payment.reservationId },
         data: { status: 'confirmed' },
       });
+
+      // AUTO-ADVANCE WORKFLOW: If the accountant verifies the payment,
+      // it means Stage 6 (accountant-revalidation) is completed!
+      const stages = await prisma.workflowStage.findMany({
+        where: { reservationId: payment.reservationId },
+        orderBy: { stageOrder: 'asc' }
+      });
+      
+      const stage6 = stages.find((s) => s.roleType === 'accountant-revalidation');
+      const stage7 = stages.find((s) => s.roleType === 'vp-admin');
+
+      if (stage6 && stage6.status === 'pending') {
+        await prisma.workflowStage.update({
+          where: { id: stage6.id },
+          data: { status: 'approved', comments: 'Payment verified and confirmed in Payments tab.', approvedAt: new Date() }
+        });
+      }
+      if (stage7 && stage7.status === 'waiting') {
+        await prisma.workflowStage.update({
+          where: { id: stage7.id },
+          data: { status: 'pending' }
+        });
+        
+        // Notify the VP
+        const vpUsers = await prisma.user.findMany({ where: { role: 'admin' } }); // Adjust query based on how VP is identified
+        for (const vp of vpUsers) {
+          if (vp.email === 'admin.vp@unc.edu.ph' || vp.name.includes('VP')) { // fallback check if needed
+            await prisma.notification.create({
+              data: {
+                type: 'pending',
+                title: 'Final Confirmation Required',
+                message: `The payment for "${payment.reservation.facility.name}" has been verified. Final confirmation is now required.`,
+                userId: vp.id,
+                reservationId: payment.reservationId
+              }
+            });
+          }
+        }
+      }
+    } else if (action === 'rejected') {
+      // If rejected, reset workflow stages back to client submission
+      const stages = await prisma.workflowStage.findMany({
+        where: { reservationId: payment.reservationId },
+        orderBy: { stageOrder: 'asc' }
+      });
+      
+      const stage5 = stages.find((s) => s.roleType === 'client-receipt-submission');
+      const stage6 = stages.find((s) => s.roleType === 'accountant-revalidation');
+
+      if (stage5) {
+        await prisma.workflowStage.update({
+          where: { id: stage5.id },
+          data: { status: 'pending', comments: `Receipt rejected: ${rejectionReason}. Please resubmit.` }
+        });
+      }
+      if (stage6) {
+        await prisma.workflowStage.update({
+          where: { id: stage6.id },
+          data: { status: 'waiting', comments: 'Waiting for client to resubmit receipt.' }
+        });
+      }
     }
 
     // SRS 4.1.3: Notify client of verification result
     const notifMessage = action === 'verified'
-      ? `Your payment for "${payment.reservation.facility.name}" has been verified by ${verifiedBy}. Your reservation is now CONFIRMED. 🎉`
+      ? `Your payment for "${payment.reservation.facility.name}" has been verified by ${verifiedBy}. Your reservation is now CONFIRMED. `
       : `Your payment proof for "${payment.reservation.facility.name}" was rejected. Reason: ${rejectionReason}. Please resubmit.`;
 
     await prisma.notification.create({

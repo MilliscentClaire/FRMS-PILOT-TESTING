@@ -1,9 +1,9 @@
 /**
  * NotificationCenter Component
- * 
+ *
  * Displays a bell icon with badge count that opens a popover showing notification history.
  * Notifications include approval, rejection, pending, and payment updates for facility requests.
- * 
+ *
  * Features:
  * - Badge showing unread notification count
  * - Color-coded notifications by type
@@ -11,30 +11,30 @@
  * - Mark all as read and clear all actions
  * - Relative timestamps (e.g., "2h ago", "3d ago")
  * - Persistent storage via localStorage
- * 
+ *
  * Usage:
  * Import and use in Layout or any top-level component:
  * <NotificationCenter
- *   notifications={notifications}
- *   onMarkAsRead={handleMarkAsRead}
- *   onMarkAllAsRead={handleMarkAllAsRead}
- *   onClearAll={handleClearAll}
+ * notifications={notifications}
+ * onMarkAsRead={handleMarkAsRead}
+ * onMarkAllAsRead={handleMarkAllAsRead}
+ * onClearAll={handleClearAll}
  * />
- * 
+ *
  * To create new notifications, use the helper functions from NotificationHelpers.tsx
  */
 
-import { useState } from 'react';
-import { Bell, Check, X, Clock, DollarSign } from 'lucide-react';
-import { Button } from './ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
-import { Badge } from './ui/badge';
-import { ScrollArea } from './ui/scroll-area';
-import { Separator } from './ui/separator';
+import { useState } from "react";
+import { Bell, Check, X, Clock, DollarSign } from "lucide-react";
+import { Button } from "./ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { Badge } from "./ui/badge";
+import { ScrollArea } from "./ui/scroll-area";
+import { Separator } from "./ui/separator";
 
 export interface Notification {
   id: string;
-  type: 'approval' | 'rejection' | 'pending' | 'payment';
+  type: "approval" | "rejection" | "pending" | "payment";
   title: string;
   message: string;
   requestId: string;
@@ -50,40 +50,43 @@ interface NotificationCenterProps {
   onClearAll: () => void;
 }
 
-export function NotificationCenter({ 
-  notifications, 
-  onMarkAsRead, 
+export function NotificationCenter({
+  notifications,
+  onMarkAsRead,
   onMarkAllAsRead,
-  onClearAll 
+  onClearAll,
 }: NotificationCenterProps) {
   const [open, setOpen] = useState(false);
-  
-  const unreadCount = notifications.filter(n => !n.read).length;
 
-  const getNotificationIcon = (type: Notification['type']) => {
+  const unreadCount = notifications.filter((n) => !n.read).length;
+
+  const getNotificationIcon = (type: Notification["type"]) => {
     switch (type) {
-      case 'approval':
+      case "approval":
         return <Check className="w-5 h-5 text-green-600" />;
-      case 'rejection':
+      case "rejection":
         return <X className="w-5 h-5 text-red-600" />;
-      case 'payment':
+      case "payment":
         return <DollarSign className="w-5 h-5 text-blue-600" />;
       default:
         return <Clock className="w-5 h-5 text-yellow-600" />;
     }
   };
 
-  const getNotificationBgColor = (type: Notification['type'], read: boolean) => {
-    if (read) return 'bg-gray-50';
+  const getNotificationBgColor = (
+    type: Notification["type"],
+    read: boolean,
+  ) => {
+    if (read) return "bg-gray-50";
     switch (type) {
-      case 'approval':
-        return 'bg-green-50 border-green-100';
-      case 'rejection':
-        return 'bg-red-50 border-red-100';
-      case 'payment':
-        return 'bg-blue-50 border-blue-100';
+      case "approval":
+        return "bg-green-50 border-green-100";
+      case "rejection":
+        return "bg-red-50 border-red-100";
+      case "payment":
+        return "bg-blue-50 border-blue-100";
       default:
-        return 'bg-yellow-50 border-yellow-100';
+        return "bg-yellow-50 border-yellow-100";
     }
   };
 
@@ -94,7 +97,7 @@ export function NotificationCenter({
     const hours = Math.floor(minutes / 60);
     const days = Math.floor(hours / 24);
 
-    if (minutes < 1) return 'Just now';
+    if (minutes < 1) return "Just now";
     if (minutes < 60) return `${minutes}m ago`;
     if (hours < 24) return `${hours}h ago`;
     if (days < 7) return `${days}d ago`;
@@ -104,17 +107,15 @@ export function NotificationCenter({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button 
-          variant="ghost" 
-          size="icon" 
+        <Button
+          variant="ghost"
+          size="icon"
           className="relative hover:bg-gray-100"
         >
           <Bell className="w-5 h-5" />
           {unreadCount > 0 && (
-            <Badge 
-              className="absolute -top-1 -right-1 h-5 w-5 flex items-center justify-center p-0 bg-[#C41E3A] text-white text-xs"
-            >
-              {unreadCount > 9 ? '9+' : unreadCount}
+            <Badge className="absolute -top-1 -right-1 h-5 w-5 flex items-center justify-center p-0 bg-[#C41E3A] text-white text-xs">
+              {unreadCount > 9 ? "9+" : unreadCount}
             </Badge>
           )}
         </Button>
@@ -124,14 +125,14 @@ export function NotificationCenter({
           <div>
             <h3 className="font-semibold">Notifications</h3>
             <p className="text-sm text-gray-600">
-              {unreadCount > 0 ? `${unreadCount} unread` : 'All caught up!'}
+              {unreadCount > 0 ? `${unreadCount} unread` : "All caught up!"}
             </p>
           </div>
           {notifications.length > 0 && (
             <div className="flex gap-2">
               {unreadCount > 0 && (
-                <Button 
-                  variant="ghost" 
+                <Button
+                  variant="ghost"
                   size="sm"
                   onClick={onMarkAllAsRead}
                   className="text-xs"
@@ -139,8 +140,8 @@ export function NotificationCenter({
                   Mark all read
                 </Button>
               )}
-              <Button 
-                variant="ghost" 
+              <Button
+                variant="ghost"
                 size="sm"
                 onClick={onClearAll}
                 className="text-xs text-red-600 hover:text-red-700"
@@ -167,23 +168,24 @@ export function NotificationCenter({
                   key={notification.id}
                   role="button"
                   tabIndex={0}
-                  className={`p-4 transition-colors cursor-pointer hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-[#C41E3A] focus:ring-inset ${
-                    getNotificationBgColor(notification.type, notification.read)
-                  } ${!notification.read ? 'border-l-4' : ''}`}
+                  className={`p-4 transition-colors cursor-pointer hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-[#C41E3A] focus:ring-inset ${getNotificationBgColor(
+                    notification.type,
+                    notification.read,
+                  )} ${!notification.read ? "border-l-4" : ""}`}
                   onClick={() => {
                     if (!notification.read) {
                       onMarkAsRead(notification.id);
                     }
                   }}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
+                    if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
                       if (!notification.read) {
                         onMarkAsRead(notification.id);
                       }
                     }
                   }}
-                  aria-label={`${notification.read ? 'Read' : 'Unread'} notification: ${notification.title}`}
+                  aria-label={`${notification.read ? "Read" : "Unread"} notification: ${notification.title}`}
                 >
                   <div className="flex gap-3">
                     <div className="flex-shrink-0 mt-1">
@@ -191,7 +193,9 @@ export function NotificationCenter({
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-start justify-between gap-2 mb-1">
-                        <p className={`text-sm ${!notification.read ? 'font-semibold' : 'font-medium'}`}>
+                        <p
+                          className={`text-sm ${!notification.read ? "font-semibold" : "font-medium"}`}
+                        >
                           {notification.title}
                         </p>
                         {!notification.read && (

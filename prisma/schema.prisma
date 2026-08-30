@@ -50,6 +50,7 @@ model Facility {
 model Reservation {
   id                String   @id @default(uuid())
   purpose           String
+  programDetails    String?
   activityType      String   // 'student', 'university', 'guest'
   status            String   @default("pending") // pending, approved, rejected, confirmed, completed, expired
   expectedAttendees Int      @default(0)
@@ -57,6 +58,8 @@ model Reservation {
   personnel         ReservationPersonnel[]
   timeStart         DateTime
   timeEnd           DateTime
+  dates             String?  // JSON string of selected dates array
+  dateTimes         String?  // JSON string of times per date
   adviserName           String?
   adviserEmail          String?
   adviserStatus         String?  @default("not_required") // not_required, pending, confirmed, declined, endorsed, overridden
@@ -66,6 +69,11 @@ model Reservation {
   layoutFileUrl     String?
   layoutDescription String?
   requestingOrg     String?  // e.g. "Glee Club" if the booking is made on behalf of an org
+  requestingDepartment String? // department of the requestee
+  contactPerson     String?  // contact person name
+  contactPhone      String?  // contact phone number
+  contactEmail      String?  // contact email address
+  participants      String?  // description of participants/audiences
   agreedToGuidelines Boolean  @default(false)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
@@ -117,13 +125,17 @@ model Resource {
   id          String   @id @default(uuid())
   name        String   @unique
   category    String   // 'ict', 'physical', 'quantity'
-  quantity    Int      @default(1)    // Total stock in inventory
+  quantity    Int      @default(1)    // Total stock in inventory (good + fair)
   condition   String   @default("good") // 'good', 'fair', 'damaged_under_maintenance', 'out_of_service'
   location    String?
   notes       String?
   managedBy   String   @default("gbmo") // 'gbmo' | 'ict'
   minStockAlert Int?   // alert threshold (low stock warning)
   lastMaintained DateTime?
+  // Damage Tracking Fields
+  damagedQuantity      Int @default(0) // Items reported damaged but not yet assessed
+  underRepairQuantity  Int @default(0) // Items confirmed under repair
+  unrepairableQuantity Int @default(0) // Items confirmed beyond repair (permanent loss)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

@@ -15,6 +15,8 @@ export const createBookingSchema = z.object({
   suspendClasses: z.boolean().optional(),
   timeStart: z.string(),
   timeEnd: z.string(),
+  dates: z.string().optional(),
+  dateTimes: z.string().optional(),
   userEmail: z.string().email('Invalid user email'),
   facilityName: z.string().min(1, 'Facility name is required'),
   workflowStages: z.array(z.any()).optional(),

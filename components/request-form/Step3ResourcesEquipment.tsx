@@ -2,23 +2,32 @@
 // Only Section III (Resources Needed) and Section IV (ICT Resources)
 // Equipment inventory table has been removed per GBM engineer direction
 
-import { Label } from '../ui/label';
-import { Checkbox } from '../ui/checkbox';
-import { Input } from '../ui/input';
-import { physicalResources, quantityResources, ictResources, ictQuantityResources } from './constants';
+import { Label } from "../ui/label";
+import { Checkbox } from "../ui/checkbox";
+import { Input } from "../ui/input";
+import {
+  physicalResources,
+  quantityResources,
+  ictResources,
+  ictQuantityResources,
+} from "./constants";
 
 interface Step3Props {
   selectedResources: { [key: string]: boolean };
   handleResourceToggle: (id: string) => void;
   resourceQuantities: { [key: string]: string };
-  setResourceQuantities: React.Dispatch<React.SetStateAction<{ [key: string]: string }>>;
+  setResourceQuantities: React.Dispatch<
+    React.SetStateAction<{ [key: string]: string }>
+  >;
   otherResource: string;
   setOtherResource: (val: string) => void;
 
   selectedICT: { [key: string]: boolean };
   handleICTToggle: (id: string) => void;
   ictQuantities: { [key: string]: string };
-  setICTQuantities: React.Dispatch<React.SetStateAction<{ [key: string]: string }>>;
+  setICTQuantities: React.Dispatch<
+    React.SetStateAction<{ [key: string]: string }>
+  >;
   otherICT: string;
   setOtherICT: (val: string) => void;
 
@@ -31,22 +40,45 @@ interface Step3Props {
 
 // ── Row component for a checkbox resource item ──────────────────────────────
 function ResourceRow({
-  id, label, checked, onToggle,
-  qty, onQtyChange, unit, availableQty
+  id,
+  label,
+  checked,
+  onToggle,
+  qty,
+  onQtyChange,
+  unit,
+  availableQty,
 }: {
-  id: string; label: string; checked: boolean; onToggle: () => void;
-  qty?: string; onQtyChange?: (v: string) => void; unit?: string; availableQty?: number;
+  id: string;
+  label: string;
+  checked: boolean;
+  onToggle: () => void;
+  qty?: string;
+  onQtyChange?: (v: string) => void;
+  unit?: string;
+  availableQty?: number;
 }) {
   return (
     <div className="flex items-center gap-3 py-2.5 px-3 border-b border-gray-100 last:border-0 hover:bg-gray-50 transition-colors">
-      <Checkbox id={id} checked={checked} onCheckedChange={onToggle} className="flex-shrink-0" disabled={availableQty === 0} />
+      <Checkbox
+        id={id}
+        checked={checked}
+        onCheckedChange={onToggle}
+        className="flex-shrink-0"
+        disabled={availableQty === 0}
+      />
       <div className="flex-1 min-w-0">
-        <label htmlFor={id} className={`text-sm cursor-pointer select-none ${availableQty === 0 ? 'text-gray-400' : ''}`}>
+        <label
+          htmlFor={id}
+          className={`text-sm cursor-pointer select-none ${availableQty === 0 ? "text-gray-400" : ""}`}
+        >
           {label}
         </label>
         {availableQty !== undefined && (
-          <span className={`ml-2 text-xs font-medium px-1.5 py-0.5 rounded ${availableQty > 0 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
-            {availableQty > 0 ? `${availableQty} available` : 'Not available'}
+          <span
+            className={`ml-2 text-xs font-medium px-1.5 py-0.5 rounded ${availableQty > 0 ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}
+          >
+            {availableQty > 0 ? `${availableQty} available` : "Not available"}
           </span>
         )}
       </div>
@@ -57,19 +89,28 @@ function ResourceRow({
               <Input
                 type="number"
                 min="1"
-                max={availableQty !== undefined && availableQty > 0 ? availableQty : undefined}
+                max={
+                  availableQty !== undefined && availableQty > 0
+                    ? availableQty
+                    : undefined
+                }
                 placeholder={`# ${unit}`}
-                value={qty || ''}
-                onChange={e => {
+                value={qty || ""}
+                onChange={(e) => {
                   const val = parseInt(e.target.value);
                   const max = availableQty ?? Infinity;
-                  if (!e.target.value) { onQtyChange?.(''); return; }
+                  if (!e.target.value) {
+                    onQtyChange?.("");
+                    return;
+                  }
                   onQtyChange?.(String(Math.min(val, max)));
                 }}
                 className="h-7 text-sm"
               />
               {availableQty !== undefined && availableQty > 0 && (
-                <p className="text-[10px] text-gray-400 pl-0.5 mt-0.5">max {availableQty} {unit}</p>
+                <p className="text-[10px] text-gray-400 pl-0.5 mt-0.5">
+                  max {availableQty} {unit}
+                </p>
               )}
             </>
           ) : (
@@ -82,23 +123,54 @@ function ResourceRow({
 }
 
 export function Step3ResourcesEquipment({
-  selectedResources, handleResourceToggle, resourceQuantities, setResourceQuantities, otherResource, setOtherResource,
-  selectedICT, handleICTToggle, ictQuantities, setICTQuantities, otherICT, setOtherICT,
-  layoutFileUrl, setLayoutFileUrl, layoutDescription, setLayoutDescription,
-  availableQuantities
+  selectedResources,
+  handleResourceToggle,
+  resourceQuantities,
+  setResourceQuantities,
+  otherResource,
+  setOtherResource,
+  selectedICT,
+  handleICTToggle,
+  ictQuantities,
+  setICTQuantities,
+  otherICT,
+  setOtherICT,
+  layoutFileUrl,
+  setLayoutFileUrl,
+  layoutDescription,
+  setLayoutDescription,
+  availableQuantities,
 }: Step3Props) {
+  const getAvailability = (id: string, label: string) => {
+    if (!availableQuantities) return undefined;
+
+    // Database names might slightly differ from the frontend labels
+    const labelOverrides: Record<string, string> = {
+      "Air Coolers": "Air Cooler",
+      Microphones: "Microphone (Wireless)",
+      "Computer(s)": "Computer",
+      "Printer(s)": "Printer",
+      "LED Wall (to be approved by NSTP)": "LED Wall",
+    };
+    const dbLabel = labelOverrides[label] || label;
+
+    if (availableQuantities[id] !== undefined) return availableQuantities[id];
+    if (availableQuantities[dbLabel] !== undefined)
+      return availableQuantities[dbLabel];
+    return undefined;
+  };
 
   return (
     <div className="space-y-6">
       <div>
         <h3 className="text-[#C41E3A] mb-1">Resources &amp; ICT</h3>
         <p className="text-sm text-gray-500">
-          Select the resources and ICT equipment needed for your activity (GBM Sheet Sections III &amp; IV).
+          Select the resources and ICT equipment needed for your activity (GBM
+          Sheet Sections III &amp; IV).
         </p>
       </div>
 
       <div className="grid grid-cols-1 2xl:grid-cols-2 gap-6">
-
         {/* === Section III: Resources Needed === */}
         <div className="space-y-3">
           <div className="flex items-center gap-2 mb-1">
@@ -110,7 +182,7 @@ export function Step3ResourcesEquipment({
 
           <div className="border rounded-lg overflow-hidden">
             {/* Physical (single-count) */}
-            {physicalResources.map(r => (
+            {physicalResources.map((r) => (
               <ResourceRow
                 key={r.id}
                 id={`resource-${r.id}`}
@@ -118,16 +190,18 @@ export function Step3ResourcesEquipment({
                 checked={selectedResources[r.id] || false}
                 onToggle={() => handleResourceToggle(r.id)}
                 qty={resourceQuantities[r.id]}
-                onQtyChange={v => setResourceQuantities(prev => ({ ...prev, [r.id]: v }))}
+                onQtyChange={(v) =>
+                  setResourceQuantities((prev) => ({ ...prev, [r.id]: v }))
+                }
                 unit={(r as any).unit}
-                availableQty={availableQuantities?.[r.label]}
+                availableQty={getAvailability(r.id, r.label)}
               />
             ))}
 
             <div className="border-t border-gray-200" />
 
             {/* Quantity-based */}
-            {quantityResources.map(r => (
+            {quantityResources.map((r) => (
               <ResourceRow
                 key={r.id}
                 id={`resource-${r.id}`}
@@ -135,9 +209,11 @@ export function Step3ResourcesEquipment({
                 checked={selectedResources[r.id] || false}
                 onToggle={() => handleResourceToggle(r.id)}
                 qty={resourceQuantities[r.id]}
-                onQtyChange={v => setResourceQuantities(prev => ({ ...prev, [r.id]: v }))}
+                onQtyChange={(v) =>
+                  setResourceQuantities((prev) => ({ ...prev, [r.id]: v }))
+                }
                 unit={r.unit}
-                availableQty={availableQuantities?.[r.label]}
+                availableQty={getAvailability(r.id, r.label)}
               />
             ))}
 
@@ -147,16 +223,28 @@ export function Step3ResourcesEquipment({
             <ResourceRow
               id="resource-other"
               label="Others (Pls. specify)"
-              checked={selectedResources['other'] || false}
-              onToggle={() => handleResourceToggle('other')}
+              checked={selectedResources["other"] || false}
+              onToggle={() => handleResourceToggle("other")}
             />
-            {selectedResources['other'] && (
-              <div className="px-3 pb-2">
+            {selectedResources["other"] && (
+              <div className="px-3 pb-2 flex gap-2">
                 <Input
                   placeholder="Specify other resource…"
                   value={otherResource}
-                  onChange={e => setOtherResource(e.target.value)}
-                  className="h-8 text-sm"
+                  onChange={(e) => setOtherResource(e.target.value)}
+                  className="flex-1 h-8 text-sm"
+                />
+                <Input
+                  type="text"
+                  placeholder="Qty"
+                  value={resourceQuantities["other"] || ""}
+                  onChange={(e) =>
+                    setResourceQuantities((prev) => ({
+                      ...prev,
+                      other: e.target.value,
+                    }))
+                  }
+                  className="w-20 h-8 text-sm"
                 />
               </div>
             )}
@@ -174,21 +262,7 @@ export function Step3ResourcesEquipment({
 
           <div className="border rounded-lg overflow-hidden">
             {/* Single-count ICT */}
-            {ictResources.map(r => (
-              <ResourceRow
-                key={r.id}
-                id={`ict-${r.id}`}
-                label={r.label}
-                checked={selectedICT[r.id] || false}
-                onToggle={() => handleICTToggle(r.id)}
-                availableQty={availableQuantities?.[r.label]}
-              />
-            ))}
-
-            <div className="border-t border-gray-200" />
-
-            {/* Quantity-based ICT */}
-            {ictQuantityResources.map(r => (
+            {ictResources.map((r) => (
               <ResourceRow
                 key={r.id}
                 id={`ict-${r.id}`}
@@ -196,9 +270,30 @@ export function Step3ResourcesEquipment({
                 checked={selectedICT[r.id] || false}
                 onToggle={() => handleICTToggle(r.id)}
                 qty={ictQuantities[r.id]}
-                onQtyChange={v => setICTQuantities(prev => ({ ...prev, [r.id]: v }))}
+                onQtyChange={(v) =>
+                  setICTQuantities((prev) => ({ ...prev, [r.id]: v }))
+                }
+                unit="units"
+                availableQty={getAvailability(r.id, r.label)}
+              />
+            ))}
+
+            <div className="border-t border-gray-200" />
+
+            {/* Quantity-based ICT */}
+            {ictQuantityResources.map((r) => (
+              <ResourceRow
+                key={r.id}
+                id={`ict-${r.id}`}
+                label={r.label}
+                checked={selectedICT[r.id] || false}
+                onToggle={() => handleICTToggle(r.id)}
+                qty={ictQuantities[r.id]}
+                onQtyChange={(v) =>
+                  setICTQuantities((prev) => ({ ...prev, [r.id]: v }))
+                }
                 unit={r.unit}
-                availableQty={availableQuantities?.[r.label]}
+                availableQty={getAvailability(r.id, r.label)}
               />
             ))}
 
@@ -208,16 +303,28 @@ export function Step3ResourcesEquipment({
             <ResourceRow
               id="ict-other"
               label="Others (Pls. specify)"
-              checked={selectedICT['other'] || false}
-              onToggle={() => handleICTToggle('other')}
+              checked={selectedICT["other"] || false}
+              onToggle={() => handleICTToggle("other")}
             />
-            {selectedICT['other'] && (
-              <div className="px-3 pb-2">
+            {selectedICT["other"] && (
+              <div className="px-3 pb-2 flex gap-2">
                 <Input
-                  placeholder="Specify other ICT resource…"
+                  placeholder="Specify other ICT equipment…"
                   value={otherICT}
-                  onChange={e => setOtherICT(e.target.value)}
-                  className="h-8 text-sm"
+                  onChange={(e) => setOtherICT(e.target.value)}
+                  className="flex-1 h-8 text-sm"
+                />
+                <Input
+                  type="text"
+                  placeholder="Qty"
+                  value={ictQuantities["other"] || ""}
+                  onChange={(e) =>
+                    setICTQuantities((prev) => ({
+                      ...prev,
+                      other: e.target.value,
+                    }))
+                  }
+                  className="w-20 h-8 text-sm"
                 />
               </div>
             )}
@@ -229,18 +336,27 @@ export function Step3ResourcesEquipment({
         <div className="pt-8 mt-8 border-t">
           <h3 className="text-[#C41E3A] mb-4">Layout of Tables and Chairs</h3>
           <p className="text-sm text-gray-600 mb-6">
-            In case there is a prescribed arrangement of the requested facilities, please attach a proposed layout or describe it below.
-            <br/><span className="italic text-xs">(Please indicate the location of the stage if applicable)</span>
+            In case there is a prescribed arrangement of the requested
+            facilities, please attach a proposed layout or describe it below.
+            <br />
+            <span className="italic text-xs">
+              (Please indicate the location of the stage if applicable)
+            </span>
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="space-y-2">
-              <Label htmlFor="layoutFile" className="font-semibold text-gray-700">Upload Layout (Optional)</Label>
+              <Label
+                htmlFor="layoutFile"
+                className="font-semibold text-gray-700"
+              >
+                Upload Layout (Optional)
+              </Label>
               <div className="border-2 border-dashed border-gray-300 rounded-lg p-6 flex flex-col items-center justify-center text-center hover:bg-gray-50 transition-colors">
-                <Input 
-                  id="layoutFile" 
-                  type="file" 
-                  className="hidden" 
+                <Input
+                  id="layoutFile"
+                  type="file"
+                  className="hidden"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (file) {
@@ -249,33 +365,56 @@ export function Step3ResourcesEquipment({
                   }}
                   accept="image/*,.pdf"
                 />
-                <Label htmlFor="layoutFile" className="cursor-pointer flex flex-col items-center">
-                  <svg className="w-8 h-8 text-gray-400 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                <Label
+                  htmlFor="layoutFile"
+                  className="cursor-pointer flex flex-col items-center"
+                >
+                  <svg
+                    className="w-8 h-8 text-gray-400 mb-3"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth="2"
+                      d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"
+                    />
                   </svg>
-                  <span className="text-sm font-medium text-blue-600">Click to upload a file</span>
-                  <span className="text-xs text-gray-500 mt-1">PNG, JPG, or PDF (Max 5MB)</span>
+                  <span className="text-sm font-medium text-blue-600">
+                    Click to upload a file
+                  </span>
+                  <span className="text-xs text-gray-500 mt-1">
+                    PNG, JPG, or PDF (Max 5MB)
+                  </span>
                   {layoutFileUrl && (
-                    <span className="text-sm text-green-600 mt-2 font-semibold">Attached: {layoutFileUrl}</span>
+                    <span className="text-sm text-green-600 mt-2 font-semibold">
+                      Attached: {layoutFileUrl}
+                    </span>
                   )}
                 </Label>
               </div>
             </div>
 
             <div className="space-y-2 flex flex-col">
-              <Label htmlFor="layoutDescription" className="font-semibold text-gray-700">Layout Description (Optional)</Label>
+              <Label
+                htmlFor="layoutDescription"
+                className="font-semibold text-gray-700"
+              >
+                Layout Description (Optional)
+              </Label>
               <textarea
                 id="layoutDescription"
                 className="flex-1 min-h-[120px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
                 placeholder="Describe how you want the tables, chairs, and stage arranged..."
-                value={layoutDescription || ''}
+                value={layoutDescription || ""}
                 onChange={(e) => setLayoutDescription(e.target.value)}
               />
             </div>
           </div>
         </div>
       )}
-
     </div>
   );
 }

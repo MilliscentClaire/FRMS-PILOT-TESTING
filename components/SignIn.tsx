@@ -1,12 +1,26 @@
-import { fetchWithAuth } from '../lib/apiClient';
-import { useState } from 'react';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
-import { toast } from 'sonner';
-import type { User, UserRole } from '../App';
-import { Eye, EyeOff, Lock, User as UserIcon, RefreshCw, KeyRound, X } from 'lucide-react';
-import imgSealOfUniversityOfNuevaCaceres1 from '../imports/asset/seal.png';
-import imgUnsplashEVgsAbL51Rk from '../imports/asset/cover.jpg';
-import { ForgotPassword } from './ForgotPassword';
+import { fetchWithAuth } from "../lib/apiClient";
+import { useState } from "react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "./ui/select";
+import { toast } from "sonner";
+import type { User, UserRole } from "../App";
+import {
+  Eye,
+  EyeOff,
+  Lock,
+  User as UserIcon,
+  RefreshCw,
+  KeyRound,
+  X,
+} from "lucide-react";
+import imgSealOfUniversityOfNuevaCaceres1 from "../imports/asset/seal.png";
+import imgUnsplashEVgsAbL51Rk from "../imports/asset/cover.jpg";
+import { ForgotPassword } from "./ForgotPassword";
 
 interface SignInProps {
   onLogin: (user: User) => void;
@@ -14,10 +28,14 @@ interface SignInProps {
   onShowSignUp?: () => void;
 }
 
-export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInProps) {
-  const [selectedRole, setSelectedRole] = useState<UserRole>('student');
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+export function SignIn({
+  onLogin,
+  onShowResetPassword,
+  onShowSignUp,
+}: SignInProps) {
+  const [selectedRole, setSelectedRole] = useState<UserRole>("student");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [isForgotPasswordOpen, setIsForgotPasswordOpen] = useState(false);
   const [showDemoAccounts, setShowDemoAccounts] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -27,28 +45,28 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
     setIsLoading(true);
 
     try {
-      const res = await fetch('/api/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const res = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: username, password, role: selectedRole }),
       });
 
       const data = await res.json();
 
       if (!res.ok) {
-        toast.error(data.error || 'Invalid credentials. Please try again.');
+        toast.error(data.error || "Invalid credentials. Please try again.");
         return;
       }
 
       // Store JWT token for subsequent API calls
       if (data.token) {
-        localStorage.setItem('freas_token', data.token);
+        localStorage.setItem("freas_token", data.token);
       }
 
       toast.success(`Welcome back, ${data.user.name}!`);
       onLogin(data.user);
     } catch (err) {
-      toast.error('Login failed — please check your connection and try again.');
+      toast.error("Login failed — please check your connection and try again.");
     } finally {
       setIsLoading(false);
     }
@@ -58,10 +76,8 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
     <div className="flex relative min-h-screen bg-zinc-50 font-sans">
       {/* Left Side */}
       <div className="flex flex-col w-full lg:w-1/2 items-center justify-center p-6 lg:p-12 relative z-10">
-
         {/* Main Login Card */}
         <div className="w-full max-w-[420px] bg-white rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.08)] p-8 border border-zinc-100 flex flex-col items-center">
-
           {/* UNC Seal Logo */}
           <div className="w-24 h-24 mb-4">
             <img
@@ -89,7 +105,10 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
                 Login As
               </label>
               <div className="bg-zinc-50 border border-zinc-200 hover:border-zinc-300 transition-colors rounded-lg w-full">
-                <Select value={selectedRole} onValueChange={(value) => setSelectedRole(value as UserRole)}>
+                <Select
+                  value={selectedRole}
+                  onValueChange={(value) => setSelectedRole(value as UserRole)}
+                >
                   <SelectTrigger className="bg-transparent border-0 h-10 shadow-none focus:ring-1 focus:ring-rose-500">
                     <SelectValue />
                   </SelectTrigger>
@@ -106,7 +125,10 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
 
             {/* Username Field */}
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="username-input" className="text-xs font-semibold text-zinc-500 uppercase tracking-widest">
+              <label
+                htmlFor="username-input"
+                className="text-xs font-semibold text-zinc-500 uppercase tracking-widest"
+              >
                 Username
               </label>
               <input
@@ -123,10 +145,17 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
             {/* Password Field */}
             <div className="flex flex-col gap-1.5">
               <div className="flex justify-between items-center w-full">
-                <label htmlFor="password-input" className="text-xs font-semibold text-zinc-500 uppercase tracking-widest">
+                <label
+                  htmlFor="password-input"
+                  className="text-xs font-semibold text-zinc-500 uppercase tracking-widest"
+                >
                   Password
                 </label>
-                <button type="button" className="text-xs text-zinc-400 hover:text-rose-600 transition-colors font-medium" onClick={() => setIsForgotPasswordOpen(true)}>
+                <button
+                  type="button"
+                  className="text-xs text-zinc-400 hover:text-rose-600 transition-colors font-medium"
+                  onClick={() => setIsForgotPasswordOpen(true)}
+                >
                   Forgot password?
                 </button>
               </div>
@@ -148,13 +177,11 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
               className="mt-2 bg-zinc-900 h-11 rounded-lg text-white hover:bg-rose-600 disabled:opacity-60 disabled:cursor-not-allowed transition-all duration-300 flex items-center justify-center shadow-lg shadow-zinc-900/20 font-medium text-sm w-full relative overflow-hidden group"
             >
               <div className="absolute inset-0 w-full h-full bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity"></div>
-              <span>{isLoading ? 'Signing in…' : 'Sign In to Portal'}</span>
+              <span>{isLoading ? "Signing in…" : "Sign In to Portal"}</span>
             </button>
-            
+
             <div className="mt-4 text-center">
-              <span className="text-zinc-500 text-xs">
-                New to F.E.M.S.?{' '}
-              </span>
+              <span className="text-zinc-500 text-xs">New to F.E.M.S.? </span>
               <button
                 type="button"
                 onClick={onShowSignUp}
@@ -168,7 +195,7 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
 
         {/* View Demo Accounts Button */}
         <div className="mt-4 flex justify-center">
-          <button 
+          <button
             onClick={() => setShowDemoAccounts(true)}
             className="flex items-center gap-2 px-4 py-2 bg-zinc-200 hover:bg-zinc-300 border border-zinc-300 rounded-full text-zinc-700 text-xs font-semibold transition-all"
           >
@@ -176,9 +203,8 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
             View Demo Credentials
           </button>
         </div>
-
-
-      </div>{/* END Left Side */}
+      </div>
+      {/* END Left Side */}
 
       {/* Right Side - Image with Overlay */}
       <div className="hidden lg:flex relative w-1/2 justify-center items-center overflow-hidden bg-zinc-900">
@@ -195,8 +221,9 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
               University of Nueva Caceres
             </h2>
             <p className="text-zinc-200 text-sm leading-relaxed">
-              Facility and Event Management System.
-              Streamline your bookings, track approvals, and manage campus resources from one centralized platform.
+              Facility and Event Management System. Streamline your bookings,
+              track approvals, and manage campus resources from one centralized
+              platform.
             </p>
           </div>
         </div>
@@ -214,38 +241,70 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
           <div className="bg-white rounded-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto shadow-2xl animate-in fade-in zoom-in duration-200 relative z-[101]">
             <div className="sticky top-0 bg-white/90 backdrop-blur-md border-b border-zinc-100 p-4 flex justify-between items-center z-10">
-              <h3 className="text-lg font-bold text-zinc-900">Demo Accounts for Prototype</h3>
-              <button 
+              <h3 className="text-lg font-bold text-zinc-900">
+                Demo Accounts for Prototype
+              </h3>
+              <button
                 onClick={() => setShowDemoAccounts(false)}
                 className="text-zinc-400 hover:text-zinc-600 p-1 rounded-full hover:bg-zinc-100 transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            
+
             <div className="p-5 space-y-4 text-xs text-zinc-600">
-              {/* Student */}
+              {/* Student & Guest */}
               <div>
-                <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1">Student</p>
+                <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1">
+                  Student & Guest
+                </p>
                 <div className="space-y-1">
                   <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
                     <span className="font-semibold">College</span>
-                    <span>student@unc.edu.ph / <code className="text-rose-600 font-bold">student123</code></span>
+                    <span>
+                      student@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">
+                        student123
+                      </code>
+                    </span>
                   </div>
                   <div className="flex justify-between px-3 py-2">
                     <span className="font-semibold">JHS</span>
-                    <span>student.jhs@unc.edu.ph / <code className="text-rose-600 font-bold">student123</code></span>
+                    <span>
+                      student.jhs@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">
+                        student123
+                      </code>
+                    </span>
                   </div>
                   <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
                     <span className="font-semibold">SHS</span>
-                    <span>student.shs@unc.edu.ph / <code className="text-rose-600 font-bold">student123</code></span>
+                    <span>
+                      student.shs@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">
+                        student123
+                      </code>
+                    </span>
+                  </div>
+                  <div className="flex justify-between px-3 py-2 bg-indigo-50 border border-indigo-100 rounded-lg">
+                    <span className="font-semibold text-indigo-700">
+                      LGU Naga (Guest)
+                    </span>
+                    <span className="text-indigo-900">
+                      events@nagacity.gov.ph /{" "}
+                      <code className="text-indigo-600 font-bold">
+                        password123
+                      </code>
+                    </span>
                   </div>
                 </div>
               </div>
 
               {/* Faculty — Deans & Approvers */}
               <div>
-                <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1">Faculty — Deans (Approvers)</p>
+                <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1">
+                  Faculty — Deans (Approvers)
+                </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
                   <div className="flex flex-col bg-zinc-50 px-3 py-2 rounded-lg">
                     <span className="font-semibold">Dean (CS)</span>
@@ -276,7 +335,9 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
                     <span>dean.edu@unc.edu.ph</span>
                   </div>
                   <div className="flex flex-col px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 justify-center">
-                    <span className="font-semibold text-rose-700">All Deans Password</span>
+                    <span className="font-semibold text-rose-700">
+                      All Deans Password
+                    </span>
                     <code className="text-rose-700 font-bold">faculty123</code>
                   </div>
                 </div>
@@ -284,99 +345,177 @@ export function SignIn({ onLogin, onShowResetPassword, onShowSignUp }: SignInPro
 
               {/* Faculty — Other */}
               <div>
-                <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1">Faculty — Other & Student Affairs</p>
+                <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1">
+                  Faculty — Other & Student Affairs
+                </p>
                 <div className="space-y-1">
                   <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
                     <span className="font-semibold">SAC / Dean SA</span>
-                    <span>coordinator.sa@unc.edu.ph / <code className="text-rose-600 font-bold">faculty123</code></span>
+                    <span>
+                      coordinator.sa@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">
+                        faculty123
+                      </code>
+                    </span>
                   </div>
                   <div className="flex justify-between px-3 py-2">
                     <span className="font-semibold">JHS Fac.</span>
-                    <span>faculty.jhs@unc.edu.ph / <code className="text-rose-600 font-bold">faculty123</code></span>
+                    <span>
+                      faculty.jhs@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">
+                        faculty123
+                      </code>
+                    </span>
                   </div>
                   <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
                     <span className="font-semibold">SHS Fac.</span>
-                    <span>faculty.shs@unc.edu.ph / <code className="text-rose-600 font-bold">faculty123</code></span>
+                    <span>
+                      faculty.shs@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">
+                        faculty123
+                      </code>
+                    </span>
                   </div>
                   <div className="flex justify-between px-3 py-2">
-                    <span className="font-semibold text-indigo-700">Advisor</span>
-                    <span>faculty.advisor@unc.edu.ph / <code className="text-rose-600 font-bold">faculty123</code></span>
+                    <span className="font-semibold text-indigo-700">
+                      Advisor
+                    </span>
+                    <span>
+                      faculty.advisor@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">
+                        faculty123
+                      </code>
+                    </span>
                   </div>
                   <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
                     <span className="font-semibold">Elem Fac.</span>
-                    <span>faculty.elem@unc.edu.ph / <code className="text-rose-600 font-bold">faculty123</code></span>
+                    <span>
+                      faculty.elem@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">
+                        faculty123
+                      </code>
+                    </span>
                   </div>
                 </div>
               </div>
 
               {/* Staff */}
               <div>
-                <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1">Staff</p>
+                <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1">
+                  Staff
+                </p>
                 <div className="space-y-1">
                   <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
                     <span className="font-semibold">Accountant</span>
-                    <span>accountant@unc.edu.ph / <code className="text-rose-600 font-bold">accountant123</code></span>
+                    <span>
+                      accountant@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">
+                        accountant123
+                      </code>
+                    </span>
                   </div>
                   <div className="flex justify-between px-3 py-2">
                     <span className="font-semibold">Venue Coord.</span>
-                    <span>coord.sportspalace@unc.edu.ph / <code className="text-rose-600 font-bold">coord123</code></span>
+                    <span>
+                      coord.sportspalace@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">coord123</code>
+                    </span>
                   </div>
                   <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
                     <span className="font-semibold">Safety Officer</span>
-                    <span>safety.officer@unc.edu.ph / <code className="text-rose-600 font-bold">safety123</code></span>
+                    <span>
+                      safety.officer@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">safety123</code>
+                    </span>
                   </div>
                   <div className="flex justify-between px-3 py-2">
                     <span className="font-semibold">ICT Technician</span>
-                    <span>staff.ict@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                    <span>
+                      staff.ict@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">staff123</code>
+                    </span>
                   </div>
                   <div className="flex justify-between px-3 py-2 bg-blue-50 rounded-lg">
-                    <span className="font-semibold text-blue-700">ICT Head</span>
-                    <span>ict.head@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                    <span className="font-semibold text-blue-700">
+                      ICT Head
+                    </span>
+                    <span>
+                      ict.head@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">staff123</code>
+                    </span>
                   </div>
                   <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
                     <span className="font-semibold">Janitorial</span>
-                    <span>staff.janitorial@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                    <span>
+                      staff.janitorial@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">staff123</code>
+                    </span>
                   </div>
                   <div className="flex justify-between px-3 py-2">
                     <span className="font-semibold">Security</span>
-                    <span>staff.security@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                    <span>
+                      staff.security@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">staff123</code>
+                    </span>
                   </div>
                   <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
                     <span className="font-semibold">Electrician</span>
-                    <span>staff.electrician@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                    <span>
+                      staff.electrician@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">staff123</code>
+                    </span>
                   </div>
                   <div className="flex justify-between px-3 py-2">
                     <span className="font-semibold">Sound Operator</span>
-                    <span>staff.sound@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                    <span>
+                      staff.sound@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">staff123</code>
+                    </span>
                   </div>
                   <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
                     <span className="font-semibold">Generator</span>
-                    <span>staff.generator@unc.edu.ph / <code className="text-rose-600 font-bold">staff123</code></span>
+                    <span>
+                      staff.generator@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">staff123</code>
+                    </span>
                   </div>
                 </div>
               </div>
 
               {/* Admin */}
               <div>
-                <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1">Admin</p>
+                <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1">
+                  Admin
+                </p>
                 <div className="space-y-1">
                   <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
                     <span className="font-semibold">GBMO</span>
-                    <span>admin.gbmo@unc.edu.ph / <code className="text-rose-600 font-bold">admin123</code></span>
+                    <span>
+                      admin.gbmo@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">admin123</code>
+                    </span>
                   </div>
                   <div className="flex justify-between px-3 py-2">
                     <span className="font-semibold">VP Admin</span>
-                    <span>admin.vp@unc.edu.ph / <code className="text-rose-600 font-bold">admin123</code></span>
+                    <span>
+                      admin.vp@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">admin123</code>
+                    </span>
                   </div>
                 </div>
               </div>
 
               {/* Guest */}
               <div>
-                <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1">Guest</p>
+                <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest mb-1">
+                  Guest
+                </p>
                 <div className="flex justify-between px-3 py-2 bg-zinc-50 rounded-lg">
                   <span className="font-semibold">External</span>
-                  <span>guest@example.com / <code className="text-rose-600 font-bold">guest123</code></span>
+                  <span>
+                    guest@example.com /{" "}
+                    <code className="text-rose-600 font-bold">guest123</code>
+                  </span>
                 </div>
               </div>
             </div>

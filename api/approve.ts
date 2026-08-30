@@ -42,6 +42,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const reservation = stage.reservation;
     const allStages = reservation.workflowStages;
 
+    // VP LOCK: Block VP from approving if Stage 6 (accountant-revalidation) is not yet done
+    if (action === 'approve' && stage.roleType === 'vp-admin') {
+      const revalidationStage = allStages.find((s: any) => s.roleType === 'accountant-revalidation');
+      if (revalidationStage && revalidationStage.status !== 'approved') {
+        return res.status(400).json({
+          error: 'Cannot approve yet. The Financial Officer Re-Validation (Stage 6) must be completed first. The guest must submit their receipt and the accountant must verify it before VP can give final approval.'
+        });
+      }
+    }
+
     if (action === 'approve') {
       // Mark this stage as approved
       await prisma.workflowStage.update({
@@ -84,18 +94,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           }
         });
 
-        // If accountant stage just approved → send payment receipt to guest
-        if (stage.roleType === 'accountant') {
+      // If accountant (Stage 4) just approved → auto-activate Stage 5 (client receipt submission)
+        // Stage 5 is system-gated: it goes straight to 'pending' but waits for the guest to upload via Payments tab
+        if (stage.roleType === 'accountant' && nextStage?.roleType === 'client-receipt-submission') {
+          // Already activated above. Notify the guest to submit their receipt.
+          const guestUser = reservation.user;
+          await prisma.notification.create({
+            data: {
+              type: 'payment',
+              title: '📋 Action Required: Submit Your Receipt Copy',
+              message: `The Chief Financial Officer has recorded your initial payment for "${reservation.facility.name}". Please now go to your Payment Records tab and submit your copy of the Official Receipt to complete the verification process.`,
+              userId: guestUser.id,
+              reservationId: reservation.id
+            }
+          });
+        } else if (stage.roleType === 'accountant-revalidation') {
+          // Stage 6 just approved → notify guest of full clearance (VP next)
           await prisma.notification.create({
             data: {
               type: 'approval',
-              title: '🧾 Payment Receipt — Confirmed',
-              message: `Your payment for the reservation at "${reservation.facility.name}" has been recorded and verified by the Chief Financial Officer. ${comments ? 'Details: ' + comments : ''} Your booking is now pending final VP confirmation.`,
+              title: '✅ Receipt Verified — Pending VP Final Approval',
+              message: `The Financial Officer has confirmed your submitted receipt for "${reservation.facility.name}" matches the cashier record. Your reservation is now pending final VP confirmation.`,
               userId: reservation.userId,
               reservationId: reservation.id
             }
           });
-        } else if (stage.roleType === 'final-admin' && nextStage.roleType === 'accountant') {
+        } else if (stage.roleType === 'final-admin' && nextStage?.roleType === 'accountant') {
           // Initial GBMO check approved → send Invoice to guest
           await prisma.notification.create({
             data: {
