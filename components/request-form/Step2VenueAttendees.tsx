@@ -52,6 +52,13 @@ interface Step2Props {
   setExpectedNumber: (val: string) => void;
 }
 
+interface FacilityData {
+  id: string;
+  name: string;
+  amenities?: string;
+  bundledResources?: string;
+}
+
 // ── Searchable Dropdown (Combobox) ──────────────────────────────────────────
 function SearchableSelect({
   value,
@@ -178,6 +185,15 @@ export function Step2VenueAttendees({
   expectedNumber,
   setExpectedNumber,
 }: Step2Props) {
+  const [facilities, setFacilities] = useState<FacilityData[]>([]);
+
+  useEffect(() => {
+    fetch("/api/facilities")
+      .then((res) => res.json())
+      .then((data) => setFacilities(data))
+      .catch((err) => console.error("Failed to fetch facilities", err));
+  }, []);
+
   const cat = venueCategories.find((c) => c.value === venueCategory);
 
   // Classroom helpers
@@ -295,12 +311,52 @@ export function Step2VenueAttendees({
             placeholder="Search venue…"
           />
           {selectedVenue && (
-            <p className="text-xs text-gray-500 flex items-center gap-1">
-              Max capacity:&nbsp;
-              <strong>
-                {VENUE_MAX_PAX[selectedVenue]?.toLocaleString() ?? "N/A"} pax
-              </strong>
-            </p>
+            <div className="space-y-3 mt-3">
+              <p className="text-xs text-gray-500 flex items-center gap-1">
+                Max capacity:&nbsp;
+                <strong>
+                  {VENUE_MAX_PAX[selectedVenue]?.toLocaleString() ?? "N/A"} pax
+                </strong>
+              </p>
+              
+              {(() => {
+                const facilityProfile = facilities.find(f => f.name === selectedVenue);
+                if (facilityProfile && (facilityProfile.amenities || facilityProfile.bundledResources)) {
+                  let bundledItems = [];
+                  try {
+                    bundledItems = facilityProfile.bundledResources ? JSON.parse(facilityProfile.bundledResources) : [];
+                  } catch(e) {}
+                  
+                  return (
+                    <div className="bg-blue-50 border border-blue-100 p-4 rounded-lg mt-4">
+                      <h4 className="text-sm font-semibold text-blue-900 mb-2 flex items-center gap-2">
+                        <Check className="w-4 h-4 text-blue-600" />
+                        Facility Profile & Amenities
+                      </h4>
+                      
+                      {facilityProfile.amenities && (
+                        <div className="mb-2">
+                          <p className="text-xs font-medium text-blue-800">Included Amenities:</p>
+                          <p className="text-sm text-blue-700">{facilityProfile.amenities}</p>
+                        </div>
+                      )}
+                      
+                      {bundledItems.length > 0 && (
+                        <div>
+                          <p className="text-xs font-medium text-blue-800 mb-1">Bundled Resources (Already included, no need to request):</p>
+                          <ul className="list-disc list-inside text-sm text-blue-700 space-y-1">
+                            {bundledItems.map((item: any, i: number) => (
+                              <li key={i}>{item.quantity}x {item.resourceId.replace('dummy-', '').replace('-', ' ')}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
+                return null;
+              })()}
+            </div>
           )}
         </div>
       )}

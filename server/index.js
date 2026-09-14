@@ -50,20 +50,31 @@ function authenticateToken(req, res, next) {
 // POST /api/auth/login
 app.post('/api/auth/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
-    const user = await prisma.user.findUnique({ where: { email } });
+    const { email, password, endorsementCode, role } = req.body;
+    let user = null;
 
-    if (!user) {
-      return res.status(401).json({ error: 'Invalid credentials' });
-    }
-
-    if (user.role !== req.body.role) {
-      return res.status(401).json({ error: 'Invalid role selected for this account' });
-    }
-
-    const validPassword = await bcrypt.compare(password, user.passwordHash);
-    if (!validPassword) {
-      return res.status(401).json({ error: 'Invalid credentials' });
+    if (endorsementCode) {
+      user = await prisma.user.findFirst({
+        where: { temporaryCode: endorsementCode }
+      });
+      if (!user) {
+        return res.status(401).json({ error: 'Invalid endorsement code' });
+      }
+      if (user.codeExpiresAt && new Date(user.codeExpiresAt) < new Date()) {
+        return res.status(401).json({ error: 'Endorsement code has expired' });
+      }
+    } else {
+      user = await prisma.user.findUnique({ where: { email } });
+      if (!user) {
+        return res.status(401).json({ error: 'Invalid credentials' });
+      }
+      if (role && user.role !== role) {
+        return res.status(401).json({ error: 'Invalid role selected for this account' });
+      }
+      const validPassword = await bcrypt.compare(password, user.passwordHash);
+      if (!validPassword) {
+        return res.status(401).json({ error: 'Invalid credentials' });
+      }
     }
 
     const token = jwt.sign(
@@ -92,19 +103,34 @@ app.post('/api/auth/login', async (req, res) => {
 // POST /api/login (alternative short path)
 app.post('/api/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
-    const user = await prisma.user.findUnique({ where: { email } });
+    const { email, password, endorsementCode, role } = req.body;
+    let user = null;
 
-    if (!user) {
-      return res.status(401).json({ error: 'Invalid credentials' });
-    }
-
-    if (user.role !== req.body.role) {
-      return res.status(401).json({ error: 'Invalid role selected for this account' });
-    }
-
-    if (!user.isVerified) {
-      return res.status(403).json({ error: 'Account pending Admin approval. Please contact the GBMO.' });
+    if (endorsementCode) {
+      user = await prisma.user.findFirst({
+        where: { temporaryCode: endorsementCode }
+      });
+      if (!user) {
+        return res.status(401).json({ error: 'Invalid endorsement code' });
+      }
+      if (user.codeExpiresAt && new Date(user.codeExpiresAt) < new Date()) {
+        return res.status(401).json({ error: 'Endorsement code has expired' });
+      }
+    } else {
+      user = await prisma.user.findUnique({ where: { email } });
+      if (!user) {
+        return res.status(401).json({ error: 'Invalid credentials' });
+      }
+      const validPassword = await bcrypt.compare(password, user.passwordHash);
+      if (!validPassword) {
+        return res.status(401).json({ error: 'Invalid credentials' });
+      }
+      if (role && user.role !== role) {
+        return res.status(401).json({ error: 'Invalid role selected for this account' });
+      }
+      if (!user.isVerified && user.role !== 'guest') {
+        return res.status(403).json({ error: 'Account pending Admin approval. Please contact the GBMO.' });
+      }
     }
 
     // Sign JWT — same shape as api/login.ts (Vercel)
@@ -186,6 +212,63 @@ app.post('/api/users', async (req, res) => {
     res.status(500).json({ error: 'Failed to create account' });
   }
 });
+// ============================================================
+// ENDORSEMENTS API
+// ============================================================
+app.get('/api/endorsements', authenticateToken, async (req, res) => {
+  try {
+    const user = await prisma.user.findUnique({ where: { email: req.user.email } });
+    if (!user || user.role !== 'faculty') return res.status(403).json({ error: 'Forbidden' });
+
+    const endorsements = await prisma.user.findMany({
+      where: {
+        endorsedByFacultyId: user.id,
+        temporaryCode: { not: null },
+      },
+      select: { id: true, name: true, temporaryCode: true, codeExpiresAt: true },
+      orderBy: { createdAt: 'desc' }
+    });
+    res.json(endorsements);
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to fetch endorsements' });
+  }
+});
+
+app.post('/api/endorsements', authenticateToken, async (req, res) => {
+  try {
+    const { studentName } = req.body;
+    if (!studentName) return res.status(400).json({ error: 'Student name required' });
+
+    const user = await prisma.user.findUnique({ where: { email: req.user.email } });
+    if (!user || user.role !== 'faculty') return res.status(403).json({ error: 'Forbidden' });
+
+    // Generate a random 6-character code
+    const temporaryCode = Math.random().toString(36).substring(2, 8).toUpperCase();
+    
+    // Valid for 24 hours
+    const codeExpiresAt = new Date();
+    codeExpiresAt.setHours(codeExpiresAt.getHours() + 24);
+
+    const newUser = await prisma.user.create({
+      data: {
+        name: studentName,
+        email: `temp_${temporaryCode}@freas.tmp`,
+        passwordHash: 'temp', // Not used for login
+        role: 'student',
+        subtype: 'college', // Default
+        temporaryCode,
+        codeExpiresAt,
+        endorsedByFacultyId: user.id,
+      }
+    });
+
+    res.json({ success: true, temporaryCode });
+  } catch (error) {
+    console.error('Error creating endorsement:', error);
+    res.status(500).json({ error: 'Failed to create endorsement code' });
+  }
+});
+
 // ============================================================
 // GET /api/facilities/analytics - Facility utilization & booking frequency
 // IMPORTANT: must be registered BEFORE GET /api/facilities to avoid route conflict
@@ -433,48 +516,74 @@ app.post('/api/bookings', async (req, res) => {
       return res.status(404).json({ error: `User "${userEmail}" not found` });
     }
 
-    // Build workflow stages data
-    let stagesData = (workflowStages || []).map((stage) => ({
-      stageOrder: stage.stageOrder,
-      stageName: stage.stageName,
-      roleType: stage.roleType,
-      status: stage.status || 'waiting',
-    }));
+    // Build resource requests list and find unique managers
+    let resourceData = [];
+    let uniqueManagers = [];
+    let totalResourceFee = 0; // Auto-computed from resource fees
+    const equipmentRequests = req.body.equipmentRequests || {};
+    if (equipmentRequests && Object.keys(equipmentRequests).length > 0) {
+      const requestedNames = Object.keys(equipmentRequests);
+      const validResources = await prisma.resource.findMany({
+        where: { name: { in: requestedNames } },
+        select: { id: true, name: true, managedBy: true, rentalFee: true }
+      });
+      
+      const nameToResource = new Map(validResources.map((r) => [r.name, r]));
+      
+      resourceData = requestedNames
+        .filter(name => nameToResource.has(name) && Number(equipmentRequests[name]) > 0)
+        .map(name => {
+          const resource = nameToResource.get(name);
+          const qty = Number(equipmentRequests[name]);
+          const fee = resource.rentalFee || 0;
+          totalResourceFee += fee * qty;
+          return { 
+            resourceId: resource.id, 
+            quantityRequested: qty,
+            feeSnapshot: fee,
+          };
+        });
+        
+      uniqueManagers = [...new Set(validResources.map(r => r.managedBy))];
+    }
 
-    // ENFORCE 5-STAGE WORKFLOW ON BACKEND (same for all non-guest users)
+    // Build workflow stages dynamically (Parallel Routing for Stage 1)
+    let stagesData = [];
+    
+    // Stage 1 (Parallel Approvers) - all start as 'pending'
+    stagesData.push({ stageOrder: 1, stageName: 'Safety Officer (Safety Compliance)', roleType: 'safety-officer', status: 'pending' });
+    stagesData.push({ stageOrder: 1, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'pending' });
+    
+    // Add Dean if not a guest
     if (user.role !== 'guest' && activityType !== 'guest') {
-      stagesData = [
-        { stageOrder: 1, stageName: 'Safety Officer (Safety Compliance)', roleType: 'safety-officer', status: 'pending' },
-        { stageOrder: 2, stageName: 'Dean / Department Head', roleType: 'initial-faculty', status: 'waiting' },
-        { stageOrder: 3, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'waiting' },
-        { stageOrder: 4, stageName: 'Grounds and Buildings Superintendent', roleType: 'final-admin', status: 'waiting' },
-        { stageOrder: 5, stageName: 'VP for Administration & Auxiliary Services', roleType: 'vp-admin', status: 'waiting' },
-      ];
+      stagesData.push({ stageOrder: 1, stageName: 'Dean / Department Head', roleType: 'initial-faculty', status: 'pending' });
     }
 
-    // GUEST WORKFLOW: 7 stages — No Dean, CFO records initial payment, guest uploads receipt, CFO revalidates, VP final
+    // Add Dynamic Resource Managers to Stage 1
+    for (const manager of uniqueManagers) {
+      if (manager && manager !== 'gbmo') {
+        stagesData.push({
+          stageOrder: 1,
+          stageName: `${manager.toUpperCase()} Coordinator`,
+          roleType: `resource-${manager}`,
+          status: 'pending'
+        });
+      }
+    }
+
+    // Stage 2: Grounds and Buildings Superintendent (final-admin) - starts as 'waiting'
+    stagesData.push({ stageOrder: 2, stageName: 'Grounds and Buildings Superintendent', roleType: 'final-admin', status: 'waiting' });
+    
+    // Stage 3+: Financial Officer and VP Admin
     if (user.role === 'guest' || activityType === 'guest') {
-      stagesData = [
-        { stageOrder: 1, stageName: 'Safety Officer (Safety Compliance)', roleType: 'safety-officer', status: 'pending' },
-        { stageOrder: 2, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'waiting' },
-        { stageOrder: 3, stageName: 'Grounds and Buildings Superintendent (Initial Check)', roleType: 'final-admin', status: 'waiting' },
-        { stageOrder: 4, stageName: 'Chief Financial Officer (Records Initial Receipt)', roleType: 'accountant', status: 'waiting' },
-        { stageOrder: 5, stageName: 'Client Receipt Submission', roleType: 'client-receipt-submission', status: 'waiting' },
-        { stageOrder: 6, stageName: 'Financial Officer Re-Validation', roleType: 'accountant-revalidation', status: 'waiting' },
-        { stageOrder: 7, stageName: 'VP for Administration & Auxiliary Services (Final Confirmation)', roleType: 'vp-admin', status: 'waiting' },
-      ];
-    }
-
-    // STUDENT FUNDRAISING WORKFLOW: 6 stages — keeps Dean, adds CFO before VP
-    if (user.role !== 'guest' && activityType !== 'guest' && req.body.isFundraising === true) {
-      stagesData = [
-        { stageOrder: 1, stageName: 'Safety Officer (Safety Compliance)', roleType: 'safety-officer', status: 'pending' },
-        { stageOrder: 2, stageName: 'Dean / Department Head', roleType: 'initial-faculty', status: 'waiting' },
-        { stageOrder: 3, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'waiting' },
-        { stageOrder: 4, stageName: 'Grounds and Buildings Superintendent', roleType: 'final-admin', status: 'waiting' },
-        { stageOrder: 5, stageName: 'Chief Financial Officer (Payment Verification)', roleType: 'accountant', status: 'waiting' },
-        { stageOrder: 6, stageName: 'VP for Administration & Auxiliary Services', roleType: 'vp-admin', status: 'waiting' },
-      ];
+      // Accountant verifies receipt in parallel with GBMO (Stage 2)
+      stagesData.push({ stageOrder: 2, stageName: 'Chief Financial Officer (Payment Verification)', roleType: 'accountant', status: 'waiting' });
+      stagesData.push({ stageOrder: 3, stageName: 'VP for Administration & Auxiliary Services', roleType: 'vp-admin', status: 'waiting' });
+    } else if (req.body.isFundraising === true) {
+      stagesData.push({ stageOrder: 3, stageName: 'Chief Financial Officer (Payment Verification)', roleType: 'accountant', status: 'waiting' });
+      stagesData.push({ stageOrder: 4, stageName: 'VP for Administration & Auxiliary Services', roleType: 'vp-admin', status: 'waiting' });
+    } else {
+      stagesData.push({ stageOrder: 3, stageName: 'VP for Administration & Auxiliary Services', roleType: 'vp-admin', status: 'waiting' });
     }
 
     // Build personnel data
@@ -482,26 +591,6 @@ app.post('/api/bookings', async (req, res) => {
     const personnelData = personnelNeeded.map((role) => ({
       role: role
     }));
-
-    // Build resource requests list
-    let resourceData = [];
-    const equipmentRequests = req.body.equipmentRequests || {};
-    if (equipmentRequests && Object.keys(equipmentRequests).length > 0) {
-      const requestedNames = Object.keys(equipmentRequests);
-      const validResources = await prisma.resource.findMany({
-        where: { name: { in: requestedNames } },
-        select: { id: true, name: true }
-      });
-      
-      const nameToId = new Map(validResources.map((r) => [r.name, r.id]));
-      
-      resourceData = requestedNames
-        .filter(name => nameToId.has(name) && Number(equipmentRequests[name]) > 0)
-        .map(name => ({ 
-          resourceId: nameToId.get(name), 
-          quantityRequested: Number(equipmentRequests[name]) 
-        }));
-    }
 
     // Create the reservation
     const reservation = await prisma.reservation.create({
@@ -552,9 +641,9 @@ app.post('/api/bookings', async (req, res) => {
       },
     });
 
-    // Notify the first approver
-    const firstStage = reservation.workflowStages.find((s) => s.status === 'pending');
-    if (firstStage) {
+    // Notify all first stage approvers (Parallel Routing)
+    const firstStages = reservation.workflowStages.filter((s) => s.status === 'pending');
+    for (const firstStage of firstStages) {
       const approverUsers = await findApproversByStage(firstStage);
       for (const approver of approverUsers) {
         await prisma.notification.create({
@@ -570,6 +659,28 @@ app.post('/api/bookings', async (req, res) => {
     }
 
     res.status(201).json(reservation);
+
+    // Auto-create Payment record for Guest bookings with computed amount due
+    const isGuest = user.role === 'guest' || activityType === 'guest';
+    if (isGuest && totalResourceFee > 0) {
+      const paymentDeadline = new Date();
+      paymentDeadline.setDate(paymentDeadline.getDate() + 7); // 7-day payment window
+      await prisma.payment.create({
+        data: {
+          reservationId: reservation.id,
+          amountDue: totalResourceFee,
+          paymentStatus: 'unpaid',
+          paymentDeadline,
+          notes: JSON.stringify(
+            resourceData.map((r, i) => ({ 
+              name: Object.keys(req.body.equipmentRequests || {})[i], 
+              qty: r.quantityRequested, 
+              fee: r.feeSnapshot 
+            }))
+          ),
+        },
+      });
+    }
   } catch (error) {
     console.error('POST /api/bookings error:', error);
     res.status(500).json({ error: 'Failed to create booking', details: String(error) });
@@ -707,58 +818,79 @@ app.post('/api/approve', async (req, res) => {
         data: { status: 'approved', comments, approvedAt: new Date() },
       });
 
-      const nextStage = allStages.find((s) => s.stageOrder === stage.stageOrder + 1);
+      // Check if there are any other stages in the same stageOrder that are not yet approved
+      const remainingInCurrentTier = allStages.filter(
+        (s) => s.stageOrder === stage.stageOrder && s.id !== stageId && s.status !== 'approved'
+      );
 
-      if (nextStage) {
-        await prisma.workflowStage.update({
-          where: { id: nextStage.id },
-          data: { status: 'pending' },
-        });
+      if (remainingInCurrentTier.length === 0) {
+        // All stages in this tier are approved. Advance to next tier.
+        const nextStageOrder = stage.stageOrder + 1;
+        const nextStages = allStages.filter((s) => s.stageOrder === nextStageOrder);
 
-        // Notify the next approver
-        const nextApprovers = await findApproversByStage(nextStage);
-        for (const approver of nextApprovers) {
+        if (nextStages.length > 0) {
+          await prisma.workflowStage.updateMany({
+            where: { id: { in: nextStages.map(s => s.id) } },
+            data: { status: 'pending' },
+          });
+
+          // Notify the next approvers
+          for (const nextStage of nextStages) {
+            const nextApprovers = await findApproversByStage(nextStage);
+            for (const approver of nextApprovers) {
+              await prisma.notification.create({
+                data: {
+                  type: 'pending',
+                  title: 'Request Ready for Your Review',
+                  message: `A reservation for "${reservation.facility.name}" by ${reservation.user.name} needs your approval (Stage ${nextStage.stageOrder}: ${nextStage.stageName}).`,
+                  userId: approver.id,
+                  reservationId: reservation.id,
+                },
+              });
+            }
+          }
+
+          // Notify requester of progress
           await prisma.notification.create({
             data: {
-              type: 'pending',
-              title: 'Request Ready for Your Review',
-              message: `A reservation for "${reservation.facility.name}" by ${reservation.user.name} needs your approval (Stage ${nextStage.stageOrder}: ${nextStage.stageName}).`,
-              userId: approver.id,
+              type: 'approval',
+              title: `Stage ${stage.stageOrder} Fully Approved`,
+              message: `Your reservation for "${reservation.facility.name}" has cleared Stage ${stage.stageOrder}. Now pending next stage.`,
+              userId: reservation.userId,
+              reservationId: reservation.id,
+            },
+          });
+        } else {
+          // Final stage - fully approved
+          await prisma.reservation.update({
+            where: { id: reservation.id },
+            data: { status: 'approved' },
+          });
+
+          // Notify requester of final approval
+          await prisma.notification.create({
+            data: {
+              type: 'approval',
+              title: 'Reservation Approved',
+              message: `Your reservation for "${reservation.facility.name}" has been fully approved!`,
+              userId: reservation.userId,
               reservationId: reservation.id,
             },
           });
         }
-
-        // Notify requester of progress
-        await prisma.notification.create({
-          data: {
-            type: 'approval',
-            title: `Stage ${stage.stageOrder} Approved`,
-            message: `Your reservation for "${reservation.facility.name}" has been approved by ${stage.stageName}. Now pending: ${nextStage.stageName}.`,
-            userId: reservation.userId,
-            reservationId: reservation.id,
-          },
-        });
       } else {
-        // Final stage - fully approved
-        await prisma.reservation.update({
-          where: { id: reservation.id },
-          data: { status: 'approved' },
-        });
-
-        // Resource inventory no longer permanently decremented. It's time-based.
-        // So no equipment.update decrement needed.
-
+        // Just notify requester that ONE of the parallel approvers has approved
         await prisma.notification.create({
           data: {
             type: 'approval',
-            title: 'Request Fully Approved! ',
-            message: `Your reservation for "${reservation.facility.name}" has been fully approved!`,
+            title: `Partial Stage ${stage.stageOrder} Approval`,
+            message: `Your reservation for "${reservation.facility.name}" was approved by ${stage.stageName}. Waiting on others in this stage.`,
             userId: reservation.userId,
             reservationId: reservation.id,
           },
         });
       }
+
     } else {
       // REJECT
       await prisma.workflowStage.update({
@@ -950,10 +1082,20 @@ app.get('/api/inventory/availability', async (req, res) => {
 
 app.post('/api/resources', async (req, res) => {
   try {
-    const { name, category, quantity, available, condition, location, notes } = req.body;
+    const { name, category, quantity, available, condition, location, notes, rentalFee, managedBy, minStockAlert } = req.body;
     if (!name || !category) return res.status(400).json({ error: 'Name and category required' });
     const eq = await prisma.resource.create({
-      data: { name, category, quantity: quantity || 1, condition: condition || 'good', location, notes },
+      data: { 
+        name, 
+        category, 
+        quantity: quantity || 1, 
+        condition: condition || 'good', 
+        location, 
+        notes,
+        rentalFee: parseFloat(rentalFee) || 0,
+        managedBy: managedBy || 'gbmo',
+        minStockAlert: minStockAlert ? parseInt(minStockAlert) : null,
+      },
     });
     res.status(201).json(eq);
   } catch (error) {
@@ -1571,6 +1713,20 @@ async function findApproversByStage(stage) {
   // Stage 1: Student Activities Coordinator / Dean (faculty)
   if (name.includes('student activities') || name.includes('sac') || name.includes('department head') || name.includes('dean') || roleType === 'initial-faculty') {
     return prisma.user.findMany({ where: { role: 'faculty' } });
+  }
+  // Safety Officer
+  if (roleType === 'safety-officer' || name.includes('safety')) {
+    return prisma.user.findMany({ where: { role: 'staff', subtype: 'safety_officer' } });
+  }
+  // Dynamic Resource Managers (e.g. nstp, ict)
+  if (roleType.startsWith('resource-')) {
+    const manager = roleType.split('-')[1]; // e.g. 'nstp'
+    // Map to specific staff subtypes if needed. For now, assume staff with subtype = manager
+    return prisma.user.findMany({ where: { role: 'staff', subtype: manager } });
+  }
+  // Accountant
+  if (roleType === 'accountant' || roleType === 'accountant-revalidation') {
+    return prisma.user.findMany({ where: { role: 'staff', subtype: 'accountant' } });
   }
   // Stage 2: VP for Administration
   if (name.includes('vp') || name.includes('vice president') || name.includes('vp for administration') || roleType === 'vp-admin') {

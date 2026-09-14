@@ -451,6 +451,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             <ProgressTracker
               stages={request.workflowStages}
               variant="compact"
+              isAdmin={currentUser.role === "admin"}
             />
           </div>
 

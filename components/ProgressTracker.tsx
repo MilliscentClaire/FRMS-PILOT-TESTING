@@ -4,11 +4,13 @@ import type { ApprovalStageData } from "../App";
 interface ProgressTrackerProps {
   stages: ApprovalStageData[];
   variant?: "compact" | "detailed";
+  isAdmin?: boolean;
 }
 
 export function ProgressTracker({
   stages,
   variant = "compact",
+  isAdmin = true,
 }: ProgressTrackerProps) {
   const getStageIcon = (status: string) => {
     switch (status) {
@@ -69,6 +71,32 @@ export function ProgressTracker({
         return "";
     }
   };
+
+  if (!isAdmin) {
+    // For non-admins, show a simplified generic progress
+    const allApproved = stages.every((s) => s.status === "approved");
+    const anyRejected = stages.some((s) => s.status === "rejected");
+    const currentPending = stages.find((s) => s.status === "pending");
+
+    let statusText = "Processing...";
+    let statusEmoji = "🟡";
+    if (allApproved) {
+      statusText = "Fully Approved";
+      statusEmoji = "✅";
+    } else if (anyRejected) {
+      statusText = "Rejected";
+      statusEmoji = "❌";
+    } else if (currentPending) {
+      statusText = "Awaiting Approvals";
+    }
+
+    return (
+      <div className="flex items-center gap-2 p-2 bg-gray-50 rounded border text-sm">
+        <span>{statusEmoji}</span>
+        <span className="font-medium text-gray-700">Status: {statusText}</span>
+      </div>
+    );
+  }
 
   if (variant === "compact") {
     return (

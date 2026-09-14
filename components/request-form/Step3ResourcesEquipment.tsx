@@ -36,6 +36,8 @@ interface Step3Props {
   layoutDescription?: string;
   setLayoutDescription?: (val: string) => void;
   availableQuantities?: Record<string, number>;
+  resourceFees?: Record<string, number>;  // rentalFee per resource name
+  currentUserRole?: string;               // to conditionally show cost estimate
 }
 
 // ── Row component for a checkbox resource item ──────────────────────────────
@@ -57,6 +59,7 @@ function ResourceRow({
   onQtyChange?: (v: string) => void;
   unit?: string;
   availableQty?: number;
+  rentalFee?: number;
 }) {
   return (
     <div className="flex items-center gap-3 py-2.5 px-3 border-b border-gray-100 last:border-0 hover:bg-gray-50 transition-colors">
@@ -79,6 +82,11 @@ function ResourceRow({
             className={`ml-2 text-xs font-medium px-1.5 py-0.5 rounded ${availableQty > 0 ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}
           >
             {availableQty > 0 ? `${availableQty} available` : "Not available"}
+          </span>
+        )}
+        {rentalFee !== undefined && rentalFee > 0 && (
+          <span className="ml-2 text-xs font-semibold text-emerald-700">
+            ₱{rentalFee.toLocaleString('en-PH', { minimumFractionDigits: 2 })}/unit
           </span>
         )}
       </div>
@@ -140,6 +148,8 @@ export function Step3ResourcesEquipment({
   layoutDescription,
   setLayoutDescription,
   availableQuantities,
+  resourceFees,
+  currentUserRole,
 }: Step3Props) {
   const getAvailability = (id: string, label: string) => {
     if (!availableQuantities) return undefined;
@@ -195,6 +205,7 @@ export function Step3ResourcesEquipment({
                 }
                 unit={(r as any).unit}
                 availableQty={getAvailability(r.id, r.label)}
+                rentalFee={resourceFees?.[r.label] ?? resourceFees?.[r.id]}
               />
             ))}
 
@@ -214,6 +225,7 @@ export function Step3ResourcesEquipment({
                 }
                 unit={r.unit}
                 availableQty={getAvailability(r.id, r.label)}
+                rentalFee={resourceFees?.[r.label] ?? resourceFees?.[r.id]}
               />
             ))}
 
@@ -331,6 +343,45 @@ export function Step3ResourcesEquipment({
           </div>
         </div>
       </div>
+
+      {/* ── Estimated Fee Summary (Guests Only) ────────────────────────── */}
+      {currentUserRole === 'guest' && resourceFees && (() => {
+        const allSelected = { ...selectedResources, ...selectedICT };
+        const allQtys = { ...resourceQuantities, ...ictQuantities };
+        const allResources = [
+          ...physicalResources,
+          ...quantityResources,
+          ...ictResources,
+          ...ictQuantityResources,
+        ];
+        const lineItems = allResources
+          .filter(r => allSelected[r.id] && (resourceFees[r.label] ?? resourceFees[r.id]) > 0)
+          .map(r => {
+            const fee = resourceFees[r.label] ?? resourceFees[r.id] ?? 0;
+            const qty = parseInt(allQtys[r.id] || '1') || 1;
+            return { label: r.label, qty, fee, total: fee * qty };
+          });
+        const grandTotal = lineItems.reduce((s, i) => s + i.total, 0);
+        if (lineItems.length === 0) return null;
+        return (
+          <div className="mt-4 p-4 bg-emerald-50 border border-emerald-200 rounded-xl">
+            <p className="text-sm font-bold text-emerald-800 mb-2">💰 Estimated Rental Fee</p>
+            <div className="space-y-1 text-sm text-emerald-700">
+              {lineItems.map(item => (
+                <div key={item.label} className="flex justify-between">
+                  <span>{item.label} × {item.qty}</span>
+                  <span className="font-semibold">₱{item.total.toLocaleString('en-PH', { minimumFractionDigits: 2 })}</span>
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-between mt-3 pt-2 border-t border-emerald-300 font-bold text-emerald-900">
+              <span>Total Estimated Fee</span>
+              <span>₱{grandTotal.toLocaleString('en-PH', { minimumFractionDigits: 2 })}</span>
+            </div>
+            <p className="text-xs text-emerald-600 mt-2">* Final amount may vary. Payment instructions will be provided upon approval.</p>
+          </div>
+        );
+      })()}
 
       {setLayoutFileUrl && setLayoutDescription && (
         <div className="pt-8 mt-8 border-t">

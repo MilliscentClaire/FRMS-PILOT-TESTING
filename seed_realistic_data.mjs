@@ -57,23 +57,39 @@ async function main() {
   console.log("🏢 Creating realistic facilities...");
   const sportsPalace = await prisma.facility.upsert({
     where: { name: 'Sports Palace' },
-    update: {},
+    update: {
+      amenities: 'Air Conditioning, Electronic Scoreboard, PA System, Locker Rooms',
+      bundledResources: JSON.stringify([{ resourceId: 'dummy-scoreboard', quantity: 1 }])
+    },
     create: {
       name: 'Sports Palace',
       type: 'sports',
       capacity: 1500,
-      isAvailable: true
+      isAvailable: true,
+      amenities: 'Air Conditioning, Electronic Scoreboard, PA System, Locker Rooms',
+      bundledResources: JSON.stringify([{ resourceId: 'dummy-scoreboard', quantity: 1 }])
     }
   });
 
   const studentPavilion = await prisma.facility.upsert({
     where: { name: 'Student Pavilion' },
-    update: {},
+    update: {
+      amenities: 'Stage, Lighting System, Sound System, Dressing Rooms, Projector',
+      bundledResources: JSON.stringify([
+        { resourceId: 'dummy-stage-chairs', quantity: 200 },
+        { resourceId: 'dummy-tables', quantity: 10 }
+      ])
+    },
     create: {
       name: 'Student Pavilion',
       type: 'events',
       capacity: 300,
-      isAvailable: true
+      isAvailable: true,
+      amenities: 'Stage, Lighting System, Sound System, Dressing Rooms, Projector',
+      bundledResources: JSON.stringify([
+        { resourceId: 'dummy-stage-chairs', quantity: 200 },
+        { resourceId: 'dummy-tables', quantity: 10 }
+      ])
     }
   });
 

@@ -127,6 +127,12 @@ export function Layout({
       icon: CheckSquare,
       roles: ["faculty", "admin"],
     },
+    {
+      id: "endorsements",
+      label: "Endorsement Portal",
+      icon: FileText,
+      roles: ["faculty"],
+    },
     { id: "bookings", label: "All Bookings", icon: BookOpen, roles: ["admin"] },
     {
       id: "facilities",
@@ -332,7 +338,7 @@ export function Layout({
               >
                 <SheetTitle className="sr-only">Navigation Menu</SheetTitle>
                 <SheetDescription className="sr-only">
-                  Access the main navigation options for the F.E.M.S.-UNC system
+                  Access the main navigation options for the Facility Reservation Management System-UNC system
                 </SheetDescription>
                 <div className="mb-6 flex flex-col items-center">
                   <img
@@ -341,7 +347,7 @@ export function Layout({
                     className="h-16 w-16 mb-4 filter drop-shadow-md"
                   />
                   <h2 className="freas-brand-title text-rose-500 tracking-widest text-xl">
-                    F.E.M.S.
+                    Facility Reservation Management System
                   </h2>
                   <p className="text-sm text-gray-400 mt-1 uppercase tracking-wider">
                     UNC Facility System
@@ -370,7 +376,7 @@ export function Layout({
               />
               <div>
                 <h1 className="freas-brand-title text-lg text-white tracking-widest">
-                  F.E.M.S.-UNC
+                  Facility Reservation Management System-UNC
                 </h1>
                 <p className="text-xs text-gray-400 hidden sm:block uppercase tracking-wider">
                   Facility & Event Management System

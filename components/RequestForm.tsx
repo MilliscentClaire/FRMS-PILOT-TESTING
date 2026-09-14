@@ -222,6 +222,26 @@ export function RequestForm({ currentUser }: RequestFormProps) {
   const [availableQuantities, setAvailableQuantities] = useState<
     Record<string, number>
   >({});
+  // Resource fee map: name -> rentalFee (loaded once for guest cost estimation)
+  const [resourceFees, setResourceFees] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    // Fetch resource catalog including fees for live cost preview
+    fetch('/api/resources', {
+      headers: { Authorization: `Bearer ${localStorage.getItem('freas_token')}` },
+    })
+      .then(r => r.json())
+      .then((data: any[]) => {
+        const fees: Record<string, number> = {};
+        if (Array.isArray(data)) {
+          data.forEach(r => {
+            if (r.rentalFee) fees[r.name] = r.rentalFee;
+          });
+        }
+        setResourceFees(fees);
+      })
+      .catch(() => {});
+  }, []);
 
   // Fetch availability when dates/times change (triggered by dateTimes OR legacy timeStart/timeEnd)
   useEffect(() => {
@@ -1206,6 +1226,8 @@ export function RequestForm({ currentUser }: RequestFormProps) {
                 layoutDescription={layoutDescription}
                 setLayoutDescription={setLayoutDescription}
                 availableQuantities={availableQuantities}
+                resourceFees={resourceFees}
+                currentUserRole={currentUser.role}
               />
             )}
 

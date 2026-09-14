@@ -187,7 +187,7 @@ export function SignUp({ onSignUpComplete, onNavigateToLogin }: SignUpProps) {
             Sign Up
           </h1>
           <p className="text-[#bf3b4f] font-semibold tracking-widest text-[10px] uppercase">
-            F.E.M.S. - UNC
+            Facility Reservation Management System - UNC
           </p>
         </div>
 

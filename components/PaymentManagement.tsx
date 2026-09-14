@@ -228,7 +228,7 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
  <html><head><title>Invoice - ${payment.reservation?.purpose}</title>
  <style>body { font-family: sans-serif; padding: 40px; } table { width: 100%; border-collapse: collapse; margin-top: 20px; } th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }</style>
  </head><body>
- <h2>Official Invoice - F.E.M.S.</h2>
+ <h2>Official Invoice - Facility Reservation Management System</h2>
  <p><strong>Reservation:</strong> ${payment.reservation?.purpose}</p>
  <p><strong>Facility:</strong> ${payment.reservation?.facility?.name}</p>
  <p><strong>Client:</strong> ${payment.reservation?.user?.name} (${payment.reservation?.user?.email})</p>
@@ -478,6 +478,31 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
                       <span className="font-semibold">{p.orNumber || "—"}</span>
                     </div>
                   </div>
+
+                  {/* Itemized Fee Breakdown (if auto-generated from resource fees) */}
+                  {p.notes && (() => {
+                    try {
+                      const items: { name: string; qty: number; fee: number }[] = JSON.parse(p.notes);
+                      if (!Array.isArray(items) || items.length === 0) return null;
+                      return (
+                        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-sm">
+                          <p className="font-semibold text-emerald-800 text-xs mb-2">📋 Itemized Breakdown</p>
+                          <div className="space-y-1">
+                            {items.map((item, i) => (
+                              <div key={i} className="flex justify-between text-emerald-700">
+                                <span>{item.name} × {item.qty}</span>
+                                <span className="font-medium">₱{(item.fee * item.qty).toLocaleString('en-PH', { minimumFractionDigits: 2 })}</span>
+                              </div>
+                            ))}
+                          </div>
+                          <div className="flex justify-between mt-2 pt-2 border-t border-emerald-300 font-bold text-emerald-900 text-xs">
+                            <span>Total</span>
+                            <span>₱{items.reduce((s, i) => s + i.fee * i.qty, 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}</span>
+                          </div>
+                        </div>
+                      );
+                    } catch { return null; }
+                  })()}
 
                   {/* Receipt preview */}
                   {p.receiptPhotoUrl && (

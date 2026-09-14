@@ -39,16 +39,22 @@ export function SignIn({
   const [isForgotPasswordOpen, setIsForgotPasswordOpen] = useState(false);
   const [showDemoAccounts, setShowDemoAccounts] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [loginMode, setLoginMode] = useState<"email" | "endorsement">("email");
+  const [endorsementCode, setEndorsementCode] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
 
     try {
+      const payload = loginMode === "email" 
+        ? { email: username, password, role: selectedRole }
+        : { endorsementCode, role: "student" };
+
       const res = await fetch("/api/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: username, password, role: selectedRole }),
+        body: JSON.stringify(payload),
       });
 
       const data = await res.json();
@@ -93,82 +99,126 @@ export function SignIn({
               Welcome Back
             </h1>
             <p className="text-sm font-medium text-rose-600 tracking-wide uppercase">
-              F.E.M.S.-UNC
+              Facility Reservation Management System-UNC
             </p>
           </div>
 
           {/* Form */}
           <form onSubmit={handleSubmit} className="w-full flex flex-col gap-5">
-            {/* Login As Field — visual hint only */}
-            <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-semibold text-zinc-500 uppercase tracking-widest">
-                Login As
-              </label>
-              <div className="bg-zinc-50 border border-zinc-200 hover:border-zinc-300 transition-colors rounded-lg w-full">
-                <Select
-                  value={selectedRole}
-                  onValueChange={(value) => setSelectedRole(value as UserRole)}
-                >
-                  <SelectTrigger className="bg-transparent border-0 h-10 shadow-none focus:ring-1 focus:ring-rose-500">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="bg-white border-zinc-200">
-                    <SelectItem value="student">Student</SelectItem>
-                    <SelectItem value="faculty">Faculty</SelectItem>
-                    <SelectItem value="staff">Staff</SelectItem>
-                    <SelectItem value="admin">Administrator</SelectItem>
-                    <SelectItem value="guest">Guest</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            {/* Username Field */}
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="username-input"
-                className="text-xs font-semibold text-zinc-500 uppercase tracking-widest"
+            {/* Login Mode Toggle */}
+            <div className="flex bg-zinc-100 rounded-lg p-1 mt-4">
+              <button
+                type="button"
+                className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition ${loginMode === 'email' ? 'bg-white shadow-sm text-zinc-900' : 'text-zinc-500 hover:text-zinc-700'}`}
+                onClick={() => setLoginMode('email')}
               >
-                Username
-              </label>
-              <input
-                id="username-input"
-                type="text"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                className="bg-zinc-50 border border-zinc-200 hover:border-zinc-300 h-10 rounded-lg w-full px-3 outline-none text-sm focus:bg-white focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all opacity-100 text-zinc-900"
-                placeholder="your@unc.edu.ph"
-                required
-              />
+                Email
+              </button>
+              <button
+                type="button"
+                className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition ${loginMode === 'endorsement' ? 'bg-white shadow-sm text-zinc-900' : 'text-zinc-500 hover:text-zinc-700'}`}
+                onClick={() => setLoginMode('endorsement')}
+              >
+                Endorsement Code
+              </button>
             </div>
 
-            {/* Password Field */}
-            <div className="flex flex-col gap-1.5">
-              <div className="flex justify-between items-center w-full">
+            {loginMode === "email" ? (
+              <>
+                {/* Login As Field — visual hint only */}
+                <div className="flex flex-col gap-1.5 mt-2">
+                  <label className="text-xs font-semibold text-zinc-500 uppercase tracking-widest">
+                    Login As
+                  </label>
+                  <div className="bg-zinc-50 border border-zinc-200 hover:border-zinc-300 transition-colors rounded-lg w-full">
+                    <Select
+                      value={selectedRole}
+                      onValueChange={(value) => setSelectedRole(value as UserRole)}
+                    >
+                      <SelectTrigger className="bg-transparent border-0 h-10 shadow-none focus:ring-1 focus:ring-rose-500">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="bg-white border-zinc-200">
+                        <SelectItem value="student">Student</SelectItem>
+                        <SelectItem value="faculty">Faculty</SelectItem>
+                        <SelectItem value="staff">Staff</SelectItem>
+                        <SelectItem value="admin">Administrator</SelectItem>
+                        <SelectItem value="guest">Guest</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                {/* Username Field */}
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="username-input"
+                    className="text-xs font-semibold text-zinc-500 uppercase tracking-widest"
+                  >
+                    Username
+                  </label>
+                  <input
+                    id="username-input"
+                    type="text"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    className="bg-zinc-50 border border-zinc-200 hover:border-zinc-300 h-10 rounded-lg w-full px-3 outline-none text-sm focus:bg-white focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all opacity-100 text-zinc-900"
+                    placeholder="your@unc.edu.ph"
+                    required={loginMode === 'email'}
+                  />
+                </div>
+              </>
+            ) : (
+              <div className="flex flex-col gap-1.5 mt-2">
                 <label
-                  htmlFor="password-input"
+                  htmlFor="endorsement-input"
                   className="text-xs font-semibold text-zinc-500 uppercase tracking-widest"
                 >
-                  Password
+                  Endorsement Code
                 </label>
-                <button
-                  type="button"
-                  className="text-xs text-zinc-400 hover:text-rose-600 transition-colors font-medium"
-                  onClick={() => setIsForgotPasswordOpen(true)}
-                >
-                  Forgot password?
-                </button>
+                <input
+                  id="endorsement-input"
+                  type="text"
+                  value={endorsementCode}
+                  onChange={(e) => setEndorsementCode(e.target.value)}
+                  className="bg-zinc-50 border border-zinc-200 hover:border-zinc-300 h-10 rounded-lg w-full px-3 outline-none font-mono text-center tracking-[0.2em] text-lg focus:bg-white focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all opacity-100 text-zinc-900 uppercase"
+                  placeholder="XXXXXX"
+                  required={loginMode === 'endorsement'}
+                  maxLength={6}
+                />
               </div>
-              <input
-                id="password-input"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="bg-zinc-50 border border-zinc-200 hover:border-zinc-300 h-10 rounded-lg w-full px-3 outline-none text-sm focus:bg-white focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all opacity-100 text-zinc-900"
-                placeholder="••••••••"
-                required
-              />
-            </div>
+            )}
+
+            {loginMode === "email" && (
+              <div className="flex flex-col gap-1.5">
+                <div className="flex justify-between items-center w-full">
+                  <label
+                    htmlFor="password-input"
+                    className="text-xs font-semibold text-zinc-500 uppercase tracking-widest"
+                  >
+                    Password
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setIsForgotPasswordOpen(true)}
+                    className="text-xs font-medium text-rose-600 hover:text-rose-500 transition-colors"
+                  >
+                    Forgot Password?
+                  </button>
+                </div>
+                <div className="relative">
+                  <input
+                    id="password-input"
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="bg-zinc-50 border border-zinc-200 hover:border-zinc-300 h-10 rounded-lg w-full pl-3 pr-10 outline-none text-sm focus:bg-white focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all opacity-100 text-zinc-900"
+                    placeholder="Enter your password"
+                    required={loginMode === 'email'}
+                  />
+                </div>
+              </div>
+            )}
 
             {/* Sign In Button */}
             <button
@@ -181,7 +231,7 @@ export function SignIn({
             </button>
 
             <div className="mt-4 text-center">
-              <span className="text-zinc-500 text-xs">New to F.E.M.S.? </span>
+              <span className="text-zinc-500 text-xs">New to Facility Reservation Management System? </span>
               <button
                 type="button"
                 onClick={onShowSignUp}

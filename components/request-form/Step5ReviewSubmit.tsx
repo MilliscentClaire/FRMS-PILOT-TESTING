@@ -380,7 +380,7 @@ export function Step5ReviewSubmit({
                           <li>Requesting Party</li>
                         </ul>
                         <em className="text-xs text-blue-600 block mt-1">
-                          (Note: F.E.M.S. automatically distributes these via
+                          (Note: Facility Reservation Management System automatically distributes these via
                           email upon final approval.)
                         </em>
                       </li>

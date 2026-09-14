@@ -102,6 +102,7 @@ export function EquipmentManagement({
     condition: "good",
     location: "",
     notes: "",
+    rentalFee: 0,
     breakdown: {
       good: 1,
       fair: 0,
@@ -244,6 +245,7 @@ export function EquipmentManagement({
           condition: "good",
           location: "",
           notes: "",
+          rentalFee: 0,
           breakdown: {
             good: 1,
             fair: 0,
@@ -615,6 +617,22 @@ export function EquipmentManagement({
                       setNewItem((p) => ({ ...p, notes: e.target.value }))
                     }
                     placeholder="Optional notes"
+                  />
+                </div>
+                <div>
+                  <Label className="flex items-center gap-1">
+                    Rental Fee (₱)
+                    <span className="text-xs text-gray-400 font-normal">per unit · leave 0 for internal/free use</span>
+                  </Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    step={0.01}
+                    value={newItem.rentalFee}
+                    onChange={(e) =>
+                      setNewItem((p) => ({ ...p, rentalFee: parseFloat(e.target.value) || 0 }))
+                    }
+                    placeholder="0.00"
                   />
                 </div>
                 <Button
@@ -1056,6 +1074,9 @@ export function EquipmentManagement({
                   <th className="text-left text-xs font-semibold text-gray-600 py-3 px-2">
                     Condition
                   </th>
+                  <th className="text-center text-xs font-semibold text-gray-600 py-3 px-2 hidden md:table-cell">
+                    Rental Fee
+                  </th>
                   <th className="text-left text-xs font-semibold text-gray-600 py-3 px-2 hidden md:table-cell">
                     Location
                   </th>
@@ -1070,7 +1091,7 @@ export function EquipmentManagement({
                 {filtered.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={canEdit ? 6 : 5}
+                      colSpan={canEdit ? 7 : 6}
                       className="text-center py-12 text-gray-400"
                     >
                       <Package className="w-10 h-10 mx-auto mb-2 opacity-30" />
@@ -1176,6 +1197,23 @@ export function EquipmentManagement({
                                       }))
                                     }
                                     className="h-8 mt-1"
+                                  />
+                                </div>
+                                <div>
+                                  <Label className="text-xs">Rental Fee (₱/unit)</Label>
+                                  <Input
+                                    type="number"
+                                    min={0}
+                                    step={0.01}
+                                    value={(editValues as any).rentalFee ?? 0}
+                                    onChange={(e) =>
+                                      setEditValues((p) => ({
+                                        ...p,
+                                        rentalFee: parseFloat(e.target.value) || 0,
+                                      } as any))
+                                    }
+                                    className="h-8 mt-1"
+                                    placeholder="0.00"
                                   />
                                 </div>
                               </div>
@@ -1417,6 +1455,15 @@ export function EquipmentManagement({
                             );
                           })()}
                         </td>
+                        <td className="py-3 px-2 text-center hidden md:table-cell">
+                          {(item as any).rentalFee > 0 ? (
+                            <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                              ₱{((item as any).rentalFee).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-gray-400">Free</span>
+                          )}
+                        </td>
                         <td className="py-3 px-2 text-xs text-gray-500 hidden md:table-cell">
                           {item.location || "—"}
                         </td>
@@ -1435,7 +1482,8 @@ export function EquipmentManagement({
                                     condition: item.condition,
                                     location: item.location || "",
                                     notes: item.notes || "",
-                                  });
+                                    rentalFee: (item as any).rentalFee || 0,
+                                  } as any);
                                 }}
                                 className="h-7 px-2 text-[#C41E3A] hover:bg-rose-50"
                               >

@@ -7,7 +7,7 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "mysql"
   url      = env("DATABASE_URL")
 }
 
@@ -30,6 +30,11 @@ model User {
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
+  // Faculty Endorsement fields for Student delegation
+  temporaryCode       String?
+  codeExpiresAt       DateTime?
+  endorsedByFacultyId String?
+
   reservations      Reservation[]
   notifications     Notification[]
   auditLogs         AuditLog[]
@@ -41,6 +46,11 @@ model Facility {
   type        String        // 'sports', 'events', 'academic'
   capacity    Int           @default(0)
   isAvailable Boolean       @default(true)
+  
+  // Facility Profile additions
+  amenities         String?   @db.Text
+  bundledResources  String?   @db.Text // JSON string of [{ resourceId, quantity }]
+
   createdAt   DateTime      @default(now())
 
   reservations Reservation[]
@@ -136,6 +146,8 @@ model Resource {
   damagedQuantity      Int @default(0) // Items reported damaged but not yet assessed
   underRepairQuantity  Int @default(0) // Items confirmed under repair
   unrepairableQuantity Int @default(0) // Items confirmed beyond repair (permanent loss)
+  // Billing
+  rentalFee   Float    @default(0)  // Rental fee per unit per day (0 = free/internal use)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -151,6 +163,7 @@ model ResourceRequest {
   resourceId          String
   resource            Resource    @relation(fields: [resourceId], references: [id])
   quantityRequested   Int
+  feeSnapshot         Float   @default(0) // Price per unit locked at time of booking
   status              String      @default("pending") // 'pending','approved','returned'
   createdAt           DateTime    @default(now())
   updatedAt           DateTime    @updatedAt
