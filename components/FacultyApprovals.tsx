@@ -107,6 +107,24 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
             s.stageName.toLowerCase().includes("safety compliance")),
       );
     }
+    // NSTP Coordinator
+    if (currentUser.department === 'NSTP') {
+      const nstpStage = stages.find(
+        (s: any) =>
+          (requirePending ? s.status === "pending" : true) &&
+          (s.roleType === "nstp-coordinator" || s.stageName.toLowerCase().includes("nstp")),
+      );
+      if (nstpStage) return nstpStage;
+    }
+    // ICT Director
+    if (currentUser.department === 'ICT') {
+      const ictStage = stages.find(
+        (s: any) =>
+          (requirePending ? s.status === "pending" : true) &&
+          (s.roleType === "ict-director" || s.stageName.toLowerCase().includes("ict director")),
+      );
+      if (ictStage) return ictStage;
+    }
     // Faculty: matches initial-faculty Stage 1 or Stage 2
     return stages.find(
       (s: any) =>

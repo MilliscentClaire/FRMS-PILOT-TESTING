@@ -121,7 +121,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
   const getMyStage = (request: any) => {
     const stages = request.workflowStages || [];
     if (isVPAdmin) {
-      // VP approves: Stage 2 (vp-admin) AND Stage 7 (final-admin-final)
+      // VP picks from pending stages that match vp-admin
       return (
         stages.find(
           (s: any) =>
@@ -144,7 +144,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
         stages.find((s: any) => s.roleType === "accountant")
       );
     }
-    // GBMO approves only final-admin stages (initial check / invoice generation)
+    // GBMO approves final-admin stages
     return (
       stages.find(
         (s: any) => s.roleType === "final-admin" && s.status === "pending",
@@ -152,31 +152,28 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
     );
   };
 
-  // Check if current admin subtype is the approver for the currently active pending stage
+  // Check if current admin subtype has ANY pending stage they can act on (parallel routing)
   const isCurrentApprover = (request: any): boolean => {
     if (request.status !== "pending" && request.status !== "confirmed")
       return false;
-    const currentStageData = request.workflowStages?.find(
+    // Find all pending stages for this request
+    const pendingStages = request.workflowStages?.filter(
       (s: any) => s.status === "pending",
-    );
-    if (!currentStageData) return false;
+    ) || [];
+    if (!pendingStages.length) return false;
 
     if (isVPAdmin) {
-      // VP approves Stage 2 (vp-admin) AND Stage 7 (final-admin-final / Final Confirmation)
-      return (
-        currentStageData.roleType === "vp-admin" ||
-        currentStageData.roleType === "final-admin-final"
+      return pendingStages.some(
+        (s: any) => s.roleType === "vp-admin" || s.roleType === "final-admin-final"
       );
     }
     if (isAccountantStaff) {
-      return (
-        currentStageData.roleType === "accountant" ||
-        currentStageData.roleType === "accountant-revalidation"
+      return pendingStages.some(
+        (s: any) => s.roleType === "accountant" || s.roleType === "accountant-revalidation"
       );
     }
     if (isGBMO) {
-      // GBMO only approves the initial admin check (final-admin), NOT the final confirmation
-      return currentStageData.roleType === "final-admin";
+      return pendingStages.some((s: any) => s.roleType === "final-admin");
     }
     return false;
   };

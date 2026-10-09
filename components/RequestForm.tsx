@@ -210,6 +210,27 @@ export function RequestForm({ currentUser }: RequestFormProps) {
     [key: string]: boolean;
   }>({});
 
+  // Auto-check bundled resources based on venue selection
+  useEffect(() => {
+    if (!selectedVenue && venueCategory !== "court" && venueCategory !== "classroom" && venueCategory !== "lobby" && venueCategory !== "grounds") return;
+    
+    let displayVenue = selectedVenue;
+    if (venueCategory === "court") displayVenue = selectedCourts.join(" & ");
+    
+    if (displayVenue.includes("Pavilion")) {
+      setSelectedResources(prev => ({ ...prev, monoblocChairs: true, pavilionTable: true }));
+      setResourceQuantities(prev => ({
+        ...prev,
+        monoblocChairs: prev.monoblocChairs || "50",
+        pavilionTable: prev.pavilionTable || "10"
+      }));
+    } else if (displayVenue.includes("AVR")) {
+      setSelectedICT(prev => ({ ...prev, projector: true, soundSystem: true }));
+      setSelectedResources(prev => ({ ...prev, aircon: true }));
+      setResourceQuantities(prev => ({ ...prev, aircon: prev.aircon || "2" }));
+    }
+  }, [selectedVenue, selectedCourts, venueCategory]);
+
   // Additional Back-of-Sheet Fields
   const [adviserName, setAdviserName] = useState("");
   const [adviserEmail, setAdviserEmail] = useState("");
