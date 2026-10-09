@@ -5,7 +5,7 @@ import { Label } from './ui/label';
 import { Card, CardHeader, CardTitle, CardContent } from './ui/card';
 import { User, ClipboardList, Key } from 'lucide-react';
 import { toast } from 'react-hot-toast';
-import { fetchWithAuth } from '../utils/api';
+import { fetchWithAuth } from '../lib/apiClient';
 
 export function Endorsements({ currentUser }: { currentUser: any }) {
   const [studentName, setStudentName] = useState('');
