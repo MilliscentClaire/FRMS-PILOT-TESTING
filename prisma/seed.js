@@ -1,5 +1,5 @@
 // ============================================================
-// F.R.E.A.S. Database Seed File — Updated per GBM Sheet UNC-FM-GB-25
+// F.R.M.S. Database Seed File — Updated per GBM Sheet UNC-FM-GB-25
 // ============================================================
 
 import { PrismaClient } from '@prisma/client';
@@ -23,7 +23,7 @@ async function main() {
   await prisma.user.deleteMany({});
 
   console.log('✅ All existing data cleared\n');
-  console.log('🌱 Seeding FREAS database (GBM Sheet v2)...\n');
+  console.log('🌱 Seeding FRMS database (GBM Sheet v2)...\n');
 
   const pw = async (plain) => bcrypt.hash(plain, 10);
   const hStudent  = await pw('student123');
@@ -161,15 +161,15 @@ async function main() {
 
   // ─── FACILITIES ────────────────────────────────────────────
   const facilitiesData = [
-    { name: 'Sports Palace',    type: 'sports',   capacity: 3000 },
-    { name: 'Covered Court A',  type: 'sports',   capacity: 500  },
-    { name: 'Covered Court B',  type: 'sports',   capacity: 500  },
-    { name: 'Student Pavilion', type: 'sports',   capacity: 200  },
-    { name: 'Chapel',           type: 'events',   capacity: 300  },
-    { name: 'Social Hall',      type: 'events',   capacity: 250  },
-    { name: 'AVR / E-Library',  type: 'academic', capacity: 100  },
-    { name: 'AVR-EA',           type: 'academic', capacity: 80   },
-    { name: 'Dance Studio',     type: 'academic', capacity: 40   },
+    { name: 'Sports Palace',    type: 'sports',   capacity: 3000, description: 'Main university gymnasium for major sporting events and large assemblies.', amenities: 'Basketball court, Bleachers, Scoreboard, PA System, Locker rooms', imageUrl: 'https://images.unsplash.com/photo-1574629810360-7efbb19257dd?auto=format&fit=crop&w=800&q=80' },
+    { name: 'Covered Court A',  type: 'sports',   capacity: 500,  description: 'Outdoor covered court for basketball, volleyball, and physical education classes.', amenities: 'Basketball hoops, Volleyball net, Concrete flooring', imageUrl: 'https://images.unsplash.com/photo-1546519638-68e109498ffc?auto=format&fit=crop&w=800&q=80' },
+    { name: 'Covered Court B',  type: 'sports',   capacity: 500,  description: 'Secondary outdoor covered court for physical education and intramurals.', amenities: 'Basketball hoops, Volleyball net, Concrete flooring', imageUrl: 'https://images.unsplash.com/photo-1546519638-68e109498ffc?auto=format&fit=crop&w=800&q=80' },
+    { name: 'Student Pavilion', type: 'sports',   capacity: 200,  description: 'Open-air pavilion for student activities, rehearsals, and small gatherings.', amenities: 'Open space, Electrical outlets, Benches', imageUrl: 'https://images.unsplash.com/photo-1576226132717-578d65507ff2?auto=format&fit=crop&w=800&q=80' },
+    { name: 'Chapel',           type: 'events',   capacity: 300,  description: 'University chapel for religious services, baccalaureate masses, and solemn events.', amenities: 'Altar, Pews, Sound system, Air conditioning', imageUrl: 'https://images.unsplash.com/photo-1437604537894-3a52c3c1264c?auto=format&fit=crop&w=800&q=80' },
+    { name: 'Social Hall',      type: 'events',   capacity: 250,  description: 'Elegant venue for seminars, banquets, orientations, and formal events.', amenities: 'Stage, Banquet tables, Projector screen, Professional sound system, Air conditioning', imageUrl: 'https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&w=800&q=80' },
+    { name: 'AVR / E-Library',  type: 'academic', capacity: 100,  description: 'Dedicated room for film viewings, multimedia presentations, and lectures.', amenities: 'High-definition projector, Surround sound, Theater seating, Air conditioning', imageUrl: 'https://images.unsplash.com/photo-1517502884422-41eaead166d4?auto=format&fit=crop&w=800&q=80' },
+    { name: 'AVR-EA',           type: 'academic', capacity: 80,   description: 'Secondary audio-visual room for smaller classes and presentations.', amenities: 'Projector, Whiteboard, Theater seating, Air conditioning', imageUrl: 'https://images.unsplash.com/photo-1517502884422-41eaead166d4?auto=format&fit=crop&w=800&q=80' },
+    { name: 'Dance Studio',     type: 'academic', capacity: 40,   description: 'Studio space for dance troupes and physical education classes.', amenities: 'Wall mirrors, Hardwood flooring, Sound system, Air conditioning', imageUrl: 'https://images.unsplash.com/photo-1549887552-cb1071d3e5ca?auto=format&fit=crop&w=800&q=80' },
   ];
   for (const f of facilitiesData) {
     await prisma.facility.create({ data: f });

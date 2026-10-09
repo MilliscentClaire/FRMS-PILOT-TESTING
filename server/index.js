@@ -1,6 +1,6 @@
 // ============================================================
-// F.R.E.A.S. Backend API Server
-// Express.js + Prisma ORM + PostgreSQL (Neon)
+// F.R.M.S. Backend API Server
+// Express.js + Prisma ORM + MySQL
 // ============================================================
 
 import express from 'express';
@@ -143,7 +143,7 @@ app.post('/api/login', async (req, res) => {
 app.post('/api/users', async (req, res) => {
   try {
     const { name, email, password, role, department } = req.body;
-    
+
     // Check if user exists
     const existingUser = await prisma.user.findUnique({ where: { email } });
     if (existingUser) {
@@ -159,7 +159,7 @@ app.post('/api/users', async (req, res) => {
     if (role === 'student') subtype = 'college';
     if (role === 'faculty') subtype = 'regular';
     if (role === 'staff') subtype = 'technical';
-    
+
     // Create the user
     const newUser = await prisma.user.create({
       data: {
@@ -199,10 +199,34 @@ app.get('/api/facilities', async (req, res) => {
   }
 });
 
+// POST /api/facilities - Create a new facility
+app.post('/api/facilities', authenticateToken, async (req, res) => {
+  try {
+    const { name, type, capacity, description, amenities, imageUrl } = req.body;
+    if (!name || !type) return res.status(400).json({ error: 'Name and type are required' });
+
+    const facility = await prisma.facility.create({
+      data: {
+        name,
+        type,
+        capacity: capacity || 0,
+        description,
+        amenities,
+        imageUrl,
+      },
+    });
+    res.status(201).json(facility);
+  } catch (error) {
+    console.error('POST /api/facilities error:', error);
+    if (error.code === 'P2002') return res.status(409).json({ error: 'Facility name already exists' });
+    res.status(500).json({ error: 'Failed to create facility' });
+  }
+});
+
 // PATCH /api/facilities - Update facility fields
 app.patch('/api/facilities', authenticateToken, async (req, res) => {
   try {
-    const { id, name, type, capacity, isAvailable } = req.body;
+    const { id, name, type, capacity, isAvailable, description, amenities, imageUrl } = req.body;
     if (!id) return res.status(400).json({ error: 'Facility ID is required' });
 
     const updateData = {};
@@ -210,6 +234,9 @@ app.patch('/api/facilities', authenticateToken, async (req, res) => {
     if (type !== undefined) updateData.type = type;
     if (capacity !== undefined) updateData.capacity = capacity;
     if (isAvailable !== undefined) updateData.isAvailable = isAvailable;
+    if (description !== undefined) updateData.description = description;
+    if (amenities !== undefined) updateData.amenities = amenities;
+    if (imageUrl !== undefined) updateData.imageUrl = imageUrl;
 
     const facility = await prisma.facility.update({
       where: { id },
@@ -415,14 +442,14 @@ app.post('/api/bookings', async (req, res) => {
         where: { name: { in: requestedNames } },
         select: { id: true, name: true }
       });
-      
+
       const nameToId = new Map(validResources.map((r) => [r.name, r.id]));
-      
+
       resourceData = requestedNames
         .filter(name => nameToId.has(name) && Number(equipmentRequests[name]) > 0)
-        .map(name => ({ 
-          resourceId: nameToId.get(name), 
-          quantityRequested: Number(equipmentRequests[name]) 
+        .map(name => ({
+          resourceId: nameToId.get(name),
+          quantityRequested: Number(equipmentRequests[name])
         }));
     }
 
@@ -460,20 +487,32 @@ app.post('/api/bookings', async (req, res) => {
       },
     });
 
-    // Notify the first approver
-    const firstStage = reservation.workflowStages.find((s) => s.status === 'pending');
-    if (firstStage) {
-      const approverUsers = await findApproversByStage(firstStage);
+    // SRS 1.4: Simultaneous Broadcast Notification
+    // Notify ALL approving offices simultaneously upon submission
+    const allApproverIds = new Set();
+    for (const stage of reservation.workflowStages) {
+      const approverUsers = await findApproversByStage(stage);
       for (const approver of approverUsers) {
-        await prisma.notification.create({
-          data: {
-            type: 'pending',
-            title: 'New Request Needs Review',
-            message: `A new reservation for "${facility.name}" by ${user.name} requires your approval (Stage: ${firstStage.stageName}).`,
-            userId: approver.id,
-            reservationId: reservation.id,
-          },
-        });
+        if (!allApproverIds.has(approver.id)) {
+          allApproverIds.add(approver.id);
+          
+          // Determine if they are the first pending approver or downstream
+          const isFirstApprover = stage.status === 'pending';
+          const title = isFirstApprover ? 'New Request Needs Review' : 'New Request Advance Notice';
+          const message = isFirstApprover 
+            ? `A new reservation for "${facility.name}" by ${user.name} requires your approval (Stage: ${stage.stageName}).`
+            : `A new reservation for "${facility.name}" has been filed by ${user.name} and will eventually require your review (Stage: ${stage.stageName}).`;
+
+          await prisma.notification.create({
+            data: {
+              type: 'pending',
+              title,
+              message,
+              userId: approver.id,
+              reservationId: reservation.id,
+            },
+          });
+        }
       }
     }
 
@@ -604,53 +643,94 @@ app.post('/api/approve', async (req, res) => {
         data: { status: 'approved', comments, approvedAt: new Date() },
       });
 
-      const nextStage = allStages.find((s) => s.stageOrder === stage.stageOrder + 1);
+      // Check if there are any remaining 'pending' stages
+      const remainingPending = allStages.filter(
+        (s) => s.id !== stageId && s.status === 'pending'
+      );
 
-      if (nextStage) {
-        await prisma.workflowStage.update({
-          where: { id: nextStage.id },
-          data: { status: 'pending' },
-        });
+      if (remainingPending.length === 0) {
+        // All parallel pending stages are approved. Find the next 'waiting' stage.
+        const nextStage = allStages.find((s) => s.status === 'waiting');
 
-        // Notify the next approver
-        const nextApprovers = await findApproversByStage(nextStage);
-        for (const approver of nextApprovers) {
+        if (nextStage) {
+          await prisma.workflowStage.update({
+            where: { id: nextStage.id },
+            data: { status: 'pending' },
+          });
+
+          // Notify the next approver
+          const nextApprovers = await findApproversByStage(nextStage);
+          for (const approver of nextApprovers) {
+            await prisma.notification.create({
+              data: {
+                type: 'pending',
+                title: 'Request Ready for Your Review',
+                message: `A reservation for "${reservation.facility.name}" by ${reservation.user.name} needs your approval (Stage ${nextStage.stageOrder}: ${nextStage.stageName}).`,
+                userId: approver.id,
+                reservationId: reservation.id,
+              },
+            });
+          }
+
+          // Notify requester of progress
           await prisma.notification.create({
             data: {
-              type: 'pending',
-              title: 'Request Ready for Your Review',
-              message: `A reservation for "${reservation.facility.name}" by ${reservation.user.name} needs your approval (Stage ${nextStage.stageOrder}: ${nextStage.stageName}).`,
-              userId: approver.id,
+              type: 'approval',
+              title: `Approvals Progressing`,
+              message: `Your reservation for "${reservation.facility.name}" has been approved by ${stage.stageName}. Now pending: ${nextStage.stageName}.`,
+              userId: reservation.userId,
               reservationId: reservation.id,
             },
           });
+        } else {
+          // Final stage - fully approved
+          await prisma.reservation.update({
+            where: { id: reservation.id },
+            data: { status: 'approved' },
+          });
+
+          await prisma.notification.create({
+            data: {
+              type: 'approval',
+              title: 'Request Fully Approved! 🎉',
+              message: `Your reservation for "${reservation.facility.name}" has been fully approved!`,
+              userId: reservation.userId,
+              reservationId: reservation.id,
+            },
+          });
+
+          // Notify all requested personnel (Janitors, Electricians, etc.)
+          const personnelReqs = await prisma.reservationPersonnel.findMany({
+            where: { reservationId: reservation.id }
+          });
+          
+          if (personnelReqs.length > 0) {
+            const requestedRoles = personnelReqs.map(p => p.role);
+            // Find staff whose subtype matches the requested roles
+            const staffToNotify = await prisma.user.findMany({
+              where: { role: 'staff', subtype: { in: requestedRoles } }
+            });
+            
+            for (const staff of staffToNotify) {
+              await prisma.notification.create({
+                data: {
+                  type: 'pending',
+                  title: 'Support Service Required',
+                  message: `You have been assigned to provide support (${staff.subtype}) for an approved event at "${reservation.facility.name}".`,
+                  userId: staff.id,
+                  reservationId: reservation.id,
+                },
+              });
+            }
+          }
         }
-
-        // Notify requester of progress
-        await prisma.notification.create({
-          data: {
-            type: 'approval',
-            title: `Stage ${stage.stageOrder} Approved`,
-            message: `Your reservation for "${reservation.facility.name}" has been approved by ${stage.stageName}. Now pending: ${nextStage.stageName}.`,
-            userId: reservation.userId,
-            reservationId: reservation.id,
-          },
-        });
       } else {
-        // Final stage - fully approved
-        await prisma.reservation.update({
-          where: { id: reservation.id },
-          data: { status: 'approved' },
-        });
-
-        // Resource inventory no longer permanently decremented. It's time-based.
-        // So no equipment.update decrement needed.
-
+        // There are still pending parallel stages, so just notify the requester of this stage's approval
         await prisma.notification.create({
           data: {
             type: 'approval',
-            title: 'Request Fully Approved! 🎉',
-            message: `Your reservation for "${reservation.facility.name}" has been fully approved!`,
+            title: `Stage Approved`,
+            message: `Your reservation for "${reservation.facility.name}" has been approved by ${stage.stageName}. Still waiting for other offices.`,
             userId: reservation.userId,
             reservationId: reservation.id,
           },
@@ -785,7 +865,7 @@ app.get('/api/resources', async (req, res) => {
 app.get('/api/equipment-requests', async (req, res) => {
   try {
     const reqs = await prisma.resourceRequest.findMany({
-      include: { 
+      include: {
         resource: true,
         reservation: {
           include: { user: true, facility: true }
@@ -1367,21 +1447,23 @@ async function findApproversByStage(stage) {
   const name = (stage.stageName || '').toLowerCase();
   const roleType = (stage.roleType || '').toLowerCase();
 
-  // Stage 1: Student Activities Coordinator / Dean (faculty)
+  if (name.includes('safety') || roleType === 'safety-officer') {
+    return prisma.user.findMany({ where: { role: 'staff', subtype: 'safety_officer' } });
+  }
   if (name.includes('student activities') || name.includes('sac') || name.includes('department head') || name.includes('dean') || roleType === 'initial-faculty') {
     return prisma.user.findMany({ where: { role: 'faculty' } });
   }
-  // Stage 2: VP for Administration
   if (name.includes('vp') || name.includes('vice president') || name.includes('vp for administration') || roleType === 'vp-admin') {
     return prisma.user.findMany({ where: { role: 'admin', subtype: 'vp_administration' } });
   }
-  // Stage 3: Venue Coordinator (staff subtype)
   if (name.includes('venue') || name.includes('coordinator') || roleType === 'venue-coordinator') {
     return prisma.user.findMany({ where: { role: 'staff', subtype: 'venue_coordinator' } });
   }
-  // Stage 4: Final Admin (GBMO)
   if (name.includes('gbmo') || name.includes('final') || name.includes('administrator') || roleType === 'final-admin') {
     return prisma.user.findMany({ where: { role: 'admin', subtype: 'gbmo' } });
+  }
+  if (name.includes('accountant') || name.includes('cfo') || roleType === 'accountant') {
+    return prisma.user.findMany({ where: { role: 'staff', subtype: 'accountant' } });
   }
   return prisma.user.findMany({ where: { role: 'admin' } });
 }
@@ -1401,9 +1483,9 @@ app.get(/^\/(?!api).*/, (req, res) => {
 app.listen(PORT, () => {
   console.log(`
   ╔═══════════════════════════════════════════════════╗
-  ║   F.R.E.A.S. API Server                          ║
-  ║   Running on http://localhost:${PORT}              ║
-  ║   Database: PostgreSQL (Neon)                     ║
+  ║   F.R.M.S. API Server :>                          ║
+  ║   Running on http://localhost:${PORT}             ║
+  ║   Database: MySQL (Local)                         ║
   ║   Frontend: Serving from /dist                    ║
   ╚═══════════════════════════════════════════════════╝
   `);

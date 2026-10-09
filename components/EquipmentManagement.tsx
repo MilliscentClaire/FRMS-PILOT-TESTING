@@ -60,6 +60,7 @@ const CONDITIONS = [
 export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentManagementProps) {
   const [equipment, setEquipment] = useState<DBEquipment[]>([]);
   const [equipmentRequests, setEquipmentRequests] = useState<any[]>([]);
+  const [facilities, setFacilities] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValues, setEditValues] = useState<Partial<DBEquipment>>({});
@@ -114,9 +115,21 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
     }
   };
 
+  const fetchFacilities = async () => {
+    try {
+      const res = await fetchWithAuth('/api/facilities');
+      if (res.ok) {
+        const data = await res.json();
+        setFacilities(Array.isArray(data) ? data : []);
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
   useEffect(() => {
     setLoading(true);
-    Promise.all([fetchEquipment(), fetchRequests()]).finally(() => setLoading(false));
+    Promise.all([fetchEquipment(), fetchRequests(), fetchFacilities()]).finally(() => setLoading(false));
   }, []);
 
   const handleAdd = async () => {
@@ -379,7 +392,17 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                     </div>
                   </div>
                 </div>
-                <div><Label>Location</Label><Input value={newItem.location} onChange={e => setNewItem(p => ({...p, location: e.target.value}))} placeholder="e.g. AV Storage Room" /></div>
+                <div>
+                  <Label>Location</Label>
+                  <Select value={newItem.location} onValueChange={v => setNewItem(p => ({...p, location: v}))}>
+                    <SelectTrigger className="mt-1"><SelectValue placeholder="Select facility..." /></SelectTrigger>
+                    <SelectContent>
+                      {facilities.map(f => (
+                        <SelectItem key={f.id} value={f.name}>{f.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
                 <div><Label>Notes</Label><Input value={newItem.notes} onChange={e => setNewItem(p => ({...p, notes: e.target.value}))} placeholder="Optional notes" /></div>
                 <Button className="w-full bg-[#C41E3A] hover:bg-[#A01830]" onClick={handleAdd}>Add to Inventory</Button>
               </div>
@@ -549,7 +572,17 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                             </Select>
                           </div>
                           <div><Label className="text-xs">Total Qty</Label><Input type="number" min="0" value={editValues.quantity ?? 0} onChange={e => setEditValues(p => ({...p, quantity: parseInt(e.target.value)||0}))} className="h-8 mt-1" /></div>
-                          <div className="col-span-2"><Label className="text-xs">Location</Label><Input value={editValues.location || ''} onChange={e => setEditValues(p => ({...p, location: e.target.value}))} className="h-8 mt-1" /></div>
+                          <div className="col-span-2">
+                            <Label className="text-xs">Location</Label>
+                            <Select value={editValues.location || ''} onValueChange={v => setEditValues(p => ({...p, location: v}))}>
+                              <SelectTrigger className="h-8 mt-1"><SelectValue placeholder="Select facility..." /></SelectTrigger>
+                              <SelectContent>
+                                {facilities.map(f => (
+                                  <SelectItem key={f.id} value={f.name}>{f.name}</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
                         </div>
 
                         {/* Condition Breakdown */}

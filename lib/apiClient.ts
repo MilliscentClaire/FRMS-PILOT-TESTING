@@ -1,6 +1,6 @@
 // lib/apiClient.ts
 // -----------------------------------------------------------
-// Centralized fetch wrapper for F.R.E.A.S. frontend.
+// Centralized fetch wrapper for F.R.M.S. frontend.
 // Automatically attaches the JWT Authorization header to
 // every outgoing API request, and handles 401 auto-logout.
 // -----------------------------------------------------------

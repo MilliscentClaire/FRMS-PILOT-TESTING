@@ -1,4 +1,4 @@
-// Dynamic Workflow Engine for F.R.E.A.S.-UNC
+// Dynamic Workflow Engine for F.R.M.S.-UNC
 // Updated per GBM Facility/Activity Sheet UNC-FM-GB-25
 
 export interface ApproverInfo {

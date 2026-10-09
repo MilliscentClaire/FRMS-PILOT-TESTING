@@ -189,12 +189,12 @@ export function Layout({
               <SheetContent side="left" className="w-[280px] p-4 bg-[#1e1b1e] border-r-neutral-800 text-white z-[70]">
                 <SheetTitle className="sr-only">Navigation Menu</SheetTitle>
                 <SheetDescription className="sr-only">
-                  Access the main navigation options for the F.E.M.S.-UNC system
+                  Access the main navigation options for the F.R.M.S.-UNC system
                 </SheetDescription>
                 <div className="mb-6 flex flex-col items-center">
                   <img src={logoImage} alt="UNC Logo" className="h-16 w-16 mb-4 filter drop-shadow-md" />
-                  <h2 className="freas-brand-title text-rose-500 tracking-widest text-xl">F.E.M.S.</h2>
-                  <p className="text-sm text-gray-400 mt-1 uppercase tracking-wider">UNC Facility System</p>
+                  <h2 className="freas-brand-title text-rose-500 tracking-widest text-xl">F.R.M.S.</h2>
+                  <p className="text-sm text-gray-400 mt-1 uppercase tracking-wider">UNC Facility Reservation System</p>
                 </div>
                 <NavigationContent isMobile={true} />
                 <div className="mt-6 pt-6 border-t border-[#2a2426]">
@@ -214,8 +214,8 @@ export function Layout({
             <div className="flex items-center gap-4">
               <img src={logoImage} alt="UNC Logo" className="h-10 w-10 filter drop-shadow-sm" />
               <div>
-                <h1 className="freas-brand-title text-lg text-white tracking-widest">F.E.M.S.-UNC</h1>
-                <p className="text-xs text-gray-400 hidden sm:block uppercase tracking-wider">Facility & Event Management System</p>
+                <h1 className="freas-brand-title text-lg text-white tracking-widest">F.R.M.S.-UNC</h1>
+                <p className="text-xs text-gray-400 hidden sm:block uppercase tracking-wider">Facility Reservation Management System</p>
               </div>
             </div>
           </div>

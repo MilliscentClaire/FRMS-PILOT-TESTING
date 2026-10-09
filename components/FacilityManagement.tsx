@@ -27,6 +27,9 @@ interface Facility {
   type: string;
   capacity: number;
   isAvailable: boolean;
+  description?: string;
+  amenities?: string;
+  imageUrl?: string;
   createdAt: string;
 }
 
@@ -101,7 +104,7 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
   const [selectedFacility, setSelectedFacility] = useState<Facility | null>(null);
 
   // Form state
-  const [formData, setFormData] = useState({ name: '', type: 'sports', capacity: 0 });
+  const [formData, setFormData] = useState({ name: '', type: 'sports', capacity: 0, description: '', amenities: '', imageUrl: '' });
   const [saving, setSaving] = useState(false);
 
   // ── Data Loading ─────────────────────────────────────────────────────
@@ -157,12 +160,12 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
     try {
       const res = await apiFetch('/api/facilities', {
         method: 'POST',
-        body: { name: formData.name.trim(), type: formData.type, capacity: Number(formData.capacity) || 0 },
+        body: { name: formData.name.trim(), type: formData.type, capacity: Number(formData.capacity) || 0, description: formData.description, amenities: formData.amenities, imageUrl: formData.imageUrl },
       });
       if (res.ok) {
         toast.success('Facility created successfully');
         setIsAddOpen(false);
-        setFormData({ name: '', type: 'sports', capacity: 0 });
+        setFormData({ name: '', type: 'sports', capacity: 0, description: '', amenities: '', imageUrl: '' });
         await fetchFacilities();
         await fetchAnalytics();
       } else {
@@ -191,6 +194,9 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
           name: formData.name.trim(),
           type: formData.type,
           capacity: Number(formData.capacity) || 0,
+          description: formData.description,
+          amenities: formData.amenities,
+          imageUrl: formData.imageUrl,
         },
       });
       if (res.ok) {
@@ -744,6 +750,33 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
                 onChange={e => setFormData(prev => ({ ...prev, capacity: Number(e.target.value) || 0 }))}
               />
             </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="add-description">Description</Label>
+              <Input
+                id="add-description"
+                placeholder="Brief description of the venue"
+                value={formData.description || ''}
+                onChange={e => setFormData(prev => ({ ...prev, description: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="add-amenities">Amenities</Label>
+              <Input
+                id="add-amenities"
+                placeholder="Comma separated list of amenities"
+                value={formData.amenities || ''}
+                onChange={e => setFormData(prev => ({ ...prev, amenities: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="add-image">Image URL</Label>
+              <Input
+                id="add-image"
+                placeholder="https://example.com/image.jpg"
+                value={formData.imageUrl || ''}
+                onChange={e => setFormData(prev => ({ ...prev, imageUrl: e.target.value }))}
+              />
+            </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsAddOpen(false)} disabled={saving}>Cancel</Button>
@@ -794,6 +827,33 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
                 min={0}
                 value={formData.capacity}
                 onChange={e => setFormData(prev => ({ ...prev, capacity: Number(e.target.value) || 0 }))}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-description">Description</Label>
+              <Input
+                id="edit-description"
+                placeholder="Brief description of the venue"
+                value={formData.description || ''}
+                onChange={e => setFormData(prev => ({ ...prev, description: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-amenities">Amenities</Label>
+              <Input
+                id="edit-amenities"
+                placeholder="Comma separated list of amenities"
+                value={formData.amenities || ''}
+                onChange={e => setFormData(prev => ({ ...prev, amenities: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-image">Image URL</Label>
+              <Input
+                id="edit-image"
+                placeholder="https://example.com/image.jpg"
+                value={formData.imageUrl || ''}
+                onChange={e => setFormData(prev => ({ ...prev, imageUrl: e.target.value }))}
               />
             </div>
           </div>

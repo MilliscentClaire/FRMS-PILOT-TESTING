@@ -7,12 +7,12 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "mysql"
   url      = env("DATABASE_URL")
 }
 
 // ----------------------------------------------------
-// ENTITY MODELS FOR F.R.E.A.S PROTOTYPE BACKEND
+// ENTITY MODELS FOR F.R.M.S PROTOTYPE BACKEND
 // Resource Allocation & Payment Management Module
 // ----------------------------------------------------
 
@@ -41,6 +41,9 @@ model Facility {
   type        String        // 'sports', 'events', 'academic'
   capacity    Int           @default(0)
   isAvailable Boolean       @default(true)
+  description String?       @db.Text
+  amenities   String?       @db.Text
+  imageUrl    String?
   createdAt   DateTime      @default(now())
 
   reservations Reservation[]

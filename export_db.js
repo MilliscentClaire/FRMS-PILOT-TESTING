@@ -9,7 +9,7 @@ const __dirname = path.dirname(__filename);
 const prisma = new PrismaClient();
 
 const DDL = `-- ============================================================
--- F.R.E.A.S. PostgreSQL Database Schema
+-- F.R.M.S. MySQL Database Schema
 -- Generated for Local Host Deployment & Testing
 -- ============================================================
 

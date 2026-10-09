@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { fetchWithAuth } from '../../lib/apiClient';
 import { Label } from '../ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Input } from '../ui/input';
@@ -9,6 +10,14 @@ import { Plus, Trash2, AlertTriangle, ChevronDown, Check, Search } from 'lucide-
 import { venueCategories, VENUE_MAX_PAX, CLASSROOM_BUILDINGS, CLASSROOM_ROOMS } from './constants';
 
 interface ClassroomEntry { id: string; building: string; room: string; }
+
+interface FacilityProfile {
+  name: string;
+  capacity: number;
+  description?: string;
+  amenities?: string;
+  imageUrl?: string;
+}
 
 interface Step2Props {
   venueCategory: string;
@@ -121,6 +130,22 @@ export function Step2VenueAttendees({
 }: Step2Props) {
 
   const cat = venueCategories.find(c => c.value === venueCategory);
+  const [facilities, setFacilities] = useState<FacilityProfile[]>([]);
+
+  useEffect(() => {
+    const loadFacilities = async () => {
+      try {
+        const res = await fetchWithAuth('/api/facilities');
+        if (res.ok) {
+          const data = await res.json();
+          setFacilities(data);
+        }
+      } catch (err) {
+        console.error('Failed to load facilities', err);
+      }
+    };
+    loadFacilities();
+  }, []);
 
   // Classroom helpers
   const addClassroom = () => setClassrooms([...classrooms, { id: crypto.randomUUID(), building: '', room: '' }]);
@@ -216,6 +241,40 @@ export function Step2VenueAttendees({
               Max capacity:&nbsp;
               <strong>{VENUE_MAX_PAX[selectedVenue]?.toLocaleString() ?? 'N/A'} pax</strong>
             </p>
+          )}
+          {/* Venue Profile Display */}
+          {selectedVenue && facilities.find(f => f.name === selectedVenue) && (
+            <div className="mt-4 border rounded-lg overflow-hidden bg-white shadow-sm flex flex-col sm:flex-row">
+              {facilities.find(f => f.name === selectedVenue)?.imageUrl && (
+                <div className="sm:w-1/3 bg-gray-100">
+                  <img 
+                    src={facilities.find(f => f.name === selectedVenue)?.imageUrl} 
+                    alt={selectedVenue}
+                    className="w-full h-full object-cover min-h-[120px]"
+                  />
+                </div>
+              )}
+              <div className="p-4 sm:w-2/3">
+                <h4 className="font-semibold text-gray-900 mb-1">{selectedVenue}</h4>
+                {facilities.find(f => f.name === selectedVenue)?.description && (
+                  <p className="text-sm text-gray-600 mb-3 leading-relaxed">
+                    {facilities.find(f => f.name === selectedVenue)?.description}
+                  </p>
+                )}
+                {facilities.find(f => f.name === selectedVenue)?.amenities && (
+                  <div>
+                    <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider block mb-1">Available Amenities</span>
+                    <div className="flex flex-wrap gap-1">
+                      {facilities.find(f => f.name === selectedVenue)?.amenities?.split(',').map((amenity, i) => (
+                        <Badge key={i} variant="secondary" className="font-normal text-xs bg-gray-100 text-gray-700">
+                          {amenity.trim()}
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
           )}
         </div>
       )}

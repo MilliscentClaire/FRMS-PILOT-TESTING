@@ -1,6 +1,6 @@
 // lib/auth.ts
 // -----------------------------------------------------------
-// JWT Authentication Middleware for F.R.E.A.S. API Routes
+// JWT Authentication Middleware for F.R.M.S. API Routes
 // -----------------------------------------------------------
 
 import jwt from 'jsonwebtoken';

@@ -426,12 +426,15 @@ const confirmSubmit = async () => {
     });
     
     // Convert workflow chain to Prisma format
-    const approvalStages = workflowChain.map((stage, index) => ({
-      stageOrder: index + 1,
-      stageName: stage.stageName,
-      roleType: stage.roleType,
-      status: index === 0 ? 'pending' : 'waiting'
-    }));
+    const approvalStages = workflowChain.map((stage, index) => {
+      const isFinal = stage.roleType === 'final-admin' || stage.roleType === 'vp-admin';
+      return {
+        stageOrder: index + 1,
+        stageName: stage.stageName,
+        roleType: stage.roleType,
+        status: isFinal ? 'waiting' : 'pending'
+      };
+    });
 
     try {
       const response = await fetchWithAuth('/api/bookings', {
