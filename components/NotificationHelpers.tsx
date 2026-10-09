@@ -1,14 +1,14 @@
-import type { Notification } from './NotificationCenter';
+import type { Notification } from "./NotificationCenter";
 
 export function createApprovalNotification(
   requestId: string,
   requestName: string,
-  approverName: string
+  approverName: string,
 ): Notification {
   return {
     id: `notif-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-    type: 'approval',
-    title: 'Request Approved',
+    type: "approval",
+    title: "Request Approved",
     message: `Your facility reservation request has been approved by ${approverName}.`,
     requestId,
     requestName,
@@ -21,13 +21,13 @@ export function createRejectionNotification(
   requestId: string,
   requestName: string,
   approverName: string,
-  reason?: string
+  reason?: string,
 ): Notification {
   return {
     id: `notif-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-    type: 'rejection',
-    title: 'Request Rejected',
-    message: reason 
+    type: "rejection",
+    title: "Request Rejected",
+    message: reason
       ? `Your request was rejected by ${approverName}. Reason: ${reason}`
       : `Your request was rejected by ${approverName}.`,
     requestId,
@@ -40,12 +40,12 @@ export function createRejectionNotification(
 export function createPendingNotification(
   requestId: string,
   requestName: string,
-  nextApproverName: string
+  nextApproverName: string,
 ): Notification {
   return {
     id: `notif-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-    type: 'pending',
-    title: 'Pending Approval',
+    type: "pending",
+    title: "Pending Approval",
     message: `Your request is now pending review by ${nextApproverName}.`,
     requestId,
     requestName,
@@ -57,15 +57,15 @@ export function createPendingNotification(
 export function createPaymentNotification(
   requestId: string,
   requestName: string,
-  amount?: number
+  amount?: number,
 ): Notification {
   return {
     id: `notif-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-    type: 'payment',
-    title: 'Payment Required',
+    type: "payment",
+    title: "Payment Required",
     message: amount
       ? `Your event has been approved. Please proceed with payment of ₱${amount.toLocaleString()}.`
-      : 'Your event has been approved. Please proceed with payment processing.',
+      : "Your event has been approved. Please proceed with payment processing.",
     requestId,
     requestName,
     timestamp: new Date(),
@@ -75,13 +75,14 @@ export function createPaymentNotification(
 
 export function createFinalApprovalNotification(
   requestId: string,
-  requestName: string
+  requestName: string,
 ): Notification {
   return {
     id: `notif-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-    type: 'approval',
-    title: 'Request Fully Approved',
-    message: 'Your facility reservation request has been fully approved and is now confirmed.',
+    type: "approval",
+    title: "Request Fully Approved",
+    message:
+      "Your facility reservation request has been fully approved and is now confirmed.",
     requestId,
     requestName,
     timestamp: new Date(),

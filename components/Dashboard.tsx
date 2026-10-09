@@ -1,10 +1,28 @@
-import { fetchWithAuth } from '../lib/apiClient';
-import { useState, useEffect } from 'react';
-import { Calendar, Clock, CheckCircle, XCircle, AlertCircle, Plus, BookOpen, Ban, BarChart3, FileText, CheckSquare } from 'lucide-react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
-import { Button } from './ui/button';
-import { Badge } from './ui/badge';
-import type { User, Page } from '../App';
+import { fetchWithAuth } from "../lib/apiClient";
+import { useState, useEffect } from "react";
+import {
+  Calendar,
+  Clock,
+  CheckCircle,
+  XCircle,
+  AlertCircle,
+  Plus,
+  BookOpen,
+  Ban,
+  BarChart3,
+  FileText,
+  CheckSquare,
+} from "lucide-react";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "./ui/card";
+import { Button } from "./ui/button";
+import { Badge } from "./ui/badge";
+import type { User, Page } from "../App";
 
 interface DashboardProps {
   currentUser: User;
@@ -15,85 +33,121 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
   const [requests, setRequests] = useState<any[]>([]);
 
   useEffect(() => {
-    fetchWithAuth('/api/bookings')
-      .then(res => res.json())
-      .then(data => {
-        if (!Array.isArray(data)) { setRequests([]); return; }
+    fetchWithAuth("/api/bookings")
+      .then((res) => res.json())
+      .then((data) => {
+        if (!Array.isArray(data)) {
+          setRequests([]);
+          return;
+        }
         const formatted = data.map((b: any) => ({
           ...b,
-          userEmail: b.user?.email || '',
-          userName: b.user?.name || '',
-          facility: b.facility?.name || '',
-          requestingDepartment: b.user?.department || '',
+          userEmail: b.user?.email || "",
+          userName: b.user?.name || "",
+          facility: b.facility?.name || "",
+          requestingDepartment: b.user?.department || "",
           date: b.timeStart,
-          status: b.status || 'pending',
+          status: b.status || "pending",
           workflowStages: b.workflowStages || [],
         }));
         // Store all formatted data for computations
         setRequests(formatted);
       })
-      .catch(err => console.error(err));
+      .catch((err) => console.error(err));
   }, []);
 
   const [facilitiesCount, setFacilitiesCount] = useState(0);
   const [usersCount, setUsersCount] = useState(0);
 
   useEffect(() => {
-    fetchWithAuth('/api/facilities').then(r => r.json()).then(d => { if (Array.isArray(d)) setFacilitiesCount(d.length); }).catch(() => {});
+    fetchWithAuth("/api/facilities")
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d)) setFacilitiesCount(d.length);
+      })
+      .catch(() => {});
   }, []);
 
   // 1. Calculate my own requests
-  const myRequests = requests.filter((r: any) => r.userEmail === currentUser.email);
+  const myRequests = requests.filter(
+    (r: any) => r.userEmail === currentUser.email,
+  );
 
   const stats = {
     total: myRequests.length,
-    pending: myRequests.filter((r:any) => r.status === 'pending').length,
-    approved: myRequests.filter((r:any) => r.status === 'approved').length,
-    rejected: myRequests.filter((r:any) => r.status === 'rejected').length,
+    pending: myRequests.filter((r: any) => r.status === "pending").length,
+    approved: myRequests.filter((r: any) => r.status === "approved").length,
+    rejected: myRequests.filter((r: any) => r.status === "rejected").length,
   };
 
   // 2. Calculate pending approvals for me
   // Mimics the logic in FacultyApprovals.tsx / AdminApprovals.tsx
-  const isSafetyOfficer = currentUser.role === 'staff' && currentUser.subtype === 'safety_officer';
-  const isAccountant = currentUser.role === 'staff' && currentUser.subtype === 'accountant';
-  const isVenueCoord = currentUser.role === 'staff' && currentUser.subtype === 'venue_coordinator';
-  const isVPAdmin = currentUser.subtype === 'vp_administration';
-  const isGBMO = currentUser.subtype === 'gbmo';
+  const isSafetyOfficer =
+    currentUser.role === "staff" && currentUser.subtype === "safety_officer";
+  const isAccountant =
+    currentUser.role === "staff" && currentUser.subtype === "accountant";
+  const isVenueCoord =
+    currentUser.role === "staff" && currentUser.subtype === "venue_coordinator";
+  const isVPAdmin = currentUser.subtype === "vp_administration";
+  const isGBMO = currentUser.subtype === "gbmo";
 
   const getMyStage = (request: any) => {
     const stages = request.workflowStages || [];
-    if (currentUser.role === 'admin') {
-      if (isVPAdmin) return stages.find((s: any) => s.status === 'pending' && s.roleType === 'vp-admin');
-      if (isGBMO)   return stages.find((s: any) => s.status === 'pending' && s.roleType === 'final-admin');
-      return stages.find((s: any) => s.status === 'pending');
+    if (currentUser.role === "admin") {
+      if (isVPAdmin)
+        return stages.find(
+          (s: any) =>
+            s.status === "pending" &&
+            (s.roleType === "vp-admin" || s.roleType === "final-admin-final"),
+        );
+      if (isGBMO)
+        return stages.find(
+          (s: any) => s.status === "pending" && s.roleType === "final-admin",
+        );
+      return stages.find((s: any) => s.status === "pending");
     }
     if (isSafetyOfficer) {
-      return stages.find((s: any) => s.status === 'pending' && s.roleType === 'safety-officer');
+      return stages.find(
+        (s: any) => s.status === "pending" && s.roleType === "safety-officer",
+      );
     }
     if (isVenueCoord) {
-      return stages.find((s: any) => s.status === 'pending' && (s.roleType === 'venue-coordinator' || (s.stageName || '').toLowerCase().includes('venue')));
+      return stages.find(
+        (s: any) =>
+          s.status === "pending" &&
+          (s.roleType === "venue-coordinator" ||
+            (s.stageName || "").toLowerCase().includes("venue")),
+      );
     }
     if (isAccountant) {
-      return stages.find((s: any) => s.status === 'pending' && s.roleType === 'accountant');
+      return stages.find(
+        (s: any) => s.status === "pending" && s.roleType === "accountant",
+      );
     }
-    if (currentUser.role === 'faculty') {
-      return stages.find((s: any) => s.status === 'pending' && (
-        s.roleType === 'initial-faculty' ||
-        (s.stageName || '').toLowerCase().includes('dean') ||
-        (s.stageName || '').toLowerCase().includes('sac') ||
-        (s.stageName || '').toLowerCase().includes('faculty')
-      ));
+    if (currentUser.role === "faculty") {
+      return stages.find(
+        (s: any) =>
+          s.status === "pending" &&
+          (s.roleType === "initial-faculty" ||
+            (s.stageName || "").toLowerCase().includes("dean") ||
+            (s.stageName || "").toLowerCase().includes("sac") ||
+            (s.stageName || "").toLowerCase().includes("faculty")),
+      );
     }
     return null;
   };
 
-
   const isMyTurn = (request: any) => {
+    // Treat 'confirmed' as part of the active pipeline (for Stage 6/7)
+    if (request.status !== "pending" && request.status !== "confirmed")
+      return false;
     const stage = getMyStage(request);
-    return stage && stage.status === 'pending';
+    return stage && stage.status === "pending";
   };
 
-  const pendingApprovalsCount = requests.filter(r => r.status === 'pending' && isMyTurn(r)).length;
+  const pendingApprovalsCount = requests.filter(
+    (r) => (r.status === "pending" || r.status === "confirmed") && isMyTurn(r),
+  ).length;
 
   const adminStats = {
     totalRequests: requests.length,
@@ -108,33 +162,33 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
       <div>
         <h2>Welcome back, {currentUser.name}!</h2>
         <p className="text-gray-600 mt-1">
-          {currentUser.role === 'admin' 
-            ? 'Manage facility reservations and approvals' 
-            : currentUser.role === 'guest'
-            ? 'Submit and manage your event proposals'
-            : 'Manage your facility reservation requests'}
+          {currentUser.role === "admin"
+            ? "Manage facility reservations and approvals"
+            : currentUser.role === "guest"
+              ? "Submit and manage your event proposals"
+              : "Manage your facility reservation requests"}
         </p>
       </div>
 
       {/* Quick Actions */}
-      {currentUser.role !== 'admin' && (
+      {currentUser.role !== "admin" && (
         <Card className="bg-gradient-to-br from-[#C41E3A] to-[#8B1538] text-white border-0">
           <CardContent className="p-6">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-white mb-2">
-                  {currentUser.role === 'guest' 
-                    ? 'Need to reserve a facility for your event?' 
-                    : 'Need to reserve a facility?'}
+                  {currentUser.role === "guest"
+                    ? "Need to reserve a facility for your event?"
+                    : "Need to reserve a facility?"}
                 </h3>
                 <p className="text-white/90 text-sm">
-                  {currentUser.role === 'guest'
-                    ? 'Submit a proposal and receive payment details after approval'
-                    : 'Submit a new request in just a few clicks'}
+                  {currentUser.role === "guest"
+                    ? "Submit a proposal and receive payment details after approval"
+                    : "Submit a new request in just a few clicks"}
                 </p>
               </div>
-              <Button 
-                onClick={() => onNavigate('request')}
+              <Button
+                onClick={() => onNavigate("request")}
                 className="bg-white text-[#C41E3A] hover:bg-gray-100"
               >
                 <Plus className="w-4 h-4 mr-2" />
@@ -147,12 +201,14 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
 
       {/* Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-4">
-        {currentUser.role === 'admin' ? (
+        {currentUser.role === "admin" ? (
           <>
             <Card>
               <CardHeader className="pb-3">
                 <CardDescription>Total Requests</CardDescription>
-                <CardTitle className="text-3xl">{adminStats.totalRequests}</CardTitle>
+                <CardTitle className="text-3xl">
+                  {adminStats.totalRequests}
+                </CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="flex items-center gap-2 text-sm text-gray-600">
@@ -164,7 +220,9 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
             <Card>
               <CardHeader className="pb-3">
                 <CardDescription>Pending Approvals</CardDescription>
-                <CardTitle className="text-3xl text-[#C41E3A]">{adminStats.pendingApprovals}</CardTitle>
+                <CardTitle className="text-3xl text-[#C41E3A]">
+                  {adminStats.pendingApprovals}
+                </CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="flex items-center gap-2 text-sm text-gray-600">
@@ -176,7 +234,9 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
             <Card>
               <CardHeader className="pb-3">
                 <CardDescription>Active Facilities</CardDescription>
-                <CardTitle className="text-3xl">{adminStats.facilities}</CardTitle>
+                <CardTitle className="text-3xl">
+                  {adminStats.facilities}
+                </CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="flex items-center gap-2 text-sm text-gray-600">
@@ -188,7 +248,9 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
             <Card>
               <CardHeader className="pb-3">
                 <CardDescription>Active Users</CardDescription>
-                <CardTitle className="text-3xl">{adminStats.activeUsers}</CardTitle>
+                <CardTitle className="text-3xl">
+                  {adminStats.activeUsers}
+                </CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="flex items-center gap-2 text-sm text-gray-600">
@@ -215,7 +277,9 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
             <Card>
               <CardHeader className="pb-3">
                 <CardDescription>Pending</CardDescription>
-                <CardTitle className="text-3xl text-[#C41E3A]">{stats.pending}</CardTitle>
+                <CardTitle className="text-3xl text-[#C41E3A]">
+                  {stats.pending}
+                </CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="flex items-center gap-2 text-sm text-gray-600">
@@ -227,7 +291,9 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
             <Card>
               <CardHeader className="pb-3">
                 <CardDescription>Approved</CardDescription>
-                <CardTitle className="text-3xl text-green-600">{stats.approved}</CardTitle>
+                <CardTitle className="text-3xl text-green-600">
+                  {stats.approved}
+                </CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="flex items-center gap-2 text-sm text-gray-600">
@@ -239,7 +305,9 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
             <Card>
               <CardHeader className="pb-3">
                 <CardDescription>Rejected</CardDescription>
-                <CardTitle className="text-3xl text-gray-600">{stats.rejected}</CardTitle>
+                <CardTitle className="text-3xl text-gray-600">
+                  {stats.rejected}
+                </CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="flex items-center gap-2 text-sm text-gray-600">
@@ -253,51 +321,71 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
       </div>
 
       {/* Recent Requests */}
-      {currentUser.role !== 'admin' && (
+      {currentUser.role !== "admin" && (
         <Card>
           <CardHeader>
             <CardTitle>Recent Requests</CardTitle>
-            <CardDescription>Your latest facility reservation requests</CardDescription>
+            <CardDescription>
+              Your latest facility reservation requests
+            </CardDescription>
           </CardHeader>
           <CardContent>
             <div className="space-y-4">
               {myRequests.slice(0, 5).map((request: any) => (
-                <div key={request.id} className="flex items-center justify-between p-4 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors">
+                <div
+                  key={request.id}
+                  className="flex items-center justify-between p-4 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
+                >
                   <div className="flex-1">
                     <div className="flex items-center gap-3 mb-2">
                       <h4>{request.facility}</h4>
-                      <Badge 
+                      <Badge
                         variant={
-                          request.status === 'approved' ? 'default' : 
-                          request.status === 'pending' ? 'secondary' : 
-                          'outline'
+                          request.status === "approved"
+                            ? "default"
+                            : request.status === "pending"
+                              ? "secondary"
+                              : "outline"
                         }
                         className={
-                          request.status === 'approved' ? 'bg-green-100 text-green-800 hover:bg-green-100' :
-                          request.status === 'pending' ? 'bg-yellow-100 text-yellow-800 hover:bg-yellow-100' :
-                          'bg-red-100 text-red-800 hover:bg-red-100'
+                          request.status === "approved"
+                            ? "bg-green-100 text-green-800 hover:bg-green-100"
+                            : request.status === "pending"
+                              ? "bg-yellow-100 text-yellow-800 hover:bg-yellow-100"
+                              : "bg-red-100 text-red-800 hover:bg-red-100"
                         }
                       >
-                        {request.status.charAt(0).toUpperCase() + request.status.slice(1)}
+                        {request.status.charAt(0).toUpperCase() +
+                          request.status.slice(1)}
                       </Badge>
                     </div>
                     <div className="flex items-center gap-4 text-sm text-gray-600">
                       <div className="flex items-center gap-1">
                         <Calendar className="w-4 h-4" />
-                        <span>{new Date(request.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>
+                        <span>
+                          {new Date(request.date).toLocaleDateString("en-US", {
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                          })}
+                        </span>
                       </div>
                     </div>
-                    <p className="text-sm text-gray-600 mt-1">{request.purpose}</p>
+                    <p className="text-sm text-gray-600 mt-1">
+                      {request.purpose}
+                    </p>
                   </div>
                 </div>
               ))}
               {myRequests.length === 0 && (
-                <p className="text-sm text-gray-500 py-4 text-center">No recent requests found.</p>
+                <p className="text-sm text-gray-500 py-4 text-center">
+                  No recent requests found.
+                </p>
               )}
             </div>
-            <Button 
-              onClick={() => onNavigate('tracking')}
-              variant="outline" 
+            <Button
+              onClick={() => onNavigate("tracking")}
+              variant="outline"
               className="w-full mt-4"
             >
               View All Requests
@@ -307,15 +395,15 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
       )}
 
       {/* Faculty/Staff Quick Links */}
-      {(currentUser.role === 'faculty' || currentUser.role === 'staff') && (
+      {(currentUser.role === "faculty" || currentUser.role === "staff") && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Card 
-            className="cursor-pointer hover:shadow-lg transition-shadow" 
-            onClick={() => onNavigate('approvals')}
+          <Card
+            className="cursor-pointer hover:shadow-lg transition-shadow"
+            onClick={() => onNavigate("approvals")}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
+              if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                onNavigate('approvals');
+                onNavigate("approvals");
               }
             }}
             tabIndex={0}
@@ -327,20 +415,24 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
                 <CheckSquare className="w-5 h-5 text-[#C41E3A]" />
                 Pending Approvals
               </CardTitle>
-              <CardDescription>Review and approve facility requests</CardDescription>
+              <CardDescription>
+                Review and approve facility requests
+              </CardDescription>
             </CardHeader>
             <CardContent>
-              <p className="text-2xl">{pendingApprovalsCount} requests waiting</p>
+              <p className="text-2xl">
+                {pendingApprovalsCount} requests waiting
+              </p>
             </CardContent>
           </Card>
 
-          <Card 
-            className="cursor-pointer hover:shadow-lg transition-shadow" 
-            onClick={() => onNavigate('tracking')}
+          <Card
+            className="cursor-pointer hover:shadow-lg transition-shadow"
+            onClick={() => onNavigate("tracking")}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
+              if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                onNavigate('tracking');
+                onNavigate("tracking");
               }
             }}
             tabIndex={0}
@@ -352,7 +444,9 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
                 <Calendar className="w-5 h-5 text-[#C41E3A]" />
                 My Requests
               </CardTitle>
-              <CardDescription>Track your facility reservations</CardDescription>
+              <CardDescription>
+                Track your facility reservations
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <p className="text-2xl">{stats.total} total requests</p>
@@ -362,16 +456,18 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
       )}
 
       {/* Admin Quick Actions Banner */}
-      {currentUser.role === 'admin' && (
+      {currentUser.role === "admin" && (
         <Card className="bg-gradient-to-br from-[#C41E3A] to-[#8B1538] text-white border-0">
           <CardContent className="p-6">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-white mb-2">Administrator Controls</h3>
-                <p className="text-white/90 text-sm">Manage facilities, approvals, and system settings</p>
+                <p className="text-white/90 text-sm">
+                  Manage facilities, approvals, and system settings
+                </p>
               </div>
-              <Button 
-                onClick={() => onNavigate('request')}
+              <Button
+                onClick={() => onNavigate("request")}
                 className="bg-white text-[#C41E3A] hover:bg-gray-100"
               >
                 <Plus className="w-4 h-4 mr-2" />
@@ -383,15 +479,15 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
       )}
 
       {/* Admin Quick Links */}
-      {currentUser.role === 'admin' && (
+      {currentUser.role === "admin" && (
         <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4">
-          <Card 
-            className="cursor-pointer hover:shadow-lg transition-shadow border-l-4 border-l-[#C41E3A]" 
-            onClick={() => onNavigate('approvals')}
+          <Card
+            className="cursor-pointer hover:shadow-lg transition-shadow border-l-4 border-l-[#C41E3A]"
+            onClick={() => onNavigate("approvals")}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
+              if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                onNavigate('approvals');
+                onNavigate("approvals");
               }
             }}
             tabIndex={0}
@@ -405,7 +501,9 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
                 </div>
                 Pending Approvals
               </CardTitle>
-              <CardDescription>Review and approve facility requests</CardDescription>
+              <CardDescription>
+                Review and approve facility requests
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <p className="text-2xl">{adminStats.pendingApprovals}</p>
@@ -413,13 +511,13 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
             </CardContent>
           </Card>
 
-          <Card 
-            className="cursor-pointer hover:shadow-lg transition-shadow border-l-4 border-l-blue-500" 
-            onClick={() => onNavigate('bookings')}
+          <Card
+            className="cursor-pointer hover:shadow-lg transition-shadow border-l-4 border-l-blue-500"
+            onClick={() => onNavigate("bookings")}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
+              if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                onNavigate('bookings');
+                onNavigate("bookings");
               }
             }}
             tabIndex={0}
@@ -433,7 +531,9 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
                 </div>
                 All Bookings
               </CardTitle>
-              <CardDescription>Monitor all facility reservations</CardDescription>
+              <CardDescription>
+                Monitor all facility reservations
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <p className="text-2xl">{adminStats.totalRequests}</p>
@@ -441,13 +541,13 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
             </CardContent>
           </Card>
 
-          <Card 
-            className="cursor-pointer hover:shadow-lg transition-shadow border-l-4 border-l-orange-500" 
-            onClick={() => onNavigate('blocking')}
+          <Card
+            className="cursor-pointer hover:shadow-lg transition-shadow border-l-4 border-l-orange-500"
+            onClick={() => onNavigate("blocking")}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
+              if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                onNavigate('blocking');
+                onNavigate("blocking");
               }
             }}
             tabIndex={0}
@@ -469,13 +569,13 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
             </CardContent>
           </Card>
 
-          <Card 
-            className="cursor-pointer hover:shadow-lg transition-shadow border-l-4 border-l-purple-500" 
-            onClick={() => onNavigate('reports')}
+          <Card
+            className="cursor-pointer hover:shadow-lg transition-shadow border-l-4 border-l-purple-500"
+            onClick={() => onNavigate("reports")}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
+              if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                onNavigate('reports');
+                onNavigate("reports");
               }
             }}
             tabIndex={0}
@@ -497,13 +597,13 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
             </CardContent>
           </Card>
 
-          <Card 
-            className="cursor-pointer hover:shadow-lg transition-shadow border-l-4 border-l-green-500" 
-            onClick={() => onNavigate('calendar')}
+          <Card
+            className="cursor-pointer hover:shadow-lg transition-shadow border-l-4 border-l-green-500"
+            onClick={() => onNavigate("calendar")}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
+              if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                onNavigate('calendar');
+                onNavigate("calendar");
               }
             }}
             tabIndex={0}
@@ -525,13 +625,13 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
             </CardContent>
           </Card>
 
-          <Card 
-            className="cursor-pointer hover:shadow-lg transition-shadow border-l-4 border-l-gray-500" 
-            onClick={() => onNavigate('users')}
+          <Card
+            className="cursor-pointer hover:shadow-lg transition-shadow border-l-4 border-l-gray-500"
+            onClick={() => onNavigate("users")}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
+              if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                onNavigate('users');
+                onNavigate("users");
               }
             }}
             tabIndex={0}

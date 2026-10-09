@@ -46,7 +46,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           name: r.name,
           category: r.category,
           quantity: r.quantity,
-          available: Math.max(0, r.quantity - (takenByResource[r.id] || 0)),
+          damagedQuantity: r.damagedQuantity,
+          underRepairQuantity: r.underRepairQuantity,
+          unrepairableQuantity: r.unrepairableQuantity,
+          // Available = total - already booked - under repair - unrepairable - raw damaged
+          available: Math.max(0, r.quantity - (takenByResource[r.id] || 0) - r.underRepairQuantity - r.unrepairableQuantity - r.damagedQuantity),
           condition: r.condition,
           location: r.location,
           notes: r.notes,
@@ -61,7 +65,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         name: r.name,
         category: r.category,
         quantity: r.quantity,
-        available: r.quantity,  // Without date context, show full quantity
+        damagedQuantity: r.damagedQuantity,
+        underRepairQuantity: r.underRepairQuantity,
+        unrepairableQuantity: r.unrepairableQuantity,
+        // Without date context, still subtract damaged/repair from displayed available
+        available: Math.max(0, r.quantity - r.underRepairQuantity - r.unrepairableQuantity - r.damagedQuantity),
         condition: r.condition,
         location: r.location,
         notes: r.notes,
@@ -124,6 +132,48 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     } catch (error: any) {
       console.error('PATCH /api/resources error:', error);
       return res.status(500).json({ error: 'Failed to update resource', details: String(error) });
+    }
+  }
+
+  // PUT: Report Damage / Mark Repaired (admin/staff only)
+  if (req.method === 'PUT') {
+    if (!['admin', 'staff'].includes((tokenUser as any).role)) {
+      return res.status(403).json({ error: 'Admin access required' });
+    }
+    try {
+      const { id, action, damagedQuantity, underRepairQuantity, unrepairableQuantity, repairedQuantity } = req.body;
+      if (!id || !action) return res.status(400).json({ error: 'id and action are required' });
+
+      const current = await prisma.resource.findUnique({ where: { id } });
+      if (!current) return res.status(404).json({ error: 'Resource not found' });
+
+      let updateData: any = {};
+
+      if (action === 'report_damage') {
+        // Admin sets how many are damaged/under repair/unrepairable
+        if (damagedQuantity !== undefined) updateData.damagedQuantity = Math.max(0, parseInt(damagedQuantity));
+        if (underRepairQuantity !== undefined) updateData.underRepairQuantity = Math.max(0, parseInt(underRepairQuantity));
+        if (unrepairableQuantity !== undefined) {
+          const newUnrepairable = Math.max(0, parseInt(unrepairableQuantity));
+          // Permanently reduce quantity by new unrepairable items
+          const addedUnrepairable = newUnrepairable - current.unrepairableQuantity;
+          if (addedUnrepairable > 0) {
+            updateData.quantity = Math.max(0, current.quantity - addedUnrepairable);
+          }
+          updateData.unrepairableQuantity = newUnrepairable;
+        }
+      } else if (action === 'mark_repaired') {
+        // Move items from underRepair back to available stock
+        const qty = Math.min(Math.max(0, parseInt(repairedQuantity) || 0), current.underRepairQuantity);
+        updateData.underRepairQuantity = current.underRepairQuantity - qty;
+        // Items are already in total quantity (they were never subtracted), just decrease underRepair count
+      }
+
+      const resource = await prisma.resource.update({ where: { id }, data: updateData });
+      return res.status(200).json(resource);
+    } catch (error: any) {
+      console.error('PUT /api/resources error:', error);
+      return res.status(500).json({ error: 'Failed to update damage info', details: String(error) });
     }
   }
 

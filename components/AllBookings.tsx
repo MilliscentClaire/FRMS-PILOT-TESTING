@@ -1,108 +1,173 @@
-import { fetchWithAuth } from '../lib/apiClient';
-import { useState, useEffect } from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
-import { Badge } from './ui/badge';
-import { Button } from './ui/button';
-import { Input } from './ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
-import { Calendar, Clock, MapPin, Search, Filter, Download, Eye, CheckCircle2, XCircle, Clock3, User as UserIcon } from 'lucide-react';
-import type { User } from '../App';
+import { fetchWithAuth } from "../lib/apiClient";
+import { useState, useEffect } from "react";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "./ui/card";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "./ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "./ui/table";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "./ui/dialog";
+import {
+  Calendar,
+  Clock,
+  MapPin,
+  Search,
+  Filter,
+  Download,
+  Eye,
+  CheckCircle2,
+  XCircle,
+  Clock3,
+  User as UserIcon,
+} from "lucide-react";
+import type { User } from "../App";
 
 interface AllBookingsProps {
   currentUser: User;
 }
 
 const facilities = [
-  'All Facilities',
-  'Sports Palace',
-  'Chapel',
-  'Social Hall',
-  'Covered Court A',
-  'Covered Court B',
-  'Student Pavilion',
-  'AVR / E-Library',
-  'Dance Studio',
-  'AVR-EA',
+  "All Facilities",
+  "Sports Palace",
+  "Chapel",
+  "Social Hall",
+  "Covered Court A",
+  "Covered Court B",
+  "Student Pavilion",
+  "AVR / E-Library",
+  "Dance Studio",
+  "AVR-EA",
 ];
 
 export function AllBookings({ currentUser }: AllBookingsProps) {
   const [bookings, setBookings] = useState<any[]>([]);
 
   useEffect(() => {
-    fetchWithAuth('/api/bookings')
-      .then(res => res.json())
-      .then(data => {
+    fetchWithAuth("/api/bookings")
+      .then((res) => res.json())
+      .then((data) => {
         const formatted = data.map((b: any) => ({
           ...b,
-          userId: b.user?.id || '',
-          userName: b.user?.name || '',
-          userRole: b.user?.role || 'student',
+          userId: b.user?.id || "",
+          userName: b.user?.name || "",
+          userRole: b.user?.role || "student",
           eventName: b.purpose,
-          facility: b.facility?.name || '',
+          facility: b.facility?.name || "",
           date: b.timeStart,
-          timeStart: new Date(b.timeStart).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          timeEnd: new Date(b.timeEnd).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          dates: b.dates,
+          dateTimes: b.dateTimes,
+          timeStart: new Date(b.timeStart).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+          timeEnd: new Date(b.timeEnd).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
           attendees: b.expectedAttendees,
           purpose: b.purpose,
-          status: b.status || 'pending',
+          status: b.status || "pending",
           submittedAt: b.createdAt,
         }));
         setBookings(formatted);
       })
-      .catch(err => console.error(err));
+      .catch((err) => console.error(err));
   }, []);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
-  const [facilityFilter, setFacilityFilter] = useState('All Facilities');
-  const [dateFilter, setDateFilter] = useState<'all' | 'upcoming' | 'past'>('upcoming');
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<
+    "all" | "pending" | "approved" | "rejected"
+  >("all");
+  const [facilityFilter, setFacilityFilter] = useState("All Facilities");
+  const [dateFilter, setDateFilter] = useState<"all" | "upcoming" | "past">(
+    "upcoming",
+  );
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
 
-  const filteredBookings = bookings.filter(booking => {
-    const matchesSearch = 
+  const filteredBookings = bookings.filter((booking) => {
+    const matchesSearch =
       booking.eventName.toLowerCase().includes(searchQuery.toLowerCase()) ||
       booking.userName.toLowerCase().includes(searchQuery.toLowerCase()) ||
       booking.facility.toLowerCase().includes(searchQuery.toLowerCase()) ||
       booking.purpose.toLowerCase().includes(searchQuery.toLowerCase());
-    
-    const matchesStatus = statusFilter === 'all' || booking.status === statusFilter;
-    const matchesFacility = facilityFilter === 'All Facilities' || booking.facility === facilityFilter;
-    
+
+    const matchesStatus =
+      statusFilter === "all" || booking.status === statusFilter;
+    const matchesFacility =
+      facilityFilter === "All Facilities" ||
+      booking.facility === facilityFilter;
+
     const bookingDate = new Date(booking.date);
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    
+
     let matchesDate = true;
-    if (dateFilter === 'upcoming') {
+    if (dateFilter === "upcoming") {
       matchesDate = bookingDate >= today;
-    } else if (dateFilter === 'past') {
+    } else if (dateFilter === "past") {
       matchesDate = bookingDate < today;
     }
-    
+
     return matchesSearch && matchesStatus && matchesFacility && matchesDate;
   });
 
   const stats = {
     total: bookings.length,
-    pending: bookings.filter(b => b.status === 'pending').length,
-    approved: bookings.filter(b => b.status === 'approved').length,
-    rejected: bookings.filter(b => b.status === 'rejected').length,
-    upcoming: bookings.filter(b => new Date(b.date) >= new Date() && b.status === 'approved').length,
+    pending: bookings.filter((b) => b.status === "pending").length,
+    approved: bookings.filter((b) => b.status === "approved").length,
+    rejected: bookings.filter((b) => b.status === "rejected").length,
+    upcoming: bookings.filter(
+      (b) => new Date(b.date) >= new Date() && b.status === "approved",
+    ).length,
   };
 
   const getStatusBadge = (status: string) => {
     const styles = {
-      approved: 'bg-green-100 text-green-800 hover:bg-green-100',
-      pending: 'bg-yellow-100 text-yellow-800 hover:bg-yellow-100',
-      rejected: 'bg-red-100 text-red-800 hover:bg-red-100',
+      approved: "bg-green-100 text-green-800 hover:bg-green-100",
+      pending: "bg-yellow-100 text-yellow-800 hover:bg-yellow-100",
+      rejected: "bg-red-100 text-red-800 hover:bg-red-100",
     };
     return styles[status as keyof typeof styles] || styles.pending;
   };
 
   const exportToCSV = () => {
-    const headers = ['ID', 'Event Name', 'Requester', 'Role', 'Facility', 'Date', 'Time', 'Attendees', 'Status', 'Submitted'];
-    const rows = filteredBookings.map(b => [
+    const headers = [
+      "ID",
+      "Event Name",
+      "Requester",
+      "Role",
+      "Facility",
+      "Date",
+      "Time",
+      "Attendees",
+      "Status",
+      "Submitted",
+    ];
+    const rows = filteredBookings.map((b) => [
       b.id,
       b.eventName,
       b.userName,
@@ -116,15 +181,15 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
     ]);
 
     const csvContent = [
-      headers.join(','),
-      ...rows.map(row => row.map(cell => `"${cell}"`).join(',')),
-    ].join('\n');
+      headers.join(","),
+      ...rows.map((row) => row.map((cell) => `"${cell}"`).join(",")),
+    ].join("\n");
 
-    const blob = new Blob([csvContent], { type: 'text/csv' });
+    const blob = new Blob([csvContent], { type: "text/csv" });
     const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
+    const a = document.createElement("a");
     a.href = url;
-    a.download = `facility-bookings-${new Date().toISOString().split('T')[0]}.csv`;
+    a.download = `facility-bookings-${new Date().toISOString().split("T")[0]}.csv`;
     a.click();
   };
 
@@ -137,11 +202,7 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
             Monitor and manage all facility reservations across the university
           </p>
         </div>
-        <Button 
-          onClick={exportToCSV}
-          variant="outline"
-          className="gap-2"
-        >
+        <Button onClick={exportToCSV} variant="outline" className="gap-2">
           <Download className="w-4 h-4" />
           Export CSV
         </Button>
@@ -164,7 +225,9 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
         <Card>
           <CardHeader className="pb-3">
             <CardDescription>Pending</CardDescription>
-            <CardTitle className="text-3xl text-yellow-600">{stats.pending}</CardTitle>
+            <CardTitle className="text-3xl text-yellow-600">
+              {stats.pending}
+            </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="flex items-center gap-2 text-sm text-gray-600">
@@ -176,7 +239,9 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
         <Card>
           <CardHeader className="pb-3">
             <CardDescription>Approved</CardDescription>
-            <CardTitle className="text-3xl text-green-600">{stats.approved}</CardTitle>
+            <CardTitle className="text-3xl text-green-600">
+              {stats.approved}
+            </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="flex items-center gap-2 text-sm text-gray-600">
@@ -188,7 +253,9 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
         <Card>
           <CardHeader className="pb-3">
             <CardDescription>Rejected</CardDescription>
-            <CardTitle className="text-3xl text-red-600">{stats.rejected}</CardTitle>
+            <CardTitle className="text-3xl text-red-600">
+              {stats.rejected}
+            </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="flex items-center gap-2 text-sm text-gray-600">
@@ -200,7 +267,9 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
         <Card>
           <CardHeader className="pb-3">
             <CardDescription>Upcoming Events</CardDescription>
-            <CardTitle className="text-3xl text-[#C41E3A]">{stats.upcoming}</CardTitle>
+            <CardTitle className="text-3xl text-[#C41E3A]">
+              {stats.upcoming}
+            </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="flex items-center gap-2 text-sm text-gray-600">
@@ -224,7 +293,12 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
                 className="pl-10"
               />
             </div>
-            <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as typeof statusFilter)}>
+            <Select
+              value={statusFilter}
+              onValueChange={(value) =>
+                setStatusFilter(value as typeof statusFilter)
+              }
+            >
               <SelectTrigger>
                 <SelectValue placeholder="Filter by status" />
               </SelectTrigger>
@@ -247,7 +321,12 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
                 ))}
               </SelectContent>
             </Select>
-            <Select value={dateFilter} onValueChange={(value) => setDateFilter(value as typeof dateFilter)}>
+            <Select
+              value={dateFilter}
+              onValueChange={(value) =>
+                setDateFilter(value as typeof dateFilter)
+              }
+            >
               <SelectTrigger>
                 <SelectValue placeholder="Filter by date" />
               </SelectTrigger>
@@ -268,7 +347,8 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
             <div>
               <CardTitle>Bookings List</CardTitle>
               <CardDescription>
-                {filteredBookings.length} {filteredBookings.length === 1 ? 'booking' : 'bookings'} found
+                {filteredBookings.length}{" "}
+                {filteredBookings.length === 1 ? "booking" : "bookings"} found
               </CardDescription>
             </div>
             <Badge variant="outline" className="gap-2">
@@ -295,13 +375,20 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
               <TableBody>
                 {filteredBookings.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="text-center py-8 text-gray-500">
+                    <TableCell
+                      colSpan={8}
+                      className="text-center py-8 text-gray-500"
+                    >
                       No bookings found matching your filters
                     </TableCell>
                   </TableRow>
                 ) : (
                   filteredBookings
-                    .sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime())
+                    .sort(
+                      (a, b) =>
+                        new Date(b.submittedAt).getTime() -
+                        new Date(a.submittedAt).getTime(),
+                    )
                     .map((booking) => (
                       <TableRow key={booking.id} className="hover:bg-gray-50">
                         <TableCell>
@@ -327,17 +414,86 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
                           </div>
                         </TableCell>
                         <TableCell>
-                          {new Date(booking.date).toLocaleDateString('en-US', {
-                            month: 'short',
-                            day: 'numeric',
-                            year: 'numeric',
-                          })}
+                          {(() => {
+                            try {
+                              if ((booking as any).dates) {
+                                const parsed = JSON.parse(
+                                  (booking as any).dates,
+                                );
+                                if (
+                                  Array.isArray(parsed) &&
+                                  parsed.length > 1
+                                ) {
+                                  return (
+                                    <div className="flex flex-col gap-1 text-xs">
+                                      {parsed.map((d: string, i: number) => (
+                                        <div key={i}>
+                                          {new Date(d).toLocaleDateString(
+                                            "en-US",
+                                            {
+                                              month: "short",
+                                              day: "numeric",
+                                              year: "numeric",
+                                            },
+                                          )}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  );
+                                }
+                              }
+                            } catch (e) {}
+                            return new Date(booking.date).toLocaleDateString(
+                              "en-US",
+                              {
+                                month: "short",
+                                day: "numeric",
+                                year: "numeric",
+                              },
+                            );
+                          })()}
                         </TableCell>
                         <TableCell>
-                          <div className="flex items-center gap-1 text-sm">
-                            <Clock className="w-3 h-3 text-gray-400" />
-                            {booking.timeStart}-{booking.timeEnd}
-                          </div>
+                          {(() => {
+                            try {
+                              if (
+                                (booking as any).dates &&
+                                (booking as any).dateTimes
+                              ) {
+                                const parsedDates = JSON.parse(
+                                  (booking as any).dates,
+                                );
+                                const parsedTimes = JSON.parse(
+                                  (booking as any).dateTimes,
+                                );
+                                if (
+                                  Array.isArray(parsedDates) &&
+                                  parsedDates.length > 1
+                                ) {
+                                  return (
+                                    <div className="flex flex-col gap-1 text-xs text-gray-500">
+                                      {parsedDates.map(
+                                        (d: string, i: number) => {
+                                          const dt = new Date(d);
+                                          const key = dt.toDateString();
+                                          const timeRange = parsedTimes[key]
+                                            ? `${parsedTimes[key].start}-${parsedTimes[key].end}`
+                                            : `${booking.timeStart}-${booking.timeEnd}`;
+                                          return <div key={i}>{timeRange}</div>;
+                                        },
+                                      )}
+                                    </div>
+                                  );
+                                }
+                              }
+                            } catch (e) {}
+                            return (
+                              <div className="flex items-center gap-1 text-sm text-gray-500">
+                                <Clock className="w-3 h-3 text-gray-400" />
+                                {booking.timeStart}-{booking.timeEnd}
+                              </div>
+                            );
+                          })()}
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-1">
@@ -346,8 +502,12 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
                           </div>
                         </TableCell>
                         <TableCell>
-                          <Badge variant="outline" className={getStatusBadge(booking.status)}>
-                            {booking.status.charAt(0).toUpperCase() + booking.status.slice(1)}
+                          <Badge
+                            variant="outline"
+                            className={getStatusBadge(booking.status)}
+                          >
+                            {booking.status.charAt(0).toUpperCase() +
+                              booking.status.slice(1)}
                           </Badge>
                         </TableCell>
                         <TableCell className="text-right">
@@ -369,18 +529,27 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
       </Card>
 
       {/* Booking Details Dialog */}
-      <Dialog open={!!selectedBooking} onOpenChange={() => setSelectedBooking(null)}>
+      <Dialog
+        open={!!selectedBooking}
+        onOpenChange={() => setSelectedBooking(null)}
+      >
         <DialogContent className="max-w-2xl">
           {selectedBooking && (
             <>
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-3">
                   {selectedBooking.eventName}
-                  <Badge variant="outline" className={getStatusBadge(selectedBooking.status)}>
-                    {selectedBooking.status.charAt(0).toUpperCase() + selectedBooking.status.slice(1)}
+                  <Badge
+                    variant="outline"
+                    className={getStatusBadge(selectedBooking.status)}
+                  >
+                    {selectedBooking.status.charAt(0).toUpperCase() +
+                      selectedBooking.status.slice(1)}
                   </Badge>
                 </DialogTitle>
-                <DialogDescription>Booking details and information</DialogDescription>
+                <DialogDescription>
+                  Booking details and information
+                </DialogDescription>
               </DialogHeader>
 
               <div className="space-y-6 py-4">
@@ -401,13 +570,16 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
                   <div>
                     <p className="text-sm text-gray-600">Submitted</p>
                     <p className="text-sm">
-                      {new Date(selectedBooking.submittedAt).toLocaleDateString('en-US', {
-                        month: 'short',
-                        day: 'numeric',
-                        year: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {new Date(selectedBooking.submittedAt).toLocaleDateString(
+                        "en-US",
+                        {
+                          month: "short",
+                          day: "numeric",
+                          year: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        },
+                      )}
                     </p>
                   </div>
                 </div>
@@ -423,17 +595,22 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
                     <div>
                       <span className="text-gray-600">Date:</span>
                       <p>
-                        {new Date(selectedBooking.date).toLocaleDateString('en-US', {
-                          weekday: 'long',
-                          month: 'long',
-                          day: 'numeric',
-                          year: 'numeric',
-                        })}
+                        {new Date(selectedBooking.date).toLocaleDateString(
+                          "en-US",
+                          {
+                            weekday: "long",
+                            month: "long",
+                            day: "numeric",
+                            year: "numeric",
+                          },
+                        )}
                       </p>
                     </div>
                     <div>
                       <span className="text-gray-600">Time:</span>
-                      <p>{selectedBooking.timeStart} - {selectedBooking.timeEnd}</p>
+                      <p>
+                        {selectedBooking.timeStart} - {selectedBooking.timeEnd}
+                      </p>
                     </div>
                     <div>
                       <span className="text-gray-600">Expected Attendees:</span>
@@ -458,19 +635,25 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
                       <div>
                         <span className="text-gray-600">Review date:</span>
                         <p>
-                          {new Date(selectedBooking.reviewedAt).toLocaleDateString('en-US', {
-                            month: 'long',
-                            day: 'numeric',
-                            year: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
+                          {new Date(
+                            selectedBooking.reviewedAt,
+                          ).toLocaleDateString("en-US", {
+                            month: "long",
+                            day: "numeric",
+                            year: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
                           })}
                         </p>
                       </div>
                       {selectedBooking.rejectionReason && (
                         <div className="mt-3 p-3 bg-red-50 rounded border border-red-200">
-                          <span className="text-gray-600">Rejection reason:</span>
-                          <p className="text-red-800 mt-1">{selectedBooking.rejectionReason}</p>
+                          <span className="text-gray-600">
+                            Rejection reason:
+                          </span>
+                          <p className="text-red-800 mt-1">
+                            {selectedBooking.rejectionReason}
+                          </p>
                         </div>
                       )}
                     </div>

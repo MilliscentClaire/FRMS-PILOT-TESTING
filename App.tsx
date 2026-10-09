@@ -21,6 +21,7 @@ import { EquipmentDashboard } from "./components/EquipmentDashboard";
 import { ResourceCalendar } from "./components/ResourceCalendar";
 import { Profile } from "./components/Profile";
 import { AdviserDashboard } from "./components/AdviserDashboard";
+import { Endorsements } from "./components/Endorsements";
 import { Layout } from "./components/Layout";
 import { Toaster } from "./components/ui/sonner";
 import { ResetPassword } from "./components/ResetPassword";
@@ -408,6 +409,11 @@ function App() {
                 (currentUser.role === 'staff' && (currentUser.subtype === 'safety_officer' || currentUser.subtype === 'venue_coordinator'))) ? (
               <FacultyApprovals currentUser={currentUser} />
             ) : <Navigate to="/dashboard" replace />
+          } />
+          <Route path="/endorsements" element={
+            currentUser.role === 'faculty' 
+              ? <Endorsements currentUser={currentUser} />
+              : <Navigate to="/dashboard" replace />
           } />
           <Route path="/reports" element={<Reports currentUser={currentUser} />} />
           <Route path="/users" element={<UserManagement currentUser={currentUser} />} />

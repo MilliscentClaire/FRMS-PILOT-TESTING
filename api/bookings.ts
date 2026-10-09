@@ -37,7 +37,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       
       const {
         purpose, activityType, expectedAttendees, suspendClasses,
-        timeStart, timeEnd, userEmail, facilityName,
+        timeStart, timeEnd, dates, dateTimes, userEmail, facilityName,
         workflowStages, personnelNeeded, equipmentRequests,
         adviserName, adviserEmail, layoutFileUrl, layoutDescription, agreedToGuidelines
       } = parsed.data;
@@ -70,21 +70,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (user.role !== 'guest' && activityType !== 'guest') {
         stagesData = [
           { stageOrder: 1, stageName: 'Safety Officer (Safety Compliance)', roleType: 'safety-officer', status: 'pending' },
-          { stageOrder: 2, stageName: 'Dean / Department Head', roleType: 'initial-faculty', status: 'waiting' },
-          { stageOrder: 3, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'waiting' },
-          { stageOrder: 4, stageName: 'Grounds and Buildings Superintendent', roleType: 'final-admin', status: 'waiting' },
+          { stageOrder: 2, stageName: 'Dean / Department Head', roleType: 'initial-faculty', status: 'pending' },
+          { stageOrder: 3, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'pending' },
+          { stageOrder: 4, stageName: 'Grounds and Buildings Superintendent', roleType: 'final-admin', status: 'pending' },
           { stageOrder: 5, stageName: 'VP for Administration & Auxiliary Services', roleType: 'vp-admin', status: 'waiting' },
         ];
       }
 
-      // GUEST WORKFLOW: 5 stages — No Dean, CFO for payment
+      // GUEST WORKFLOW: 7 stages — No Dean, CFO records initial payment, guest uploads receipt, CFO revalidates, VP final
       if (user.role === 'guest' || activityType === 'guest') {
         stagesData = [
           { stageOrder: 1, stageName: 'Safety Officer (Safety Compliance)', roleType: 'safety-officer', status: 'pending' },
-          { stageOrder: 2, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'waiting' },
-          { stageOrder: 3, stageName: 'Grounds and Buildings Superintendent (Initial Check)', roleType: 'final-admin', status: 'waiting' },
-          { stageOrder: 4, stageName: 'Chief Financial Officer (Payment Verification)', roleType: 'accountant', status: 'waiting' },
-          { stageOrder: 5, stageName: 'VP for Administration & Auxiliary Services (Final Confirmation)', roleType: 'vp-admin', status: 'waiting' },
+          { stageOrder: 2, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'pending' },
+          { stageOrder: 3, stageName: 'Grounds and Buildings Superintendent (Initial Check)', roleType: 'final-admin', status: 'pending' },
+          { stageOrder: 4, stageName: 'Chief Financial Officer (Records Initial Receipt)', roleType: 'accountant', status: 'waiting' },
+          { stageOrder: 5, stageName: 'Client Receipt Submission', roleType: 'client-receipt-submission', status: 'waiting' },
+          { stageOrder: 6, stageName: 'Financial Officer Re-Validation', roleType: 'accountant-revalidation', status: 'waiting' },
+          { stageOrder: 7, stageName: 'VP for Administration & Auxiliary Services (Final Confirmation)', roleType: 'vp-admin', status: 'waiting' },
         ];
       }
 
@@ -92,9 +94,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (user.role !== 'guest' && activityType !== 'guest' && (req.body as any).isFundraising === true) {
         stagesData = [
           { stageOrder: 1, stageName: 'Safety Officer (Safety Compliance)', roleType: 'safety-officer', status: 'pending' },
-          { stageOrder: 2, stageName: 'Dean / Department Head', roleType: 'initial-faculty', status: 'waiting' },
-          { stageOrder: 3, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'waiting' },
-          { stageOrder: 4, stageName: 'Grounds and Buildings Superintendent', roleType: 'final-admin', status: 'waiting' },
+          { stageOrder: 2, stageName: 'Dean / Department Head', roleType: 'initial-faculty', status: 'pending' },
+          { stageOrder: 3, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'pending' },
+          { stageOrder: 4, stageName: 'Grounds and Buildings Superintendent', roleType: 'final-admin', status: 'pending' },
           { stageOrder: 5, stageName: 'Chief Financial Officer (Payment Verification)', roleType: 'accountant', status: 'waiting' },
           { stageOrder: 6, stageName: 'VP for Administration & Auxiliary Services', roleType: 'vp-admin', status: 'waiting' },
         ];
@@ -120,6 +122,37 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           }));
       }
 
+      // --- DYNAMIC APPROVALS FOR RESOURCES & FACILITIES ---
+      // Check if LED Wall is requested -> needs NSTP Approval
+      if (equipmentRequests && equipmentRequests['LED Wall (to be approved by NSTP)']) {
+        stagesData.push({
+          stageOrder: 2, // arbitrary parallel order
+          stageName: 'NSTP Coordinator (LED Wall Approval)',
+          roleType: 'nstp-coordinator',
+          status: 'pending'
+        });
+      }
+      // Check if Computers are requested -> needs ICT Approval
+      if (equipmentRequests && (equipmentRequests['Computer(s)'] || equipmentRequests['computer'])) {
+        stagesData.push({
+          stageOrder: 2,
+          stageName: 'ICT Director (Computer Approval)',
+          roleType: 'ict-director',
+          status: 'pending'
+        });
+      }
+      
+      // Re-sort stagesData and ensure VP is always last (stageOrder = 99 to force it to end, then re-index)
+      stagesData.forEach((s: any) => {
+        if (s.roleType === 'vp-admin' || s.roleType === 'accountant-revalidation') {
+           s.stageOrder += 10; 
+        }
+      });
+      stagesData.sort((a: any, b: any) => a.stageOrder - b.stageOrder);
+      stagesData.forEach((s: any, idx: number) => {
+        s.stageOrder = idx + 1;
+      });
+
       const reservation = await prisma.reservation.create({
         data: {
           purpose,
@@ -128,6 +161,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           suspendClasses: suspendClasses || false,
           timeStart: new Date(timeStart),
           timeEnd: new Date(timeEnd),
+          dates: dates || null,
+          dateTimes: dateTimes || null,
           userId: user.id,
           facilityId: facility.id,
           adviserName,
@@ -490,10 +525,31 @@ async function findApproversByRole(roleType: string, stageName: string) {
     return prisma.user.findMany({ where: { role: 'admin', subtype: 'vp_administration' } });
   }
 
-  // Accountant (Guest payment)
-  if (roleType === 'accountant' || name.includes('accountant') || name.includes('payment')) {
+  // Accountant (Guest Stage 4 - records initial payment from cashier)
+  if (roleType === 'accountant' || name.includes('accountant') || name.includes('payment verification') || name.includes('records initial')) {
     return prisma.user.findMany({ where: { role: 'staff', subtype: 'accountant' } });
   }
 
-  return [];
+  // Accountant Re-Validation (Guest Stage 6 - confirms guest's uploaded receipt matches)
+  if (roleType === 'accountant-revalidation' || name.includes('re-validation') || name.includes('financial officer re')) {
+    return prisma.user.findMany({ where: { role: 'staff', subtype: 'accountant' } });
+  }
+
+  // Client Receipt Submission (Stage 5 - system-gated, no human approver)
+  if (roleType === 'client-receipt-submission') {
+    return []; // No human notified — the system handles this automatically
+  }
+
+  // NSTP Coordinator
+  if (roleType === 'nstp-coordinator' || name.includes('nstp')) {
+    return prisma.user.findMany({ where: { department: 'NSTP' } });
+  }
+
+  // ICT Director
+  if (roleType === 'ict-director' || name.includes('ict')) {
+    return prisma.user.findMany({ where: { department: 'ICT' } });
+  }
+
+  // Fallback: all admins
+  return prisma.user.findMany({ where: { role: 'admin' } });
 }

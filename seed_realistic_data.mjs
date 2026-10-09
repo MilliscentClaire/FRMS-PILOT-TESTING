@@ -57,23 +57,39 @@ async function main() {
   console.log("🏢 Creating realistic facilities...");
   const sportsPalace = await prisma.facility.upsert({
     where: { name: 'Sports Palace' },
-    update: {},
+    update: {
+      amenities: 'Air Conditioning, Electronic Scoreboard, PA System, Locker Rooms',
+      bundledResources: JSON.stringify([{ resourceId: 'dummy-scoreboard', quantity: 1 }])
+    },
     create: {
       name: 'Sports Palace',
       type: 'sports',
       capacity: 1500,
-      isAvailable: true
+      isAvailable: true,
+      amenities: 'Air Conditioning, Electronic Scoreboard, PA System, Locker Rooms',
+      bundledResources: JSON.stringify([{ resourceId: 'dummy-scoreboard', quantity: 1 }])
     }
   });
 
   const studentPavilion = await prisma.facility.upsert({
     where: { name: 'Student Pavilion' },
-    update: {},
+    update: {
+      amenities: 'Stage, Lighting System, Sound System, Dressing Rooms, Projector',
+      bundledResources: JSON.stringify([
+        { resourceId: 'dummy-stage-chairs', quantity: 200 },
+        { resourceId: 'dummy-tables', quantity: 10 }
+      ])
+    },
     create: {
       name: 'Student Pavilion',
       type: 'events',
       capacity: 300,
-      isAvailable: true
+      isAvailable: true,
+      amenities: 'Stage, Lighting System, Sound System, Dressing Rooms, Projector',
+      bundledResources: JSON.stringify([
+        { resourceId: 'dummy-stage-chairs', quantity: 200 },
+        { resourceId: 'dummy-tables', quantity: 10 }
+      ])
     }
   });
 
@@ -108,7 +124,7 @@ async function main() {
           amountDue: 4500.00,
           amountPaid: 0.00,
           paymentStatus: 'unpaid', 
-          paymentDeadline: new Date(startDate.getTime() - (2 * 24 * 60 * 60 * 1000)), // Deadline 2 days before
+          paymentDeadline: new Date(endDate.getTime() + (7 * 24 * 60 * 60 * 1000)), // Deadline 7 days AFTER event
           notes: 'Standard venue rental fee for external foundation.'
         }
       }

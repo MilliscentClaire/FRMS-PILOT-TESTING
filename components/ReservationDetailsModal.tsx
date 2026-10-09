@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { X, Calendar, Clock, MapPin, Users, Package, User } from 'lucide-react';
+import { useEffect } from "react";
+import { X, Calendar, Clock, MapPin, Users, Package, User } from "lucide-react";
 
 interface ReservationDetails {
   id: string;
@@ -8,7 +8,7 @@ interface ReservationDetails {
   timeStart: string;
   timeEnd: string;
   purpose: string;
-  status: 'approved' | 'pending' | 'rejected';
+  status: "approved" | "pending" | "rejected";
   requester: string;
   attendees?: number;
   equipment?: string[];
@@ -22,24 +22,27 @@ interface ReservationDetailsModalProps {
   onClose: () => void;
 }
 
-export function ReservationDetailsModal({ event, onClose }: ReservationDetailsModalProps) {
+export function ReservationDetailsModal({
+  event,
+  onClose,
+}: ReservationDetailsModalProps) {
   // Handle Escape key press
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === "Escape") {
         onClose();
       }
     };
 
-    document.addEventListener('keydown', handleEscape);
-    return () => document.removeEventListener('keydown', handleEscape);
+    document.addEventListener("keydown", handleEscape);
+    return () => document.removeEventListener("keydown", handleEscape);
   }, [onClose]);
 
   // Prevent body scroll when modal is open
   useEffect(() => {
-    document.body.style.overflow = 'hidden';
+    document.body.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = 'unset';
+      document.body.style.overflow = "unset";
     };
   }, []);
 
@@ -47,24 +50,24 @@ export function ReservationDetailsModal({ event, onClose }: ReservationDetailsMo
 
   // Format time for display
   const formatTime = (time: string): string => {
-    const hour = parseInt(time.split(':')[0]);
-    if (hour === 0) return '12:00 AM';
+    const hour = parseInt(time.split(":")[0]);
+    if (hour === 0) return "12:00 AM";
     if (hour < 12) return `${hour}:00 AM`;
-    if (hour === 12) return '12:00 PM';
+    if (hour === 12) return "12:00 PM";
     return `${hour - 12}:00 PM`;
   };
 
   // Get status styling
   const getStatusStyle = (status: string) => {
     switch (status) {
-      case 'approved':
-        return 'bg-green-100 text-green-800 border-green-200';
-      case 'pending':
-        return 'bg-yellow-100 text-yellow-800 border-yellow-200';
-      case 'rejected':
-        return 'bg-red-100 text-red-800 border-red-200';
+      case "approved":
+        return "bg-green-100 text-green-800 border-green-200";
+      case "pending":
+        return "bg-yellow-100 text-yellow-800 border-yellow-200";
+      case "rejected":
+        return "bg-red-100 text-red-800 border-red-200";
       default:
-        return 'bg-gray-100 text-gray-800 border-gray-200';
+        return "bg-gray-100 text-gray-800 border-gray-200";
     }
   };
 
@@ -100,12 +103,12 @@ export function ReservationDetailsModal({ event, onClose }: ReservationDetailsMo
               <X className="w-5 h-5" />
             </button>
           </div>
-          
+
           {/* Status Badge */}
           <div className="mt-3">
             <span
               className={`inline-flex items-center px-3 py-1 rounded-full text-xs border ${getStatusStyle(
-                event.status
+                event.status,
               )}`}
             >
               {event.status.charAt(0).toUpperCase() + event.status.slice(1)}
@@ -123,22 +126,39 @@ export function ReservationDetailsModal({ event, onClose }: ReservationDetailsMo
               </div>
               <h3 className="text-gray-900">Activity Details</h3>
             </div>
-            
+
             <div className="bg-gray-50 rounded-lg p-4 space-y-3">
               <div>
-                <label className="text-sm text-gray-600 block mb-1">Event Name</label>
+                <label className="text-sm text-gray-600 block mb-1">
+                  Event Name
+                </label>
                 <p className="text-gray-900">{event.purpose}</p>
               </div>
-              
+
+              <div>
+                <label className="text-sm text-gray-600 block mb-1">
+                  Activity Type
+                </label>
+                <p className="text-gray-900 capitalize">
+                  {(event as any).activityType || "Student"}
+                </p>
+              </div>
+
               {event.description && (
                 <div>
-                  <label className="text-sm text-gray-600 block mb-1">Description</label>
-                  <p className="text-gray-900 leading-relaxed">{event.description}</p>
+                  <label className="text-sm text-gray-600 block mb-1">
+                    Description
+                  </label>
+                  <p className="text-gray-900 leading-relaxed">
+                    {event.description}
+                  </p>
                 </div>
               )}
-              
+
               <div>
-                <label className="text-sm text-gray-600 block mb-1">Organizer</label>
+                <label className="text-sm text-gray-600 block mb-1">
+                  Organizer
+                </label>
                 <p className="text-gray-900">{event.requester}</p>
               </div>
             </div>
@@ -152,41 +172,84 @@ export function ReservationDetailsModal({ event, onClose }: ReservationDetailsMo
               </div>
               <h3 className="text-gray-900">Logistics</h3>
             </div>
-            
+
             <div className="bg-gray-50 rounded-lg p-4 space-y-4">
               {/* Venue */}
               <div className="flex items-start gap-3">
                 <MapPin className="w-5 h-5 text-gray-500 mt-0.5 flex-shrink-0" />
                 <div className="flex-1">
-                  <label className="text-sm text-gray-600 block mb-1">Venue</label>
+                  <label className="text-sm text-gray-600 block mb-1">
+                    Venue
+                  </label>
                   <p className="text-gray-900">{event.facility}</p>
                 </div>
               </div>
 
-              {/* Date & Time */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="flex items-start gap-3">
-                  <Calendar className="w-5 h-5 text-gray-500 mt-0.5 flex-shrink-0" />
-                  <div className="flex-1">
-                    <label className="text-sm text-gray-600 block mb-1">Date</label>
-                    <p className="text-gray-900">
-                      {event.date.toLocaleDateString('en-US', {
-                        weekday: 'long',
-                        year: 'numeric',
-                        month: 'long',
-                        day: 'numeric',
-                      })}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-3">
-                  <Clock className="w-5 h-5 text-gray-500 mt-0.5 flex-shrink-0" />
-                  <div className="flex-1">
-                    <label className="text-sm text-gray-600 block mb-1">Time</label>
-                    <p className="text-gray-900">
-                      {formatTime(event.timeStart)} - {formatTime(event.timeEnd)}
-                    </p>
+              {/* Schedule */}
+              <div className="flex items-start gap-3">
+                <Calendar className="w-5 h-5 text-gray-500 mt-0.5 flex-shrink-0" />
+                <div className="flex-1 w-full">
+                  <label className="text-sm text-gray-600 block mb-1">
+                    Schedule
+                  </label>
+                  <div className="text-gray-900 font-medium space-y-1 w-full pr-4">
+                    {(() => {
+                      try {
+                        if ((event as any).dates) {
+                          const parsedDates = JSON.parse((event as any).dates);
+                          const parsedTimes = (event as any).dateTimes
+                            ? JSON.parse((event as any).dateTimes)
+                            : {};
+                          if (
+                            Array.isArray(parsedDates) &&
+                            parsedDates.length > 0
+                          ) {
+                            return parsedDates.map((d: string, i: number) => {
+                              const dt = new Date(d);
+                              const dateStr = dt.toLocaleDateString("en-US", {
+                                weekday: "short",
+                                month: "short",
+                                day: "numeric",
+                                year: "numeric",
+                              });
+                              const key = dt.toDateString();
+                              const timeRange = parsedTimes[key]
+                                ? `${parsedTimes[key].start} - ${parsedTimes[key].end}`
+                                : `${formatTime(event.timeStart)} - ${formatTime(event.timeEnd)}`;
+                              return (
+                                <div
+                                  key={i}
+                                  className="flex justify-between border-b border-gray-100 pb-1 last:border-0 last:pb-0"
+                                >
+                                  <span>{dateStr}</span>
+                                  <span className="text-gray-500 text-sm font-normal">
+                                    {timeRange}
+                                  </span>
+                                </div>
+                              );
+                            });
+                          }
+                        }
+                      } catch (e) {}
+                      return (
+                        <div className="flex justify-between">
+                          <span>
+                            {new Date(
+                              event.date || event.timeStart,
+                            ).toLocaleDateString("en-US", {
+                              weekday: "long",
+                              month: "long",
+                              day: "numeric",
+                              year: "numeric",
+                            })}
+                          </span>
+                          <span className="text-gray-500 text-sm font-normal">
+                            {formatTime(event.timeStart)} -{" "}
+                            {formatTime(event.timeEnd)}
+                          </span>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>
@@ -196,7 +259,9 @@ export function ReservationDetailsModal({ event, onClose }: ReservationDetailsMo
                 <div className="flex items-start gap-3">
                   <Users className="w-5 h-5 text-gray-500 mt-0.5 flex-shrink-0" />
                   <div className="flex-1">
-                    <label className="text-sm text-gray-600 block mb-1">Expected Attendees</label>
+                    <label className="text-sm text-gray-600 block mb-1">
+                      Expected Attendees
+                    </label>
                     <p className="text-gray-900">{event.attendees} people</p>
                   </div>
                 </div>
@@ -205,7 +270,9 @@ export function ReservationDetailsModal({ event, onClose }: ReservationDetailsMo
               {/* Equipment */}
               {event.equipment && event.equipment.length > 0 && (
                 <div>
-                  <label className="text-sm text-gray-600 block mb-2">Equipment Needed</label>
+                  <label className="text-sm text-gray-600 block mb-2">
+                    Equipment Needed
+                  </label>
                   <div className="flex flex-wrap gap-2">
                     {event.equipment.map((item, index) => (
                       <span
@@ -222,7 +289,9 @@ export function ReservationDetailsModal({ event, onClose }: ReservationDetailsMo
               {/* Personnel */}
               {event.personnel && event.personnel.length > 0 && (
                 <div>
-                  <label className="text-sm text-gray-600 block mb-2">Support Personnel</label>
+                  <label className="text-sm text-gray-600 block mb-2">
+                    Support Personnel
+                  </label>
                   <div className="space-y-2">
                     {event.personnel.map((person, index) => (
                       <div

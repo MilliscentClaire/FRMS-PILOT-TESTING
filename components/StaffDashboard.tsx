@@ -1,28 +1,44 @@
-import { fetchWithAuth } from '../lib/apiClient';
-import { useState, useEffect } from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
-import { Badge } from './ui/badge';
-import { Button } from './ui/button';
-import { Bell, Calendar, Clock, MapPin, Users, CheckCircle, Shield, AlertCircle, ChevronRight } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
-import type { User } from '../App';
+import { fetchWithAuth } from "../lib/apiClient";
+import { useState, useEffect } from "react";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "./ui/card";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import {
+  Bell,
+  Calendar,
+  Clock,
+  MapPin,
+  Users,
+  CheckCircle,
+  Shield,
+  AlertCircle,
+  ChevronRight,
+} from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import type { User } from "../App";
 
 interface StaffDashboardProps {
   currentUser: User;
 }
 
 const SUBTYPE_LABELS: Record<string, string> = {
-  venue_coordinator: 'Venue Coordinator',
-  safety_officer: 'Safety Officer',
-  technical: 'Technical Services',
-  janitorial: 'Janitorial Services',
-  security: 'Security',
-  electrician: 'Electrician',
-  operator: 'Operator',
-  ict_technician: 'ICT Technician',
-  ict_head: 'ICT Head',
-  sound_operator: 'Sound System Operator',
-  generator_operator: 'Generator Set Operator',
+  venue_coordinator: "Venue Coordinator",
+  safety_officer: "Safety Officer",
+  technical: "Technical Services",
+  janitorial: "Janitorial Services",
+  security: "Security",
+  electrician: "Electrician",
+  operator: "Operator",
+  ict_technician: "ICT Technician",
+  ict_head: "ICT Head",
+  sound_operator: "Sound System Operator",
+  generator_operator: "Generator Set Operator",
 };
 
 export function StaffDashboard({ currentUser }: StaffDashboardProps) {
@@ -31,27 +47,40 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
 
-  const isSafetyOfficer = currentUser.subtype === 'safety_officer';
+  const isSafetyOfficer = currentUser.subtype === "safety_officer";
 
   useEffect(() => {
-    fetchWithAuth('/api/bookings')
-      .then(r => r.json())
-      .then(data => {
-        if (!Array.isArray(data)) { setLoading(false); return; }
+    fetchWithAuth("/api/bookings")
+      .then((r) => r.json())
+      .then((data) => {
+        if (!Array.isArray(data)) {
+          setLoading(false);
+          return;
+        }
 
-        if (isSafetyOfficer || currentUser.subtype === 'venue_coordinator' || currentUser.subtype === 'accountant') {
+        if (
+          isSafetyOfficer ||
+          currentUser.subtype === "venue_coordinator" ||
+          currentUser.subtype === "accountant"
+        ) {
           // Determine which roleType we're looking for
           const myRoleType =
-            currentUser.subtype === 'safety_officer' ? 'safety-officer' :
-            currentUser.subtype === 'venue_coordinator' ? 'venue-coordinator' :
-            'accountant';
+            currentUser.subtype === "safety_officer"
+              ? "safety-officer"
+              : currentUser.subtype === "venue_coordinator"
+                ? "venue-coordinator"
+                : "accountant";
 
           const waiting = data.filter((b: any) => {
-            if (b.status !== 'pending') return false;
+            if (b.status !== "pending") return false;
             const stages = b.workflowStages || [];
-            return stages.some((s: any) =>
-              s.status === 'pending' &&
-              (s.roleType === myRoleType || (s.stageName || '').toLowerCase().includes(currentUser.subtype!.replace('_', ' ')))
+            return stages.some(
+              (s: any) =>
+                s.status === "pending" &&
+                (s.roleType === myRoleType ||
+                  (s.stageName || "")
+                    .toLowerCase()
+                    .includes(currentUser.subtype!.replace("_", " "))),
             );
           });
           setPendingApprovals(waiting.length);
@@ -69,23 +98,32 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
   }, [currentUser.subtype]);
 
   const now = new Date();
-  const upcoming = assignments.filter(a => new Date(a.timeEnd) >= now && a.status === 'approved');
-  const past = assignments.filter(a => new Date(a.timeEnd) < now && a.status === 'approved');
-  const subtypeLabel = SUBTYPE_LABELS[currentUser.subtype || ''] || 'Support Staff';
+  const upcoming = assignments.filter(
+    (a) => new Date(a.timeEnd) >= now && a.status === "approved",
+  );
+  const past = assignments.filter(
+    (a) => new Date(a.timeEnd) < now && a.status === "approved",
+  );
+  const subtypeLabel =
+    SUBTYPE_LABELS[currentUser.subtype || ""] || "Support Staff";
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case 'approved': return 'bg-green-100 text-green-800';
-      case 'pending': return 'bg-yellow-100 text-yellow-800';
-      default: return 'bg-gray-100 text-gray-700';
+      case "approved":
+        return "bg-green-100 text-green-800";
+      case "pending":
+        return "bg-yellow-100 text-yellow-800";
+      default:
+        return "bg-gray-100 text-gray-700";
     }
   };
 
-  if (loading) return <div className="text-center py-12 text-gray-500">Loading...</div>;
+  if (loading)
+    return <div className="text-center py-12 text-gray-500">Loading...</div>;
 
-  const isVenueCoordinator = currentUser.subtype === 'venue_coordinator';
-  const isAccountantStaff = currentUser.subtype === 'accountant';
-  const isICTHead = currentUser.subtype === 'ict_head';
+  const isVenueCoordinator = currentUser.subtype === "venue_coordinator";
+  const isAccountantStaff = currentUser.subtype === "accountant";
+  const isICTHead = currentUser.subtype === "ict_head";
 
   // ── VENUE COORDINATOR DASHBOARD ──────────────────────────────────────────
   if (isVenueCoordinator) {
@@ -98,13 +136,17 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
             </div>
             <div>
               <h2 className="text-xl font-bold">{currentUser.name}</h2>
-              <p className="text-white/80 text-sm">Venue Coordinator · {currentUser.department}</p>
+              <p className="text-white/80 text-sm">
+                Venue Coordinator · {currentUser.department}
+              </p>
             </div>
           </div>
           <div className="mt-4 grid grid-cols-2 gap-4">
             <div className="bg-white/10 rounded-xl p-3 text-center">
               <div className="text-2xl font-bold">{pendingApprovals}</div>
-              <div className="text-xs text-white/70 mt-0.5">Awaiting Your Review</div>
+              <div className="text-xs text-white/70 mt-0.5">
+                Awaiting Your Review
+              </div>
             </div>
             <div className="bg-white/10 rounded-xl p-3 text-center">
               <div className="text-2xl font-bold">Stage 3</div>
@@ -112,27 +154,36 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
             </div>
           </div>
         </div>
-        <Card className={`border-2 ${pendingApprovals > 0 ? 'border-amber-400 bg-amber-50' : 'border-green-200 bg-green-50'}`}>
+        <Card
+          className={`border-2 ${pendingApprovals > 0 ? "border-amber-400 bg-amber-50" : "border-green-200 bg-green-50"}`}
+        >
           <CardContent className="pt-4 pb-4">
             <div className="flex items-start gap-3">
-              {pendingApprovals > 0
-                ? <AlertCircle className="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0" />
-                : <CheckCircle className="w-5 h-5 text-green-600 mt-0.5 flex-shrink-0" />
-              }
+              {pendingApprovals > 0 ? (
+                <AlertCircle className="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0" />
+              ) : (
+                <CheckCircle className="w-5 h-5 text-green-600 mt-0.5 flex-shrink-0" />
+              )}
               <div className="flex-1">
                 <p className="text-sm font-semibold text-gray-900">
                   {pendingApprovals > 0
-                    ? `${pendingApprovals} request${pendingApprovals > 1 ? 's' : ''} awaiting your venue review`
-                    : 'No pending requests — all clear!'}
+                    ? `${pendingApprovals} request${pendingApprovals > 1 ? "s" : ""} awaiting your venue review`
+                    : "No pending requests — all clear!"}
                 </p>
                 <p className="text-sm text-gray-600 mt-0.5">
-                  As Stage 3 Venue Coordinator, you confirm facility availability and scheduling before GBMO final approval.
+                  As Stage 3 Venue Coordinator, you confirm facility
+                  availability and scheduling before GBMO final approval.
                 </p>
               </div>
             </div>
-            <Button onClick={() => navigate('/approvals')} className={`mt-3 w-full text-white ${pendingApprovals > 0 ? 'bg-amber-600 hover:bg-amber-700' : 'bg-gray-500 hover:bg-gray-600'}`}>
+            <Button
+              onClick={() => navigate("/approvals")}
+              className={`mt-3 w-full text-white ${pendingApprovals > 0 ? "bg-amber-600 hover:bg-amber-700" : "bg-gray-500 hover:bg-gray-600"}`}
+            >
               <Shield className="w-4 h-4 mr-2" />
-              {pendingApprovals > 0 ? `Review Requests (${pendingApprovals})` : 'Go to Approvals'}
+              {pendingApprovals > 0
+                ? `Review Requests (${pendingApprovals})`
+                : "Go to Approvals"}
               <ChevronRight className="w-4 h-4 ml-auto" />
             </Button>
           </CardContent>
@@ -152,17 +203,23 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
             </div>
             <div>
               <h2 className="text-xl font-bold">{currentUser.name}</h2>
-              <p className="text-white/80 text-sm">ICT Head · {currentUser.department}</p>
+              <p className="text-white/80 text-sm">
+                ICT Head · {currentUser.department}
+              </p>
             </div>
           </div>
           <div className="mt-4 grid grid-cols-2 gap-4">
             <div className="bg-white/10 rounded-xl p-3 text-center">
               <div className="text-2xl font-bold">ICT</div>
-              <div className="text-xs text-white/70 mt-0.5">Resources Managed</div>
+              <div className="text-xs text-white/70 mt-0.5">
+                Resources Managed
+              </div>
             </div>
             <div className="bg-white/10 rounded-xl p-3 text-center">
               <div className="text-2xl font-bold">7</div>
-              <div className="text-xs text-white/70 mt-0.5">Equipment Types</div>
+              <div className="text-xs text-white/70 mt-0.5">
+                Equipment Types
+              </div>
             </div>
           </div>
         </div>
@@ -172,19 +229,29 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
             <div className="flex items-start gap-3">
               <CheckCircle className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
               <div className="flex-1">
-                <p className="text-sm font-semibold text-gray-900">ICT Resource Management</p>
+                <p className="text-sm font-semibold text-gray-900">
+                  ICT Resource Management
+                </p>
                 <p className="text-sm text-gray-600 mt-0.5">
-                  You manage Sound Systems, Projectors, Computers, Microphones, LED Wall, Printers, and Projection Screens.
-                  Physical resources (chairs, tables, ACs) are handled by GBMO.
+                  You manage Sound Systems, Projectors, Computers, Microphones,
+                  LED Wall, Printers, and Projection Screens. Physical resources
+                  (chairs, tables, ACs) are handled by GBMO.
                 </p>
               </div>
             </div>
-            <Button onClick={() => navigate('/equipment')} className="w-full bg-blue-700 hover:bg-blue-800 text-white">
+            <Button
+              onClick={() => navigate("/equipment")}
+              className="w-full bg-blue-700 hover:bg-blue-800 text-white"
+            >
               <Shield className="w-4 h-4 mr-2" />
               Manage ICT Inventory
               <ChevronRight className="w-4 h-4 ml-auto" />
             </Button>
-            <Button onClick={() => navigate('/resource-calendar')} variant="outline" className="w-full border-blue-300 text-blue-700 hover:bg-blue-100">
+            <Button
+              onClick={() => navigate("/resource-calendar")}
+              variant="outline"
+              className="w-full border-blue-300 text-blue-700 hover:bg-blue-100"
+            >
               <Calendar className="w-4 h-4 mr-2" />
               Resource Tracking Calendar
               <ChevronRight className="w-4 h-4 ml-auto" />
@@ -194,13 +261,27 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
 
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold text-gray-700">Quick Reference</CardTitle>
+            <CardTitle className="text-sm font-semibold text-gray-700">
+              Quick Reference
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm text-gray-600">
-            <p>• <strong>Adding equipment:</strong> Use "+ Add Resource" (ICT category only)</p>
-            <p>• <strong>Condition updates:</strong> Mark items as "Needs Repair" or "Out of Service" when damaged</p>
-            <p>• <strong>Booking conflicts:</strong> Check Resource Calendar to see which events use ICT equipment</p>
-            <p>• <strong>Low stock alerts:</strong> Items below minimum threshold are highlighted in red</p>
+            <p>
+              • <strong>Adding equipment:</strong> Use "+ Add Resource" (ICT
+              category only)
+            </p>
+            <p>
+              • <strong>Condition updates:</strong> Mark items as "Needs Repair"
+              or "Out of Service" when damaged
+            </p>
+            <p>
+              • <strong>Booking conflicts:</strong> Check Resource Calendar to
+              see which events use ICT equipment
+            </p>
+            <p>
+              • <strong>Low stock alerts:</strong> Items below minimum threshold
+              are highlighted in red
+            </p>
           </CardContent>
         </Card>
       </div>
@@ -218,13 +299,17 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
             </div>
             <div>
               <h2 className="text-xl font-bold">{currentUser.name}</h2>
-              <p className="text-white/80 text-sm">Accountant · {currentUser.department}</p>
+              <p className="text-white/80 text-sm">
+                Accountant · {currentUser.department}
+              </p>
             </div>
           </div>
           <div className="mt-4 grid grid-cols-2 gap-4">
             <div className="bg-white/10 rounded-xl p-3 text-center">
               <div className="text-2xl font-bold">{pendingApprovals}</div>
-              <div className="text-xs text-white/70 mt-0.5">Payments to Verify</div>
+              <div className="text-xs text-white/70 mt-0.5">
+                Payments to Verify
+              </div>
             </div>
             <div className="bg-white/10 rounded-xl p-3 text-center">
               <div className="text-2xl font-bold">Guest Only</div>
@@ -232,25 +317,33 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
             </div>
           </div>
         </div>
-        <Card className={`border-2 ${pendingApprovals > 0 ? 'border-blue-400 bg-blue-50' : 'border-green-200 bg-green-50'}`}>
+        <Card
+          className={`border-2 ${pendingApprovals > 0 ? "border-blue-400 bg-blue-50" : "border-green-200 bg-green-50"}`}
+        >
           <CardContent className="pt-4 pb-4">
             <div className="flex items-start gap-3">
-              {pendingApprovals > 0
-                ? <AlertCircle className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
-                : <CheckCircle className="w-5 h-5 text-green-600 mt-0.5 flex-shrink-0" />
-              }
+              {pendingApprovals > 0 ? (
+                <AlertCircle className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
+              ) : (
+                <CheckCircle className="w-5 h-5 text-green-600 mt-0.5 flex-shrink-0" />
+              )}
               <div className="flex-1">
                 <p className="text-sm font-semibold text-gray-900">
                   {pendingApprovals > 0
-                    ? `${pendingApprovals} guest payment${pendingApprovals > 1 ? 's' : ''} awaiting verification`
-                    : 'No pending payments to verify'}
+                    ? `${pendingApprovals} guest payment${pendingApprovals > 1 ? "s" : ""} awaiting verification`
+                    : "No pending payments to verify"}
                 </p>
                 <p className="text-sm text-gray-600 mt-0.5">
-                  You verify payments for external guest reservations (Stage 4 in guest workflow). Go to Payment Verification to process OR numbers and receipts.
+                  You verify payments for external guest reservations (Stage 4
+                  in guest workflow). Go to Payment Verification to process OR
+                  numbers and receipts.
                 </p>
               </div>
             </div>
-            <Button onClick={() => navigate('/payments')} className="mt-3 w-full bg-blue-600 hover:bg-blue-700 text-white">
+            <Button
+              onClick={() => navigate("/payments")}
+              className="mt-3 w-full bg-blue-600 hover:bg-blue-700 text-white"
+            >
               <Shield className="w-4 h-4 mr-2" />
               Go to Payment Verification
               <ChevronRight className="w-4 h-4 ml-auto" />
@@ -272,13 +365,17 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
             </div>
             <div>
               <h2 className="text-xl font-bold">{currentUser.name}</h2>
-              <p className="text-white/80 text-sm">Safety Officer · {currentUser.department}</p>
+              <p className="text-white/80 text-sm">
+                Safety Officer · {currentUser.department}
+              </p>
             </div>
           </div>
           <div className="mt-4 grid grid-cols-2 gap-4">
             <div className="bg-white/10 rounded-xl p-3 text-center">
               <div className="text-2xl font-bold">{pendingApprovals}</div>
-              <div className="text-xs text-white/70 mt-0.5">Awaiting Your Review</div>
+              <div className="text-xs text-white/70 mt-0.5">
+                Awaiting Your Review
+              </div>
             </div>
             <div className="bg-white/10 rounded-xl p-3 text-center">
               <div className="text-2xl font-bold">Stage 1</div>
@@ -288,30 +385,37 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
         </div>
 
         {/* Approvals CTA */}
-        <Card className={`border-2 ${pendingApprovals > 0 ? 'border-amber-400 bg-amber-50' : 'border-green-200 bg-green-50'}`}>
+        <Card
+          className={`border-2 ${pendingApprovals > 0 ? "border-amber-400 bg-amber-50" : "border-green-200 bg-green-50"}`}
+        >
           <CardContent className="pt-4 pb-4">
             <div className="flex items-start gap-3">
-              {pendingApprovals > 0
-                ? <AlertCircle className="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0" />
-                : <CheckCircle className="w-5 h-5 text-green-600 mt-0.5 flex-shrink-0" />
-              }
+              {pendingApprovals > 0 ? (
+                <AlertCircle className="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0" />
+              ) : (
+                <CheckCircle className="w-5 h-5 text-green-600 mt-0.5 flex-shrink-0" />
+              )}
               <div className="flex-1">
                 <p className="text-sm font-semibold text-gray-900">
                   {pendingApprovals > 0
-                    ? `${pendingApprovals} request${pendingApprovals > 1 ? 's' : ''} awaiting your safety compliance review`
-                    : 'No pending requests — all clear!'}
+                    ? `${pendingApprovals} request${pendingApprovals > 1 ? "s" : ""} awaiting your safety compliance review`
+                    : "No pending requests — all clear!"}
                 </p>
                 <p className="text-sm text-gray-600 mt-0.5">
-                  As Stage 1 Safety Officer, you are the first approver. All new requests must pass your safety compliance check before proceeding.
+                  As Stage 1 Safety Officer, you are the first approver. All new
+                  requests must pass your safety compliance check before
+                  proceeding.
                 </p>
               </div>
             </div>
             <Button
-              onClick={() => navigate('/approvals')}
-              className={`mt-3 w-full text-white ${pendingApprovals > 0 ? 'bg-amber-600 hover:bg-amber-700' : 'bg-gray-500 hover:bg-gray-600'}`}
+              onClick={() => navigate("/approvals")}
+              className={`mt-3 w-full text-white ${pendingApprovals > 0 ? "bg-amber-600 hover:bg-amber-700" : "bg-gray-500 hover:bg-gray-600"}`}
             >
               <Shield className="w-4 h-4 mr-2" />
-              {pendingApprovals > 0 ? `Review Pending Requests (${pendingApprovals})` : 'Go to Approvals'}
+              {pendingApprovals > 0
+                ? `Review Pending Requests (${pendingApprovals})`
+                : "Go to Approvals"}
               <ChevronRight className="w-4 h-4 ml-auto" />
             </Button>
           </CardContent>
@@ -327,18 +431,45 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
           </CardHeader>
           <CardContent className="text-sm text-gray-600 space-y-3">
             {[
-              { step: 1, label: 'Safety Officer (You)', desc: 'Reviews safety compliance', active: true },
-              { step: 2, label: 'Dean / Department Head', desc: 'Academic approval' },
-              { step: 3, label: 'Venue Coordinator', desc: 'Facility scheduling' },
-              { step: 4, label: 'GBMO Superintendent', desc: 'Final admin approval' },
-              { step: 5, label: 'VP for Administration', desc: 'Final sign-off' },
-            ].map(item => (
+              {
+                step: 1,
+                label: "Safety Officer (You)",
+                desc: "Reviews safety compliance",
+                active: true,
+              },
+              {
+                step: 2,
+                label: "Dean / Department Head",
+                desc: "Academic approval",
+              },
+              {
+                step: 3,
+                label: "Venue Coordinator",
+                desc: "Facility scheduling",
+              },
+              {
+                step: 4,
+                label: "GBMO Superintendent",
+                desc: "Final admin approval",
+              },
+              {
+                step: 5,
+                label: "VP for Administration",
+                desc: "Final sign-off",
+              },
+            ].map((item) => (
               <div key={item.step} className="flex items-start gap-3">
-                <span className={`w-6 h-6 rounded-full text-xs flex items-center justify-center font-bold flex-shrink-0 mt-0.5 ${item.active ? 'bg-[#C41E3A] text-white' : 'bg-gray-200 text-gray-600'}`}>
+                <span
+                  className={`w-6 h-6 rounded-full text-xs flex items-center justify-center font-bold flex-shrink-0 mt-0.5 ${item.active ? "bg-[#C41E3A] text-white" : "bg-gray-200 text-gray-600"}`}
+                >
                   {item.step}
                 </span>
                 <div>
-                  <p className={`font-medium ${item.active ? 'text-[#C41E3A]' : 'text-gray-700'}`}>{item.label}</p>
+                  <p
+                    className={`font-medium ${item.active ? "text-[#C41E3A]" : "text-gray-700"}`}
+                  >
+                    {item.label}
+                  </p>
                   <p className="text-xs text-gray-500">{item.desc}</p>
                 </div>
               </div>
@@ -359,7 +490,9 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
           </div>
           <div>
             <h2 className="text-xl font-bold">{currentUser.name}</h2>
-            <p className="text-white/80 text-sm">{subtypeLabel} · {currentUser.department}</p>
+            <p className="text-white/80 text-sm">
+              {subtypeLabel} · {currentUser.department}
+            </p>
           </div>
         </div>
         <div className="mt-4 grid grid-cols-3 gap-4">
@@ -368,7 +501,9 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
             <div className="text-xs text-white/70 mt-0.5">Upcoming Events</div>
           </div>
           <div className="bg-white/10 rounded-xl p-3 text-center">
-            <div className="text-2xl font-bold">{assignments.filter(a => a.status === 'approved').length}</div>
+            <div className="text-2xl font-bold">
+              {assignments.filter((a) => a.status === "approved").length}
+            </div>
             <div className="text-xs text-white/70 mt-0.5">Confirmed</div>
           </div>
           <div className="bg-white/10 rounded-xl p-3 text-center">
@@ -379,16 +514,21 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
       </div>
 
       {/* Only show notification-only banner for genuine support staff */}
-      {!['safety_officer', 'venue_coordinator', 'accountant'].includes(currentUser.subtype || '') && (
+      {!["safety_officer", "venue_coordinator", "accountant"].includes(
+        currentUser.subtype || "",
+      ) && (
         <Card className="border-blue-200 bg-blue-50">
           <CardContent className="pt-4 pb-4">
             <div className="flex items-start gap-3">
               <Bell className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
               <div>
-                <p className="text-sm font-medium text-blue-900">Notification-Only Role</p>
+                <p className="text-sm font-medium text-blue-900">
+                  Notification-Only Role
+                </p>
                 <p className="text-sm text-blue-700 mt-0.5">
-                  As {subtypeLabel}, you are automatically notified when your services are required for an event.
-                  No approval action is needed from you — just show up and be ready!
+                  As {subtypeLabel}, you are automatically notified when your
+                  services are required for an event. No approval action is
+                  needed from you — just show up and be ready!
                 </p>
               </div>
             </div>
@@ -398,36 +538,73 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
 
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2"><Calendar className="w-5 h-5 text-[#C41E3A]" /> Upcoming Assignments</CardTitle>
-          <CardDescription>Events where your services are required</CardDescription>
+          <CardTitle className="flex items-center gap-2">
+            <Calendar className="w-5 h-5 text-[#C41E3A]" /> Upcoming Assignments
+          </CardTitle>
+          <CardDescription>
+            Events where your services are required
+          </CardDescription>
         </CardHeader>
         <CardContent>
           {upcoming.length === 0 ? (
             <div className="text-center py-12 text-gray-400">
               <CheckCircle className="w-12 h-12 mx-auto mb-3 opacity-30" />
               <p className="font-medium">No upcoming assignments</p>
-              <p className="text-sm mt-1">You'll be notified here when your services are needed</p>
+              <p className="text-sm mt-1">
+                You'll be notified here when your services are needed
+              </p>
             </div>
           ) : (
             <div className="space-y-4">
-              {upcoming.map(event => {
+              {upcoming.map((event) => {
                 const start = new Date(event.timeStart);
                 const end = new Date(event.timeEnd);
                 return (
-                  <div key={event.id} className="flex gap-4 p-4 border rounded-xl hover:bg-gray-50 transition">
+                  <div
+                    key={event.id}
+                    className="flex gap-4 p-4 border rounded-xl hover:bg-gray-50 transition"
+                  >
                     <div className="flex-shrink-0 w-14 h-14 bg-[#C41E3A]/10 rounded-xl flex flex-col items-center justify-center">
-                      <span className="text-xs font-semibold text-[#C41E3A]">{start.toLocaleDateString('en-US', { month: 'short' })}</span>
-                      <span className="text-xl font-bold text-[#C41E3A]">{start.getDate()}</span>
+                      <span className="text-xs font-semibold text-[#C41E3A]">
+                        {start.toLocaleDateString("en-US", { month: "short" })}
+                      </span>
+                      <span className="text-xl font-bold text-[#C41E3A]">
+                        {start.getDate()}
+                      </span>
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-start justify-between gap-2">
-                        <h4 className="font-semibold text-gray-900 truncate">{event.purpose}</h4>
-                        <Badge className={getStatusColor(event.status)} variant="secondary">{event.status}</Badge>
+                        <h4 className="font-semibold text-gray-900 truncate">
+                          {event.purpose}
+                        </h4>
+                        <Badge
+                          className={getStatusColor(event.status)}
+                          variant="secondary"
+                        >
+                          {event.status}
+                        </Badge>
                       </div>
                       <div className="mt-2 flex flex-wrap gap-3 text-sm text-gray-600">
-                        <span className="flex items-center gap-1"><MapPin className="w-3.5 h-3.5" />{event.facility?.name}</span>
-                        <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5" />{start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} – {end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                        <span className="flex items-center gap-1"><Users className="w-3.5 h-3.5" />{event.expectedAttendees} attendees</span>
+                        <span className="flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5" />
+                          {event.facility?.name}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5" />
+                          {start.toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}{" "}
+                          –{" "}
+                          {end.toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Users className="w-3.5 h-3.5" />
+                          {event.expectedAttendees} attendees
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -440,15 +617,24 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
 
       {past.length > 0 && (
         <Card>
-          <CardHeader><CardTitle className="text-gray-500">Past Assignments</CardTitle></CardHeader>
+          <CardHeader>
+            <CardTitle className="text-gray-500">Past Assignments</CardTitle>
+          </CardHeader>
           <CardContent>
             <div className="space-y-2">
-              {past.slice(0, 5).map(event => (
-                <div key={event.id} className="flex items-center justify-between p-3 border rounded-lg opacity-60">
+              {past.slice(0, 5).map((event) => (
+                <div
+                  key={event.id}
+                  className="flex items-center justify-between p-3 border rounded-lg opacity-60"
+                >
                   <div>
                     <span className="font-medium text-sm">{event.purpose}</span>
-                    <span className="text-sm text-gray-500 ml-3">{event.facility?.name}</span>
-                    <span className="text-sm text-gray-400 ml-3">{new Date(event.timeStart).toLocaleDateString()}</span>
+                    <span className="text-sm text-gray-500 ml-3">
+                      {event.facility?.name}
+                    </span>
+                    <span className="text-sm text-gray-400 ml-3">
+                      {new Date(event.timeStart).toLocaleDateString()}
+                    </span>
                   </div>
                   <Badge variant="outline">Done</Badge>
                 </div>

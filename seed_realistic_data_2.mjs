@@ -63,7 +63,7 @@ async function main() {
           amountDue: 8500.00,
           amountPaid: 0.00,
           paymentStatus: 'unpaid', 
-          paymentDeadline: new Date(startDate.getTime() - (2 * 24 * 60 * 60 * 1000)),
+          paymentDeadline: new Date(endDate.getTime() + (7 * 24 * 60 * 60 * 1000)),
           notes: 'Full-day venue rental fee for LGU Sports Festival.'
         }
       }

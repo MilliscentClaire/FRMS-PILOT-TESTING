@@ -1,4 +1,4 @@
-import { Check } from 'lucide-react';
+import { Check } from "lucide-react";
 
 interface Step {
   id: number;
@@ -14,7 +14,12 @@ interface StepProgressBarProps {
   onStepClick: (stepId: number) => void;
 }
 
-export function StepProgressBar({ steps, currentStep, highestReached, onStepClick }: StepProgressBarProps) {
+export function StepProgressBar({
+  steps,
+  currentStep,
+  highestReached,
+  onStepClick,
+}: StepProgressBarProps) {
   return (
     <div className="w-full py-2 px-1">
       <div className="flex items-start justify-between relative px-1 sm:px-6">
@@ -23,35 +28,47 @@ export function StepProgressBar({ steps, currentStep, highestReached, onStepClic
         {/* Progress fill */}
         <div
           className="absolute top-5 left-[8%] h-[2px] bg-[#C41E3A] rounded-full z-[2] transition-all duration-500 ease-in-out"
-          style={{ width: `${(Math.max(0, currentStep - 1) / (steps.length - 1)) * 84}%` }}
+          style={{
+            width: `${(Math.max(0, currentStep - 1) / (steps.length - 1)) * 84}%`,
+          }}
         />
 
-        {steps.map(step => {
+        {steps.map((step) => {
           const isCompleted = currentStep > step.id;
-          const isCurrent   = currentStep === step.id;
+          const isCurrent = currentStep === step.id;
           const isReachable = step.id <= highestReached + 1;
-          const canClick    = step.id !== currentStep && (isCompleted || step.id <= highestReached + 1);
+          const canClick =
+            step.id !== currentStep &&
+            (isCompleted || step.id <= highestReached + 1);
 
           return (
-            <div key={step.id} className="flex flex-col items-center relative z-10 w-12 sm:w-32">
+            <div
+              key={step.id}
+              className="flex flex-col items-center relative z-10 w-12 sm:w-32"
+            >
               <button
                 type="button"
                 disabled={!canClick}
                 onClick={() => canClick && onStepClick(step.id)}
                 className={`
-                  w-10 h-10 rounded-full flex items-center justify-center font-bold transition-all select-none
-                  ${isCompleted
-                    ? 'bg-[#C41E3A] text-white border-2 border-[#C41E3A] cursor-pointer hover:bg-[#A01830]'
-                    : isCurrent
-                    ? 'bg-[#C41E3A] text-white ring-4 ring-[#C41E3A]/20 shadow-md cursor-default'
-                    : isReachable
-                    ? 'bg-white text-gray-500 border-2 border-gray-300 hover:border-[#C41E3A] hover:text-[#C41E3A] cursor-pointer'
-                    : 'bg-white text-gray-300 border-2 border-gray-200 cursor-not-allowed'
-                  }
-                `}
+ w-10 h-10 rounded-full flex items-center justify-center font-bold transition-all select-none
+ ${
+   isCompleted
+     ? "bg-[#C41E3A] text-white border-2 border-[#C41E3A] cursor-pointer hover:bg-[#A01830]"
+     : isCurrent
+       ? "bg-[#C41E3A] text-white ring-4 ring-[#C41E3A]/20 shadow-md cursor-default"
+       : isReachable
+         ? "bg-white text-gray-500 border-2 border-gray-300 hover:border-[#C41E3A] hover:text-[#C41E3A] cursor-pointer"
+         : "bg-white text-gray-300 border-2 border-gray-200 cursor-not-allowed"
+ }
+ `}
                 aria-label={`Step ${step.id}: ${step.name}`}
-                aria-current={isCurrent ? 'step' : undefined}
-                title={!canClick && step.id > highestReached + 1 ? 'Complete previous steps first' : step.name}
+                aria-current={isCurrent ? "step" : undefined}
+                title={
+                  !canClick && step.id > highestReached + 1
+                    ? "Complete previous steps first"
+                    : step.name
+                }
               >
                 <span className="flex items-center justify-center w-full h-full leading-none translate-y-[1px]">
                   {isCompleted ? <Check className="w-5 h-5" /> : step.id}
@@ -61,9 +78,11 @@ export function StepProgressBar({ steps, currentStep, highestReached, onStepClic
               <div className="mt-2 text-center hidden sm:block">
                 <p
                   className={`text-[13px] leading-tight transition-colors ${
-                    isCurrent     ? 'font-bold text-[#C41E3A]'
-                    : isCompleted ? 'font-semibold text-gray-900'
-                    : 'text-gray-400'
+                    isCurrent
+                      ? "font-bold text-[#C41E3A]"
+                      : isCompleted
+                        ? "font-semibold text-gray-900"
+                        : "text-gray-400"
                   }`}
                 >
                   {step.name}

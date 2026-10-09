@@ -47,15 +47,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       inUseCounts[req.resourceId] += req.quantityRequested;
     }
 
-    // 4. Calculate available quantity = total - inUse
+    // 4. Calculate available quantity = total - inUse - damaged - repair - unrepairable
     const availabilityMap: Record<string, number> = {};
+    const nameToIdMap: Record<string, string> = {
+      'Monobloc Chairs': 'monoblocChairs',
+      'Pavilion Table': 'pavilionTable',
+      'Long Table': 'longTable',
+      'Display Boards': 'displayBoards',
+      'Air Conditioner': 'aircon',
+      'Air Coolers': 'airCooler',
+      'Mako Fan': 'makoFan',
+      'Microphones': 'microphone',
+      'Computer(s)': 'computer',
+      'Printer(s)': 'printer',
+      'Projection Screen': 'projectionScreen',
+      'Aeratron': 'aeratron',
+      'Standby Generator': 'standbyGenerator',
+    };
+
     for (const res of allResources) {
-      // Find the constant ID based on the name (since constants.ts uses string IDs but DB has UUIDs)
-      // Wait! The frontend sends the name to be matched or the frontend ID? 
-      // The frontend currently passes the resource ID from constants as keys in `equipmentRequests` but 
-      // in bookings.ts we saw it matches by ID? 
-      // Let's check how bookings.ts matched them.
-      availabilityMap[res.name] = Math.max(0, res.quantity - (inUseCounts[res.id] || 0));
+      const frontendId = nameToIdMap[res.name] || res.name;
+      availabilityMap[frontendId] = Math.max(0, res.quantity - (inUseCounts[res.id] || 0) - res.underRepairQuantity - res.unrepairableQuantity - res.damagedQuantity);
     }
 
     return res.json({ availability: availabilityMap });
