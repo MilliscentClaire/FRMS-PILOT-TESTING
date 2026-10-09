@@ -70,6 +70,8 @@ model Reservation {
   layoutDescription String?
   requestingOrg     String?  // e.g. "Glee Club" if the booking is made on behalf of an org
   agreedToGuidelines Boolean  @default(false)
+  dates             String?  // JSON array of selected date ISO strings
+  dateTimes         String?  // JSON map: { "dateString": { start: "HH:mm", end: "HH:mm" } }
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 

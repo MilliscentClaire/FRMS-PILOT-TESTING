@@ -78,6 +78,8 @@ export function RequestForm({ currentUser }: RequestFormProps) {
   const [selectedDates, setSelectedDates] = useState<Date[]>([]);
   const [timeStart, setTimeStart] = useState('');
   const [timeEnd, setTimeEnd] = useState('');
+  // Per-date time map: { 'Mon Oct 14 2026': { start: '09:00', end: '17:00' }, ... }
+  const [dateTimes, setDateTimes] = useState<Record<string, { start: string; end: string }>>({}); 
   const [suspendClasses, setSuspendClasses] = useState(false);
   const [offsetDetails, setOffsetDetails] = useState('');
   const [hasExternalGuests, setHasExternalGuests] = useState(false);
@@ -214,6 +216,37 @@ export function RequestForm({ currentUser }: RequestFormProps) {
 
   const removeDate = (dateToRemove: Date) => {
     setSelectedDates(selectedDates.filter(d => d.toDateString() !== dateToRemove.toDateString()));
+    // Also remove its time entry
+    setDateTimes(prev => {
+      const next = { ...prev };
+      delete next[dateToRemove.toDateString()];
+      return next;
+    });
+  };
+
+  const updateDateTime = (dateStr: string, field: 'start' | 'end', value: string) => {
+    setDateTimes(prev => ({
+      ...prev,
+      [dateStr]: { ...(prev[dateStr] || { start: '', end: '' }), [field]: value },
+    }));
+    // Keep the global timeStart/timeEnd in sync with the first date's times
+    setSelectedDates(prev => {
+      if (prev[0]?.toDateString() === dateStr) {
+        if (field === 'start') setTimeStart(value);
+        else setTimeEnd(value);
+      }
+      return prev;
+    });
+  };
+
+  const copyFirstTimeToAll = () => {
+    if (selectedDates.length === 0) return;
+    const firstKey = selectedDates[0].toDateString();
+    const firstTimes = dateTimes[firstKey];
+    if (!firstTimes) return;
+    const updated: Record<string, { start: string; end: string }> = {};
+    selectedDates.forEach(d => { updated[d.toDateString()] = { ...firstTimes }; });
+    setDateTimes(updated);
   };
 
   const addInvitedPerson = () => {
@@ -396,6 +429,7 @@ const confirmSubmit = async () => {
       setHighestReached(1);
       setEventName('');
       setSelectedDates([]);
+      setDateTimes({});
       setTimeStart('');
       setTimeEnd('');
       setSelectedPersonnel({});
@@ -451,15 +485,22 @@ const confirmSubmit = async () => {
           timeStart: (() => {
             if (!selectedDates[0]) return new Date().toISOString();
             const d = new Date(selectedDates[0].getTime());
-            d.setHours(parseInt(timeStart.split(':')[0] || '0'), parseInt(timeStart.split(':')[1] || '0'));
+            const firstKey = selectedDates[0].toDateString();
+            const startStr = dateTimes[firstKey]?.start || timeStart;
+            d.setHours(parseInt(startStr.split(':')[0] || '0'), parseInt(startStr.split(':')[1] || '0'));
             return d.toISOString();
           })(),
           timeEnd: (() => {
             if (!selectedDates[0]) return new Date().toISOString();
-            const d = new Date(selectedDates[0].getTime());
-            d.setHours(parseInt(timeEnd.split(':')[0] || '0'), parseInt(timeEnd.split(':')[1] || '0'));
+            const lastDate = selectedDates[selectedDates.length - 1];
+            const d = new Date(lastDate.getTime());
+            const lastKey = lastDate.toDateString();
+            const endStr = dateTimes[lastKey]?.end || timeEnd;
+            d.setHours(parseInt(endStr.split(':')[0] || '0'), parseInt(endStr.split(':')[1] || '0'));
             return d.toISOString();
           })(),
+          dateTimes: JSON.stringify(dateTimes),
+          dates: JSON.stringify(selectedDates.map(d => d.toISOString())),
           facilityName: facilityValue,
           userEmail: currentUser.email,
           workflowStages: approvalStages,
@@ -667,6 +708,7 @@ const confirmSubmit = async () => {
               dates={dates} setDates={setDates} selectedDates={selectedDates} handleDateSelect={handleDateSelect} removeDate={removeDate}
               isDateDisabled={getLeadTimeDisabled}
               timeStart={timeStart} setTimeStart={setTimeStart} timeEnd={timeEnd} setTimeEnd={setTimeEnd}
+              dateTimes={dateTimes} updateDateTime={updateDateTime} copyFirstTimeToAll={copyFirstTimeToAll}
               suspendClasses={suspendClasses} setSuspendClasses={setSuspendClasses} offsetDetails={offsetDetails} setOffsetDetails={setOffsetDetails}
               hasExternalGuests={hasExternalGuests} setHasExternalGuests={setHasExternalGuests} invitedPersons={invitedPersons}
               addInvitedPerson={addInvitedPerson} updateInvitedPerson={updateInvitedPerson} removeInvitedPerson={removeInvitedPerson}

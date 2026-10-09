@@ -393,6 +393,8 @@ app.post('/api/bookings', async (req, res) => {
       userEmail,
       facilityName,
       workflowStages,
+      dates,
+      dateTimes,
     } = req.body;
 
     // Validate required fields
@@ -462,6 +464,8 @@ app.post('/api/bookings', async (req, res) => {
         suspendClasses: suspendClasses || false,
         timeStart: new Date(timeStart),
         timeEnd: new Date(timeEnd),
+        dates: dates || null,
+        dateTimes: dateTimes || null,
         userId: user.id,
         facilityId: facility.id,
         workflowStages: { create: stagesData },
