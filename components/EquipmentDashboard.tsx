@@ -30,6 +30,7 @@ import {
   Search,
   ClipboardList,
   StickyNote,
+  Printer,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { User } from "../App";
@@ -194,6 +195,87 @@ export function EquipmentDashboard({ currentUser }: EquipmentDashboardProps) {
     }
   };
 
+  const handlePrintReleaseForm = () => {
+    const w = window.open("", "_blank");
+    if (!w) return;
+    const dateStr = new Date().toLocaleDateString("en-PH", {
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+    });
+
+    let rowsHtml = "";
+    Object.entries(grouped).forEach(([venue, reqs]) => {
+      reqs.forEach((r) => {
+        const timeStart = new Date(r.reservation.timeStart).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const timeEnd = new Date(r.reservation.timeEnd).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        rowsHtml += `
+          <tr>
+            <td><strong>${venue}</strong></td>
+            <td>${r.reservation.purpose} (${r.reservation.user.name})</td>
+            <td>${timeStart} - ${timeEnd}</td>
+            <td>${r.equipment.name}</td>
+            <td style="text-align:center;">${r.quantityRequested}</td>
+            <td style="text-align:center; text-transform: capitalize;">${r.status.replace('_', ' ')}</td>
+            <td>${r.preparedBy || '—'}</td>
+          </tr>
+        `;
+      });
+    });
+
+    w.document.write(`
+      <html>
+        <head>
+          <title>Equipment Release Form & Dispatch Log - ${dateStr}</title>
+          <style>
+            body { font-family: Arial, sans-serif; padding: 30px; color: #333; }
+            h2 { color: #C41E3A; margin-bottom: 5px; }
+            p { margin: 4px 0; font-size: 13px; }
+            table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 12px; }
+            th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
+            th { background-color: #f5f5f5; font-weight: bold; }
+            .signatures { margin-top: 50px; display: flex; justify-content: space-between; }
+            .sig-box { width: 45%; border-top: 1px solid #333; padding-top: 8px; text-align: center; font-size: 13px; }
+          </style>
+        </head>
+        <body>
+          <h2>FACILITY RESERVATION MANAGEMENT SYSTEM (F.R.M.S.)</h2>
+          <p><strong>DAILY EQUIPMENT RELEASE FORM & DISPATCH LOG</strong></p>
+          <p>Date: ${dateStr} | Custodian / Staff: ${currentUser.name}</p>
+          <table>
+            <thead>
+              <tr>
+                <th>Venue</th>
+                <th>Event / Requester</th>
+                <th>Schedule</th>
+                <th>Equipment / Resource</th>
+                <th>Qty</th>
+                <th>Status</th>
+                <th>Prepared By</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml || '<tr><td colspan="7" style="text-align:center;">No equipment scheduled for dispatch.</td></tr>'}
+            </tbody>
+          </table>
+          <div class="signatures">
+            <div class="sig-box">
+              Released By (Logistics Staff / Custodian)<br/>
+              <strong>${currentUser.name}</strong>
+            </div>
+            <div class="sig-box">
+              Received & Inspected By (Event Organizer / Client)<br/>
+              Signature over Printed Name
+            </div>
+          </div>
+          <script>window.print();</script>
+        </body>
+      </html>
+    `);
+    w.document.close();
+  };
+
+
   if (loading)
     return (
       <div className="text-center py-12 text-gray-500">
@@ -270,13 +352,23 @@ export function EquipmentDashboard({ currentUser }: EquipmentDashboardProps) {
       </div>
 
       {/* Release Form notice */}
-      <div className="flex items-center gap-2 p-3 bg-blue-50 border border-blue-200 rounded-lg text-sm text-blue-800">
-        <ClipboardList className="w-5 h-5 flex-shrink-0" />
-        <span>
-          This view serves as the <strong>Daily Equipment Release Form</strong>{" "}
-          (SRS 2.1.1). Use "Prepared" → "Issued" → "Returned" workflow to track
-          each item.
-        </span>
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3 bg-blue-50 border border-blue-200 rounded-lg text-sm text-blue-800">
+        <div className="flex items-center gap-2">
+          <ClipboardList className="w-5 h-5 flex-shrink-0" />
+          <span>
+            This view serves as the <strong>Daily Equipment Release Form</strong>{" "}
+            (SRS 2.1.1). Use "Prepared" → "Issued" → "Returned" workflow to track
+            each item.
+          </span>
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          className="bg-white hover:bg-blue-100 text-blue-900 border-blue-300 flex-shrink-0 shadow-sm"
+          onClick={handlePrintReleaseForm}
+        >
+          <Printer className="w-4 h-4 mr-1.5" /> Print Release Form
+        </Button>
       </div>
 
       {/* Grouped by Venue */}

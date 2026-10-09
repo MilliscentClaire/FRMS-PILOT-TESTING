@@ -1,5 +1,5 @@
 import { fetchWithAuth } from "../lib/apiClient";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   Card,
@@ -209,6 +209,38 @@ export function RequestForm({ currentUser }: RequestFormProps) {
   const [selectedPersonnel, setSelectedPersonnel] = useState<{
     [key: string]: boolean;
   }>({});
+
+  // Facilities catalog – needed to read bundledResources per venue
+  const [facilityCatalog, setFacilityCatalog] = useState<
+    { name: string; bundledResources?: string }[]
+  >([]);
+
+  useEffect(() => {
+    fetch('/api/facilities', {
+      headers: { Authorization: `Bearer ${localStorage.getItem('freas_token')}` },
+    })
+      .then(r => r.json())
+      .then((data: any[]) => {
+        if (Array.isArray(data)) setFacilityCatalog(data);
+      })
+      .catch(() => {});
+  }, []);
+
+  // Derive locked/bundled resource IDs from the selected venue
+  const bundledResourceIds = useMemo<Set<string>>(() => {
+    const venueName = venueCategory === 'court'
+      ? selectedCourts.join(' & ')
+      : selectedVenue;
+    const facilityProfile = facilityCatalog.find(f => f.name === venueName);
+    if (!facilityProfile?.bundledResources) return new Set();
+    try {
+      const items: { resourceId: string; quantity: number }[] = JSON.parse(facilityProfile.bundledResources);
+      // resourceId may be stored as 'dummy-monoblocChairs' or just 'monoblocChairs'
+      return new Set(items.map(i => i.resourceId.replace('dummy-', '')));
+    } catch {
+      return new Set();
+    }
+  }, [facilityCatalog, selectedVenue, selectedCourts, venueCategory]);
 
   // Auto-check bundled resources based on venue selection
   useEffect(() => {
@@ -1249,6 +1281,7 @@ export function RequestForm({ currentUser }: RequestFormProps) {
                 availableQuantities={availableQuantities}
                 resourceFees={resourceFees}
                 currentUserRole={currentUser.role}
+                bundledResourceIds={bundledResourceIds}
               />
             )}
 

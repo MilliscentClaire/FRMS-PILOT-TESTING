@@ -5,6 +5,7 @@
 import { Label } from "../ui/label";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
+import { Lock } from "lucide-react";
 import {
   physicalResources,
   quantityResources,
@@ -38,6 +39,7 @@ interface Step3Props {
   availableQuantities?: Record<string, number>;
   resourceFees?: Record<string, number>;  // rentalFee per resource name
   currentUserRole?: string;               // to conditionally show cost estimate
+  bundledResourceIds?: Set<string>;       // IDs pre-checked and locked from venue
 }
 
 // ── Row component for a checkbox resource item ──────────────────────────────
@@ -50,6 +52,9 @@ function ResourceRow({
   onQtyChange,
   unit,
   availableQty,
+  rentalFee,
+  isGuest,
+  isLocked,
 }: {
   id: string;
   label: string;
@@ -60,31 +65,44 @@ function ResourceRow({
   unit?: string;
   availableQty?: number;
   rentalFee?: number;
+  isGuest?: boolean;
+  isLocked?: boolean;
 }) {
   return (
-    <div className="flex items-center gap-3 py-2.5 px-3 border-b border-gray-100 last:border-0 hover:bg-gray-50 transition-colors">
+    <div className={`flex items-center gap-3 py-2.5 px-3 border-b border-gray-100 last:border-0 transition-colors ${
+      isLocked ? 'bg-gray-50 opacity-75' : 'hover:bg-gray-50'
+    }`}>
       <Checkbox
         id={id}
-        checked={checked}
-        onCheckedChange={onToggle}
-        className="flex-shrink-0"
-        disabled={availableQty === 0}
+        checked={checked || isLocked}
+        onCheckedChange={isLocked ? undefined : onToggle}
+        className={`flex-shrink-0 ${isLocked ? 'cursor-not-allowed opacity-60' : ''}`}
+        disabled={availableQty === 0 || isLocked}
       />
       <div className="flex-1 min-w-0">
         <label
           htmlFor={id}
-          className={`text-sm cursor-pointer select-none ${availableQty === 0 ? "text-gray-400" : ""}`}
+          className={`text-sm select-none ${
+            isLocked ? 'text-gray-400 cursor-not-allowed' : 'cursor-pointer'
+          } ${availableQty === 0 && !isLocked ? 'text-gray-400' : ''}`}
         >
           {label}
         </label>
-        {availableQty !== undefined && (
-          <span
-            className={`ml-2 text-xs font-medium px-1.5 py-0.5 rounded ${availableQty > 0 ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}
-          >
-            {availableQty > 0 ? `${availableQty} available` : "Not available"}
+        {isLocked && (
+          <span className="ml-2 inline-flex items-center gap-1 text-xs font-semibold text-gray-500 bg-gray-100 border border-gray-200 px-1.5 py-0.5 rounded">
+            <Lock className="w-2.5 h-2.5" /> Included with venue
           </span>
         )}
-        {rentalFee !== undefined && rentalFee > 0 && (
+        {!isLocked && availableQty !== undefined && (
+          <span
+            className={`ml-2 text-xs font-medium px-1.5 py-0.5 rounded ${
+              availableQty > 0 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
+            }`}
+          >
+            {availableQty > 0 ? `${availableQty} available` : 'Not available'}
+          </span>
+        )}
+        {!isLocked && isGuest && rentalFee !== undefined && rentalFee > 0 && (
           <span className="ml-2 text-xs font-semibold text-emerald-700">
             ₱{rentalFee.toLocaleString('en-PH', { minimumFractionDigits: 2 })}/unit
           </span>
@@ -150,6 +168,7 @@ export function Step3ResourcesEquipment({
   availableQuantities,
   resourceFees,
   currentUserRole,
+  bundledResourceIds = new Set(),
 }: Step3Props) {
   const getAvailability = (id: string, label: string) => {
     if (!availableQuantities) return undefined;
@@ -206,6 +225,8 @@ export function Step3ResourcesEquipment({
                 unit={(r as any).unit}
                 availableQty={getAvailability(r.id, r.label)}
                 rentalFee={resourceFees?.[r.label] ?? resourceFees?.[r.id]}
+                isGuest={currentUserRole === "guest"}
+                isLocked={bundledResourceIds.has(r.id)}
               />
             ))}
 
@@ -226,6 +247,8 @@ export function Step3ResourcesEquipment({
                 unit={r.unit}
                 availableQty={getAvailability(r.id, r.label)}
                 rentalFee={resourceFees?.[r.label] ?? resourceFees?.[r.id]}
+                isGuest={currentUserRole === "guest"}
+                isLocked={bundledResourceIds.has(r.id)}
               />
             ))}
 
@@ -287,6 +310,9 @@ export function Step3ResourcesEquipment({
                 }
                 unit="units"
                 availableQty={getAvailability(r.id, r.label)}
+                rentalFee={resourceFees?.[r.label] ?? resourceFees?.[r.id]}
+                isGuest={currentUserRole === "guest"}
+                isLocked={bundledResourceIds.has(r.id)}
               />
             ))}
 
@@ -306,6 +332,9 @@ export function Step3ResourcesEquipment({
                 }
                 unit={r.unit}
                 availableQty={getAvailability(r.id, r.label)}
+                rentalFee={resourceFees?.[r.label] ?? resourceFees?.[r.id]}
+                isGuest={currentUserRole === "guest"}
+                isLocked={bundledResourceIds.has(r.id)}
               />
             ))}
 
