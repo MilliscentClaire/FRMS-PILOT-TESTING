@@ -596,12 +596,9 @@ export function Step1ActivityDetails({
 
         {/* Per-date time inputs */}
         {selectedDates.length > 0 && (
-          <div className="space-y-2 mt-2">
-            <div className="flex items-center justify-between">
-              <Label className="text-sm font-semibold">
-                Event Times <span className="text-red-600">*</span>
-              </Label>
-              {selectedDates.length > 1 && (
+          <div className="2xl:col-span-2 space-y-6">
+            {selectedDates.length > 1 && (
+              <div className="flex justify-end -mb-4">
                 <button
                   type="button"
                   onClick={copyFirstTimeToAll}
@@ -609,57 +606,48 @@ export function Step1ActivityDetails({
                 >
                   Copy 1st date's time to all dates
                 </button>
-              )}
-            </div>
-            <div className="space-y-3">
-              {selectedDates.map((date) => {
-                const key = date.toDateString();
-                const dt = dateTimes[key] || { start: "", end: "" };
-                return (
-                  <div
-                    key={key}
-                    className="border rounded-lg p-3 bg-gray-50 space-y-2"
-                  >
-                    <p className="text-xs font-semibold text-gray-600">
-                      {date.toLocaleDateString("en-US", {
-                        weekday: "short",
-                        month: "short",
-                        day: "numeric",
-                        year: "numeric",
-                      })}
-                    </p>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <Label className="text-xs text-gray-500">
-                          Start Time
-                        </Label>
-                        <input
-                          type="time"
-                          value={dt.start}
-                          onChange={(e) =>
-                            updateDateTime(key, "start", e.target.value)
-                          }
-                          className="w-full border rounded-md px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#C41E3A]"
-                        />
-                      </div>
-                      <div>
-                        <Label className="text-xs text-gray-500">
-                          End Time
-                        </Label>
-                        <input
-                          type="time"
-                          value={dt.end}
-                          onChange={(e) =>
-                            updateDateTime(key, "end", e.target.value)
-                          }
-                          className="w-full border rounded-md px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#C41E3A]"
-                        />
-                      </div>
+              </div>
+            )}
+            {selectedDates.map((date, index) => {
+              const key = date.toDateString();
+              const dt = dateTimes[key] || { start: "", end: "" };
+              return (
+                <div key={key} className="relative">
+                  {selectedDates.length > 1 && (
+                    <div className="absolute -top-5 left-0 text-xs font-semibold text-[#C41E3A]">
+                      {date.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label>
+                        Start Time <span className="text-red-600">*</span>
+                      </Label>
+                      <Input
+                        type="time"
+                        value={dt.start}
+                        onChange={(e) => updateDateTime(key, "start", e.target.value)}
+                      />
+                      {index === 0 && (
+                        <p className="text-xs text-gray-500 mt-1">
+                          Select a date first to set per-date times.
+                        </p>
+                      )}
+                    </div>
+                    <div className="space-y-2">
+                      <Label>
+                        End Time <span className="text-red-600">*</span>
+                      </Label>
+                      <Input
+                        type="time"
+                        value={dt.end}
+                        onChange={(e) => updateDateTime(key, "end", e.target.value)}
+                      />
                     </div>
                   </div>
-                );
-              })}
-            </div>
+                </div>
+              );
+            })}
           </div>
         )}
 
