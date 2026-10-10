@@ -7,6 +7,8 @@ import express from 'express';
 import cors from 'cors';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { PrismaClient } from '@prisma/client';
@@ -21,9 +23,10 @@ const JWT_SECRET = process.env.JWT_SECRET || 'freas-unc-secret-key-2026';
 
 // Middleware
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '8mb' }));
 
 // Serve the built React frontend
+app.use('/venues', express.static(path.join(__dirname, '..', 'public', 'venues')));
 app.use(express.static(path.join(__dirname, '..', 'dist')));
 
 // ============================================================
@@ -189,6 +192,43 @@ app.post('/api/users', async (req, res) => {
 // ============================================================
 // FACILITY ROUTES
 // ============================================================
+
+app.post('/api/facility-images', authenticateToken, async (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Admin access required' });
+
+  const dataUrl = req.body?.dataUrl;
+  const match = typeof dataUrl === 'string'
+    ? dataUrl.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/)
+    : null;
+  if (!match) return res.status(400).json({ error: 'Upload a valid PNG, JPG, or WebP image' });
+
+  const [, mimeType, encodedImage] = match;
+  const imageBuffer = Buffer.from(encodedImage, 'base64');
+  if (imageBuffer.length === 0 || imageBuffer.length > 5 * 1024 * 1024) {
+    return res.status(400).json({ error: 'Image must be larger than 0 bytes and no more than 5 MB' });
+  }
+
+  const signatures = {
+    'image/png': imageBuffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
+    'image/jpeg': imageBuffer[0] === 0xff && imageBuffer[1] === 0xd8 && imageBuffer[2] === 0xff,
+    'image/webp': imageBuffer.subarray(0, 4).toString() === 'RIFF' &&
+      imageBuffer.subarray(8, 12).toString() === 'WEBP',
+  };
+  if (!signatures[mimeType]) return res.status(400).json({ error: 'Image content does not match its file type' });
+
+  const extension = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[mimeType];
+  const filename = `facility-${randomUUID()}.${extension}`;
+  const uploadDirectory = path.join(__dirname, '..', 'public', 'venues');
+
+  try {
+    await mkdir(uploadDirectory, { recursive: true });
+    await writeFile(path.join(uploadDirectory, filename), imageBuffer, { flag: 'wx' });
+    return res.status(201).json({ imageUrl: `/venues/${filename}` });
+  } catch (error) {
+    console.error('POST /api/facility-images error:', error);
+    return res.status(500).json({ error: 'Failed to save facility image' });
+  }
+});
 
 app.get('/api/facilities', async (req, res) => {
   try {

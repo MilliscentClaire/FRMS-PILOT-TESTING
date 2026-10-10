@@ -105,7 +105,43 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
 
   // Form state
   const [formData, setFormData] = useState({ name: '', type: 'sports', capacity: 0, description: '', amenities: '', imageUrl: '' });
+  const [selectedImage, setSelectedImage] = useState<File | null>(null);
+  const [imagePreviewUrl, setImagePreviewUrl] = useState('');
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!selectedImage) {
+      setImagePreviewUrl('');
+      return;
+    }
+    const previewUrl = URL.createObjectURL(selectedImage);
+    setImagePreviewUrl(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [selectedImage]);
+
+  const uploadFacilityImage = async () => {
+    if (!selectedImage) return formData.imageUrl;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(selectedImage.type)) {
+      throw new Error('Choose a JPG, PNG, or WebP image');
+    }
+    if (selectedImage.size > 5 * 1024 * 1024) {
+      throw new Error('Image must be 5 MB or smaller');
+    }
+
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Could not read image'));
+      reader.onerror = () => reject(new Error('Could not read image'));
+      reader.readAsDataURL(selectedImage);
+    });
+    const response = await apiFetch('/api/facility-images', {
+      method: 'POST',
+      body: { dataUrl },
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Image upload failed');
+    return result.imageUrl as string;
+  };
 
   // ── Data Loading ─────────────────────────────────────────────────────
   const fetchFacilities = async () => {
@@ -158,14 +194,16 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
     }
     setSaving(true);
     try {
+      const imageUrl = await uploadFacilityImage();
       const res = await apiFetch('/api/facilities', {
         method: 'POST',
-        body: { name: formData.name.trim(), type: formData.type, capacity: Number(formData.capacity) || 0, description: formData.description, amenities: formData.amenities, imageUrl: formData.imageUrl },
+        body: { name: formData.name.trim(), type: formData.type, capacity: Number(formData.capacity) || 0, description: formData.description, amenities: formData.amenities, imageUrl },
       });
       if (res.ok) {
         toast.success('Facility created successfully');
         setIsAddOpen(false);
         setFormData({ name: '', type: 'sports', capacity: 0, description: '', amenities: '', imageUrl: '' });
+        setSelectedImage(null);
         await fetchFacilities();
         await fetchAnalytics();
       } else {
@@ -173,7 +211,7 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
         toast.error(err.error || 'Failed to create facility');
       }
     } catch (err) {
-      toast.error('Failed to create facility');
+      toast.error(err instanceof Error ? err.message : 'Failed to create facility');
     } finally {
       setSaving(false);
     }
@@ -187,6 +225,7 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
     }
     setSaving(true);
     try {
+      const imageUrl = await uploadFacilityImage();
       const res = await apiFetch('/api/facilities', {
         method: 'PATCH',
         body: {
@@ -196,13 +235,14 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
           capacity: Number(formData.capacity) || 0,
           description: formData.description,
           amenities: formData.amenities,
-          imageUrl: formData.imageUrl,
+          imageUrl,
         },
       });
       if (res.ok) {
         toast.success('Facility updated successfully');
         setIsEditOpen(false);
         setSelectedFacility(null);
+        setSelectedImage(null);
         await fetchFacilities();
         await fetchAnalytics();
       } else {
@@ -210,7 +250,7 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
         toast.error(err.error || 'Failed to update facility');
       }
     } catch (err) {
-      toast.error('Failed to update facility');
+      toast.error(err instanceof Error ? err.message : 'Failed to update facility');
     } finally {
       setSaving(false);
     }
@@ -270,7 +310,15 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
 
   const openEdit = (facility: Facility) => {
     setSelectedFacility(facility);
-    setFormData({ name: facility.name, type: facility.type, capacity: facility.capacity });
+    setFormData({
+      name: facility.name,
+      type: facility.type,
+      capacity: facility.capacity,
+      description: facility.description || '',
+      amenities: facility.amenities || '',
+      imageUrl: facility.imageUrl || '',
+    });
+    setSelectedImage(null);
     setIsEditOpen(true);
   };
 
@@ -298,7 +346,11 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
           <p className="text-gray-500 mt-1">Manage all campus facilities, availability, and view utilization analytics.</p>
         </div>
         <Button
-          onClick={() => { setFormData({ name: '', type: 'sports', capacity: 0 }); setIsAddOpen(true); }}
+          onClick={() => {
+            setFormData({ name: '', type: 'sports', capacity: 0, description: '', amenities: '', imageUrl: '' });
+            setSelectedImage(null);
+            setIsAddOpen(true);
+          }}
           className="bg-rose-600 hover:bg-rose-700 text-white shadow-md"
         >
           <Plus className="w-4 h-4 mr-2" />
@@ -769,13 +821,21 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="add-image">Image URL</Label>
+              <Label htmlFor="add-image">Facility Image</Label>
               <Input
                 id="add-image"
-                placeholder="https://example.com/image.jpg"
-                value={formData.imageUrl || ''}
-                onChange={e => setFormData(prev => ({ ...prev, imageUrl: e.target.value }))}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={e => setSelectedImage(e.target.files?.[0] || null)}
               />
+              <p className="text-xs text-gray-500">JPG, PNG, or WebP; max 5 MB.</p>
+              {(imagePreviewUrl || formData.imageUrl) && (
+                <img
+                  src={imagePreviewUrl || formData.imageUrl}
+                  alt="Facility preview"
+                  className="mt-2 h-32 w-full rounded-md border object-cover"
+                />
+              )}
             </div>
           </div>
           <DialogFooter>
@@ -848,13 +908,21 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="edit-image">Image URL</Label>
+              <Label htmlFor="edit-image">Facility Image</Label>
               <Input
                 id="edit-image"
-                placeholder="https://example.com/image.jpg"
-                value={formData.imageUrl || ''}
-                onChange={e => setFormData(prev => ({ ...prev, imageUrl: e.target.value }))}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={e => setSelectedImage(e.target.files?.[0] || null)}
               />
+              <p className="text-xs text-gray-500">JPG, PNG, or WebP; max 5 MB. Leave empty to keep the current image.</p>
+              {(imagePreviewUrl || formData.imageUrl) && (
+                <img
+                  src={imagePreviewUrl || formData.imageUrl}
+                  alt="Facility preview"
+                  className="mt-2 h-32 w-full rounded-md border object-cover"
+                />
+              )}
             </div>
           </div>
           <DialogFooter>

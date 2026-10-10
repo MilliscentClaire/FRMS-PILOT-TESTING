@@ -130,6 +130,10 @@ npm run dev
 
 The application will be available at `http://localhost:5173`.
 
+### Facility image uploads
+
+In Facility Management, choose a JPG, PNG, or WebP image (up to 5 MB) and save the facility. During local development, uploads are stored in `public/venues` and served by the app. For Vercel/serverless deployments, configure persistent object storage for uploads; the serverless filesystem is not durable.
+
 ---
 
 ## Default Seeded Accounts
