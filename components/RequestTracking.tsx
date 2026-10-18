@@ -136,16 +136,19 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
   });
 
   const pendingRequests = userRequests.filter((r) => r.status === "pending");
-  const approvedRequests = userRequests.filter((r) => r.status === "approved");
+  const approvedRequests = userRequests.filter(
+    (r) => r.status === "approved" || r.status === "confirmed"
+  );
   const rejectedRequests = userRequests.filter((r) => r.status === "rejected");
 
   const getStatusBadge = (status: string) => {
     switch (status) {
       case "approved":
+      case "confirmed":
         return (
           <Badge className="bg-green-600">
             <CheckCircle2 className="w-3 h-3 mr-1" />
-            Approved
+            {status === "confirmed" ? "Confirmed" : "Approved"}
           </Badge>
         );
       case "rejected":

@@ -520,7 +520,42 @@ app.post('/api/bookings', async (req, res) => {
       },
     });
 
-    // Create notification for the submitter
+    // Auto-create initial billing invoice/payment record for guest users upon booking submission
+    if (activityType === 'guest' || user.role === 'guest') {
+      try {
+        let totalFee = 3500; // Base guest venue fee
+        const items = [{ name: `${facility.name} Venue Rental`, qty: 1, fee: 3500 }];
+        
+        if (resourceData.length > 0) {
+          const reqResources = await prisma.resource.findMany({
+            where: { id: { in: resourceData.map(r => r.resourceId) } }
+          });
+          const resMap = new Map(reqResources.map(r => [r.id, r]));
+          for (const rd of resourceData) {
+            const resObj = resMap.get(rd.resourceId);
+            const fee = resObj?.rentalFee || 50;
+            items.push({ name: resObj?.name || 'Resource', qty: rd.quantityRequested, fee });
+            totalFee += (fee * rd.quantityRequested);
+          }
+        }
+
+        const paymentDeadline = new Date();
+        paymentDeadline.setHours(paymentDeadline.getHours() + 48);
+
+        await prisma.payment.create({
+          data: {
+            reservationId: reservation.id,
+            amountDue: totalFee,
+            amountPaid: 0,
+            paymentStatus: 'unpaid',
+            notes: JSON.stringify(items),
+            paymentDeadline,
+          }
+        });
+      } catch (payErr) {
+        console.error('Auto payment creation error:', payErr);
+      }
+    }
     await prisma.notification.create({
       data: {
         type: 'submission',
@@ -1141,6 +1176,31 @@ app.patch('/api/payments', async (req, res) => {
 
     // SRS 4.1.2: Alert GBMO staff when client submits payment proof
     if (paymentStatus === 'pending_verification') {
+      // Auto-advance workflow Stage 5 (Client Receipt Submission) to approved
+      try {
+        const stages = await prisma.workflowStage.findMany({
+          where: { reservationId: payment.reservationId },
+          orderBy: { stageOrder: 'asc' }
+        });
+        const stage5 = stages.find(s => s.roleType === 'client-receipt-submission');
+        const stage6 = stages.find(s => s.roleType === 'accountant-revalidation');
+
+        if (stage5 && stage5.status === 'pending') {
+          await prisma.workflowStage.update({
+            where: { id: stage5.id },
+            data: { status: 'approved', comments: 'Receipt submitted by client.', approvedAt: new Date() }
+          });
+        }
+        if (stage6 && stage6.status === 'waiting') {
+          await prisma.workflowStage.update({
+            where: { id: stage6.id },
+            data: { status: 'pending' }
+          });
+        }
+      } catch (wfErr) {
+        console.error('Failed to advance client-receipt-submission stage:', wfErr);
+      }
+
       const gbmoUsers = await prisma.user.findMany({ where: { role: 'admin', subtype: 'gbmo' } });
       for (const gbmo of gbmoUsers) {
         await prisma.notification.create({
