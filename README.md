@@ -1,25 +1,33 @@
-# F.R.E.A.S. — Facility Reservation and Event Approval System
+# F.R.M.S. — Facility Reservation Management System
 
-> A capstone project developed for the University of Nueva Caceres (UNC)
+> A web-based capstone project developed for the **University of Nueva Caceres (UNC)**
 
 ---
 
 ## Project Description
 
-**F.R.E.A.S.** is a web-based Facility Reservation and Event Approval System designed to streamline the process of booking university facilities for students, faculty, and external guests. It solves the problem of manual, paper-based reservation workflows by providing a digital, role-based approval pipeline that tracks each request from submission through multi-stage authorization to final confirmation. The system also handles equipment allocation and payment management for external clients, ensuring full accountability and real-time visibility across all stakeholders.
+**F.R.M.S.** (Facility Reservation Management System) is an intelligent, web-based management platform designed to automate and streamline the facility reservation, equipment allocation, and event authorization lifecycles at the University of Nueva Caceres. 
+
+Moving beyond basic static form digitization, F.R.M.S. integrates an automated end-to-end transactional workflow:
+- A progressive **5-Step Reservation Wizard** enforcing dynamic business rules and lead-time constraints.
+- Real-time **Facility Profiling** with pre-correlated, permanently bundled room amenities.
+- **Dynamic Equipment Co-Reservation** with database concurrency control preventing inventory double-booking across overlapping schedules.
+- **Simultaneous (Parallel) Approval Routing** with departmental checkbox visibility restriction and delegated sub-roles.
+- An **Itemized Billing & Accountant Verification Portal** allowing University Accountants to cross-reference uploaded Official Receipts (OR) with locked fee line-items.
 
 ---
 
 ## Key Features
 
-- **Multi-role access** — Student, Faculty, Staff, Admin (GBMO, VP Administration), and Guest portals
-- **Multi-stage approval workflow** — Sequential approval routing with automated notifications at each stage
-- **Equipment Management** — Real-time inventory tracking with request, preparation, and return lifecycle
-- **Payment Management** — Automated billing for external clients with receipt verification by GBMO staff
-- **Real-time Notifications** — In-app alerts for every workflow event (submission, approval, rejection, payment)
-- **Audit Logging** — Full history of all critical actions for compliance and accountability
-- **Blocked Dates Management** — Admins can mark facilities as unavailable for specific date ranges
-- **JWT Authentication** — Secure, token-based authentication with role-based route protection
+- **Multi-Role Access Control (RBAC)** — Dedicated dashboards for Students, Faculty, Department Heads/Deans, Venue Coordinators, Safety Officers, Accountants, GBMO Staff, VP Administration, and External Guests.
+- **Facility Profiling & Bundled Amenities** — Categorized venue profiles (Academic, Sports, Administrative, Multi-purpose) with permanently bundled amenities (e.g., Pavilion chairs, PA systems) locked in upon selection.
+- **Dynamic Co-Reservation Stock Engine** — Equipment availability is calculated against overlapping approved schedules in real-time, preventing double-booking errors.
+- **Simultaneous (Parallel) Approval Engine** — Concurrent approval routing for frontline evaluators (Safety, Dean, Venue In-charge, GBMO, NSTP for LED Wall, ICT for Computer Labs) with individual checkbox visibility.
+- **Progressive 5-Step Reservation Wizard** — Step-by-step guidance (Activity Details $\rightarrow$ Venue Selection $\rightarrow$ Correlated Resources $\rightarrow$ Personnel Services $\rightarrow$ Review & Submit) with strict 5-day lead-time enforcement.
+- **Guest Billing & Accountant Verification Portal** — Automatic itemized PDF Invoice calculation with dedicated receipt image viewer and Official Receipt (OR#) validation ledger.
+- **Equipment Dispatch & Condition Tracking** — Logistics checkout logging with printable release slips and post-event return condition reports (Good vs. Damaged/Missing).
+- **Maintenance & Blackout Management** — GBMO admins can designate emergency repair dates that instantly reflect on the calendar.
+- **Audit Logging & Real-Time Alerts** — Immutable history of all administrative sign-offs, rejections, and inventory adjustments.
 
 ---
 
@@ -27,13 +35,11 @@
 
 | Layer | Technology |
 |---|---|
-| **Frontend** | React 19 + TypeScript, Vite, Tailwind CSS, Radix UI, Recharts |
-| **Backend** | Node.js + Express.js 5 |
-| **ORM** | Prisma 6 |
-| **Database** | PostgreSQL (Neon serverless for production) |
-| **Authentication** | JSON Web Tokens (JWT) + bcryptjs |
+| **Frontend** | React 19, TypeScript, Vite, Tailwind CSS, Radix UI, Lucide Icons |
+| **Backend API** | Node.js, Express.js |
+| **Database & ORM** | MySQL (via XAMPP / local server), Prisma ORM |
+| **Authentication** | JSON Web Tokens (JWT) + bcryptjs password hashing |
 | **Testing** | Vitest + React Testing Library |
-| **Deployment** | Vercel (frontend + serverless API) |
 
 ---
 
@@ -41,32 +47,36 @@
 
 ```
 FREAS PROTOTYPE 1/
-├── components/          # React UI components (Dashboard, Forms, Management views)
+├── components/          # React UI components
+│   ├── request-form/    # Progressive 5-step reservation wizard components
+│   ├── ui/              # Radix UI design system primitives
+│   ├── FacilityManagement.tsx  # Venue profiling & bundled amenity setup
+│   ├── RequestTracking.tsx     # Student & guest visual progress tracker
+│   ├── PaymentManagement.tsx   # Accountant OR verification portal
+│   ├── EquipmentManagement.tsx # Inventory co-reservation & dispatch logs
+│   └── AdminApprovals.tsx      # Multi-stage parallel approval queues
 ├── server/
-│   └── index.js         # Express.js API server (auth, bookings, approvals, payments)
+│   └── index.js         # Central Express.js backend API (Auth, Bookings, Approvals, Payments)
 ├── prisma/
-│   ├── schema.prisma    # Database schema (Users, Reservations, Equipment, Payments, etc.)
-│   └── seed.js          # Database seeder with default users and facilities
-├── api/                 # Vercel serverless function entry points
-├── lib/                 # Shared utilities and helpers
-├── styles/              # Global stylesheets
-├── App.tsx              # Root React component with routing
-├── main.tsx             # Application entry point
-├── vite.config.ts       # Vite bundler configuration
-├── vercel.json          # Vercel deployment configuration
+│   ├── schema.prisma    # Relational MySQL database schema
+│   └── seed.js          # Database seeder with realistic UNC accounts and venues
+├── lib/                 # Shared utilities, JWT helpers & API client
+├── public/              # Static public assets and uploaded venue images
+├── App.tsx              # Application root with role-based routing
+└── vite.config.ts       # Vite configuration with API backend proxy (port 3001)
 ```
 
 ---
 
-## Installation Guide
+## Local Installation Guide
 
-Follow these steps to set up the development environment locally.
+Follow these steps to set up and run the system locally using **XAMPP MySQL**.
 
 ### Prerequisites
 
 - [Node.js](https://nodejs.org/) v18 or higher
-- [npm](https://www.npmjs.com/) v9 or higher
-- A PostgreSQL database (local instance or a free [Neon](https://neon.tech/) cloud database)
+- [XAMPP](https://www.apachefriends.org/) (for Apache & MySQL)
+- Git
 
 ### 1. Clone the repository
 
@@ -77,7 +87,7 @@ git clone https://github.com/Jambyyy-23/FREAS-System-Project-Final.git
 ### 2. Navigate to the project directory
 
 ```bash
-cd "FREAS PROTOTYPE 1"
+cd "FREAS-System-Project-Final/FREAS PROTOTYPE 1"
 ```
 
 ### 3. Install dependencies
@@ -86,93 +96,81 @@ cd "FREAS PROTOTYPE 1"
 npm install
 ```
 
-### 4. Configure environment variables
+### 4. Start XAMPP MySQL and create database
 
-Create a `.env` file in the project root. Use `.env.vercel` as a reference for all required keys.
+1. Open the **XAMPP Control Panel** and start **MySQL** (and Apache).
+2. Open phpMyAdmin at `http://localhost/phpmyadmin`.
+3. Create a new database named **`freas_db`**.
+
+### 5. Configure environment variables
+
+Create a `.env` file in the project root:
 
 ```env
-# Your PostgreSQL connection string (Neon or local)
-DATABASE_URL="postgresql://USER:PASSWORD@HOST:PORT/DATABASE?sslmode=require"
-
-# Secret key for signing JWT tokens
-JWT_SECRET="your-secret-key-here"
+DATABASE_URL="mysql://root:@localhost:3306/freas_db"
+JWT_SECRET="freas-unc-super-secret-jwt-key-2026-change-in-production"
 ```
 
-### 5. Run database migrations and generate the Prisma client
+### 6. Push database schema & seed realistic data
 
 ```bash
 npx prisma db push
+node prisma/seed.js
 ```
 
-### 6. Seed the database with default users and facilities
-
-```bash
-npm run seed
-```
+*(Or run `npm run seed` / `npm run db:reset`)*
 
 ### 7. Start the backend API server
 
-Open a **first terminal** and run:
+In your **first terminal**:
 
 ```bash
 npm run server
 ```
 
-The API will be available at `http://localhost:3001`.
+The API will start at `http://localhost:3001`.
 
 ### 8. Start the frontend development server
 
-Open a **second terminal** and run:
+In a **second terminal**:
 
 ```bash
 npm run dev
 ```
 
-The application will be available at `http://localhost:5173`.
-
-### Facility image uploads
-
-In Facility Management, choose a JPG, PNG, or WebP image (up to 5 MB) and save the facility. During local development, uploads are stored in `public/venues` and served by the app. For Vercel/serverless deployments, configure persistent object storage for uploads; the serverless filesystem is not durable.
+Open `http://localhost:5173` in your browser.
 
 ---
 
-## Default Seeded Accounts
+## Default Testing Accounts
 
-After running `npm run seed`, the following accounts are available for testing:
-
-| Role | Email | Password |
+| Role / Function | Email | Password |
 |---|---|---|
-| Student | `student@unc.edu.ph` | `password123` |
-| Faculty | `faculty@unc.edu.ph` | `password123` |
-| Admin (GBMO) | `gbmo@unc.edu.ph` | `password123` |
-| Admin (VP Admin) | `vpadmin@unc.edu.ph` | `password123` |
-| Guest | `guest@example.com` | `password123` |
+| **Student** | `student@unc.edu.ph` | `password123` |
+| **Faculty / Adviser** | `faculty.advisor@unc.edu.ph` | `password123` |
+| **Academic Dean (EA)** | `dean.ea@unc.edu.ph` | `password123` |
+| **GBMO Admin** | `admin.gbmo@unc.edu.ph` | `password123` |
+| **Safety Officer** | `safety.officer@unc.edu.ph` | `password123` |
+| **University Accountant** | `accountant@unc.edu.ph` | `password123` |
+| **VP Administration** | `admin.vp@unc.edu.ph` | `password123` |
+| **External Guest** | `guest@example.com` | `password123` |
 
 ---
 
-## Running Tests
+## Available Scripts
 
-```bash
-npm run test
-```
-
----
-
-## Other Useful Scripts
-
-| Script | Description |
-|---|---|
-| `npm run dev` | Start the Vite frontend dev server |
-| `npm run server` | Start the Express.js backend API |
-| `npm run seed` | Seed the database with default data |
-| `npm run db:reset` | Drop all data and re-seed from scratch |
-| `npm run build` | Build the production frontend bundle |
-| `npm run test` | Run the Vitest test suite |
+| Script | Command | Description |
+|---|---|---|
+| **Frontend Server** | `npm run dev` | Launches Vite frontend on `http://localhost:5173` |
+| **Backend Server** | `npm run server` | Launches Express server on `http://localhost:3001` |
+| **Seed Database** | `npm run seed` | Seeds default UNC venues, resources & accounts |
+| **Reset Database** | `npm run db:reset` | Wipes and re-seeds MySQL `freas_db` schema |
+| **Build Bundle** | `npm run build` | Compiles production TypeScript bundle |
+| **Unit Tests** | `npm run test` | Executes Vitest test suite |
 
 ---
 
-## License
+## License & Academic Attribution
 
-This project is developed as an academic capstone submission for **University of Nueva Caceres**.  
+This project is developed as an academic capstone research submission for the **School of Computer and Information Sciences (SCIS)** at the **University of Nueva Caceres (UNC)**.  
 All rights reserved © 2026.
-
