@@ -1,9 +1,0 @@
-// Prisma Schema Snippet for MODULE 4 - Resource Allocation & Payment Management Module
-// Key Models associated with this module:
-
-// - Model: Resource
-// - Model: ResourceRequest
-// - Model: Payment
-// - Model: AuditLog
-
-// Refer to root prisma/schema.prisma for exact attributes and relations.

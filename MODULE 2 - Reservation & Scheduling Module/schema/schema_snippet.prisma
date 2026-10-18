@@ -1,7 +1,0 @@
-// Prisma Schema Snippet for MODULE 2 - Reservation & Scheduling Module
-// Key Models associated with this module:
-
-// - Model: Reservation
-// - Model: ReservationPersonnel
-
-// Refer to root prisma/schema.prisma for exact attributes and relations.
