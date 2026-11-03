@@ -80,11 +80,16 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
     fetchBookings();
   }, []);
 
-  // Determine if the current user is a venue coordinator (staff), safety officer (staff), or faculty
+  // Determine if the current user is a venue coordinator (staff), safety officer (staff), ICT head, or faculty
   const isVenueCoord =
     currentUser.role === "staff" && currentUser.subtype === "venue_coordinator";
   const isSafetyOfficer =
     currentUser.role === "staff" && currentUser.subtype === "safety_officer";
+  const isIctHead =
+    currentUser.subtype === "ict_head" ||
+    (currentUser.department || "").toLowerCase().includes("information and communications technology") ||
+    (currentUser.department || "").toLowerCase() === "ict" ||
+    (currentUser.department || "").toLowerCase().includes("ict services");
 
   // Helper context checks — strictly separated by role/subtype
   const getMyStage = (request: any, requirePending = false) => {
@@ -108,20 +113,22 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
       );
     }
     // NSTP Coordinator
-    if (currentUser.department === 'NSTP') {
+    if ((currentUser.department || "").toUpperCase().includes("NSTP")) {
       const nstpStage = stages.find(
         (s: any) =>
           (requirePending ? s.status === "pending" : true) &&
-          (s.roleType === "nstp-coordinator" || s.stageName.toLowerCase().includes("nstp")),
+          (s.roleType === "nstp-coordinator" || s.roleType === "resource-nstp" || s.stageName.toLowerCase().includes("nstp")),
       );
       if (nstpStage) return nstpStage;
     }
-    // ICT Director
-    if (currentUser.department === 'ICT') {
+    // ICT Head / ICT Director
+    if (isIctHead) {
       const ictStage = stages.find(
         (s: any) =>
           (requirePending ? s.status === "pending" : true) &&
-          (s.roleType === "ict-director" || s.stageName.toLowerCase().includes("ict director")),
+          (s.roleType === "ict-director" ||
+            s.roleType === "resource-ict" ||
+            s.stageName.toLowerCase().includes("ict")),
       );
       if (ictStage) return ictStage;
     }
@@ -172,6 +179,10 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
     const stage = getMyStage(selectedRequest, true); // Get the pending stage to approve!
     if (!stage) return;
 
+    const endorsementPrefix = currentUser.isEndorsed
+      ? `[Approved by ${currentUser.name} via Endorsement from ${currentUser.endorsedByName}] `
+      : "";
+
     try {
       const response = await fetchWithAuth("/api/approve", {
         method: "POST",
@@ -179,7 +190,7 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
         body: JSON.stringify({
           stageId: stage.id,
           action: "approve",
-          comments: approvalComments,
+          comments: `${endorsementPrefix}${approvalComments}`.trim(),
           userEmail: currentUser.email,
         }),
       });
@@ -206,6 +217,10 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
     const stage = getMyStage(selectedRequest, true); // Get the pending stage to reject!
     if (!stage) return;
 
+    const endorsementPrefix = currentUser.isEndorsed
+      ? `[Rejected by ${currentUser.name} via Endorsement from ${currentUser.endorsedByName}] `
+      : "";
+
     try {
       const response = await fetchWithAuth("/api/approve", {
         method: "POST",
@@ -213,7 +228,7 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
         body: JSON.stringify({
           stageId: stage.id,
           action: "reject",
-          comments: rejectionReason,
+          comments: `${endorsementPrefix}${rejectionReason}`.trim(),
           userEmail: currentUser.email,
         }),
       });
@@ -260,12 +275,19 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
   };
 
   const getMyRole = () => {
-    if (isVenueCoord) return "Venue Coordinator";
-    if (isSafetyOfficer) return "Safety Officer";
-    if (currentUser.subtype === "sac") return "Student Activities Coordinator";
-    if (currentUser.subtype === "dean")
-      return `Dean — ${currentUser.department || "Department"}`;
-    return currentUser.department || "Faculty Member";
+    const baseRole = (() => {
+      if (isVenueCoord) return "Venue Coordinator";
+      if (isSafetyOfficer) return "Safety Officer";
+      if (isIctHead) return "ICT Head — Information and Communications Technology Office";
+      if (currentUser.subtype === "sac") return "Student Activities Coordinator";
+      if (currentUser.subtype === "dean")
+        return `Dean — ${currentUser.department || "Department"}`;
+      return currentUser.department || "Faculty Member";
+    })();
+    if (currentUser.isEndorsed) {
+      return `${baseRole} (Endorsed Representative for ${currentUser.endorsedByName})`;
+    }
+    return baseRole;
   };
 
   const RequestCard = ({ request }: { request: any }) => {

@@ -40,7 +40,109 @@ interface Step3Props {
   resourceFees?: Record<string, number>;  // rentalFee per resource name
   currentUserRole?: string;               // to conditionally show cost estimate
   bundledResourceIds?: Set<string>;       // IDs pre-checked and locked from venue
+  selectedFacility?: string;              // Venue selected in Step 2 to filter resources
 }
+
+export const FACILITY_BUNDLED_INFO: Record<string, {
+  name: string;
+  bundledList: string[];
+  lockedIds: string[];
+}> = {
+  'Sports Palace': {
+    name: 'Sports Palace',
+    bundledList: [
+      '16 Hanging Speakers',
+      'Integrated Sound System',
+      'LED Wall',
+      '6 Mako Fans',
+      '2 Shotclocks & 2 Scoreboards',
+      '2 Basketball Rings',
+      '1 Flat Screen TV',
+      'Permanent Stage',
+      'Monobloc Chairs'
+    ],
+    lockedIds: ['soundSystem', 'ledWall', 'makoFan']
+  },
+  'Covered Court A': {
+    name: 'Covered Court A',
+    bundledList: [
+      '2 Basketball Rings',
+      '1 Bleacher Set',
+      '1 Stage',
+      'Scoreboard',
+      'Monobloc Chairs'
+    ],
+    lockedIds: []
+  },
+  'Covered Court B': {
+    name: 'Covered Court B',
+    bundledList: [
+      '2 Basketball Rings',
+      '1 Bleacher Set',
+      '1 Stage',
+      'Scoreboard',
+      'Monobloc Chairs'
+    ],
+    lockedIds: []
+  },
+  'Combined Covered Court': {
+    name: 'Combined Covered Court A & B',
+    bundledList: [
+      '4 Basketball Rings',
+      '2 Bleachers',
+      '1 Stage',
+      '2 Scoreboards',
+      'Monobloc Chairs (up to 1,000 capacity)'
+    ],
+    lockedIds: []
+  },
+  'Student Pavilion': {
+    name: 'Student Pavilion',
+    bundledList: [
+      '8 Aeratron Fans',
+      '4 Ceiling Fans',
+      '2 Flood Lights & Fluorescent Lights',
+      '1 Mako Fan',
+      'Permanent Stage',
+      'Whiteboard',
+      'Monobloc Chairs'
+    ],
+    lockedIds: ['aeratron', 'makoFan']
+  },
+  'Chapel': {
+    name: 'University Chapel',
+    bundledList: [
+      '4 Wall Speakers',
+      '1 Microphone',
+      'Integrated Sound System',
+      '5 Stand Fans',
+      '2 Industrial Fans',
+      '4 Wall Fans',
+      'Fixed Church Pews'
+    ],
+    lockedIds: ['soundSystem', 'microphone']
+  },
+  'Social Hall': {
+    name: 'Social Hall',
+    bundledList: [
+      'Built-in Stage',
+      'Approx. 150 Monobloc Chairs',
+      'Air-conditioning Units',
+      'Dedicated Rostrum [RP]'
+    ],
+    lockedIds: ['aircon', 'rostrum']
+  },
+  'E-Library': {
+    name: 'University E-Library',
+    bundledList: [
+      '5 Air-Conditioning Units',
+      '8 Wall Fans',
+      'Reading Tables & Chairs',
+      'Assigned Security Personnel'
+    ],
+    lockedIds: ['aircon']
+  }
+};
 
 // ── Row component for a checkbox resource item ──────────────────────────────
 function ResourceRow({
@@ -169,12 +271,27 @@ export function Step3ResourcesEquipment({
   resourceFees,
   currentUserRole,
   bundledResourceIds = new Set(),
+  selectedFacility = "",
 }: Step3Props) {
+  // Find facility profile
+  const matchedFacilityKey = Object.keys(FACILITY_BUNDLED_INFO).find((k) =>
+    selectedFacility && selectedFacility.toLowerCase().includes(k.toLowerCase())
+  );
+  const facilityBundled = matchedFacilityKey
+    ? FACILITY_BUNDLED_INFO[matchedFacilityKey]
+    : null;
+
+  const effectiveLockedIds = new Set(bundledResourceIds);
+  if (facilityBundled) {
+    facilityBundled.lockedIds.forEach((id) => effectiveLockedIds.add(id));
+  }
+
   const getAvailability = (id: string, label: string) => {
     if (!availableQuantities) return undefined;
 
     // Database names might slightly differ from the frontend labels
     const labelOverrides: Record<string, string> = {
+      "Cooler [CF]": "Air Cooler",
       "Air Coolers": "Air Cooler",
       Microphones: "Microphone (Wireless)",
       "Computer(s)": "Computer",
@@ -192,12 +309,41 @@ export function Step3ResourcesEquipment({
   return (
     <div className="space-y-6">
       <div>
-        <h3 className="text-[#C41E3A] mb-1">Resources &amp; ICT</h3>
+        <h3 className="text-[#C41E3A] mb-1 font-semibold text-lg">Resources &amp; Equipment Allocation</h3>
         <p className="text-sm text-gray-500">
-          Select the resources and ICT equipment needed for your activity (GBM
-          Sheet Sections III &amp; IV).
+          Select standalone supplementary resources and ICT equipment (GBM Sheet Sections III &amp; IV).
         </p>
       </div>
+
+      {/* Permanent Venue Bundled Amenities Banner */}
+      {facilityBundled && (
+        <div className="bg-gradient-to-r from-rose-50/90 via-amber-50/60 to-white border border-rose-200/70 rounded-xl p-4 shadow-xs space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="text-lg">🏛️</span>
+              <h4 className="font-semibold text-sm text-[#C41E3A]">
+                Permanent Venue Inclusions ({facilityBundled.name})
+              </h4>
+            </div>
+            <span className="text-[11px] font-medium bg-rose-100 text-[#C41E3A] px-2 py-0.5 rounded-full">
+              Pre-Installed &amp; Bundled
+            </span>
+          </div>
+          <p className="text-xs text-gray-600">
+            The following equipment is permanently installed at this venue and included in your reservation at no extra charge:
+          </p>
+          <div className="flex flex-wrap gap-1.5 pt-0.5">
+            {facilityBundled.bundledList.map((item, idx) => (
+              <span
+                key={idx}
+                className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 bg-white border border-rose-200/80 text-gray-800 rounded-md font-medium shadow-2xs"
+              >
+                <Lock className="w-3 h-3 text-[#C41E3A]" /> {item}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 2xl:grid-cols-2 gap-6">
         {/* === Section III: Resources Needed === */}
@@ -226,7 +372,7 @@ export function Step3ResourcesEquipment({
                 availableQty={getAvailability(r.id, r.label)}
                 rentalFee={resourceFees?.[r.label] ?? resourceFees?.[r.id]}
                 isGuest={currentUserRole === "guest"}
-                isLocked={bundledResourceIds.has(r.id)}
+                isLocked={effectiveLockedIds.has(r.id)}
               />
             ))}
 
@@ -248,7 +394,7 @@ export function Step3ResourcesEquipment({
                 availableQty={getAvailability(r.id, r.label)}
                 rentalFee={resourceFees?.[r.label] ?? resourceFees?.[r.id]}
                 isGuest={currentUserRole === "guest"}
-                isLocked={bundledResourceIds.has(r.id)}
+                isLocked={effectiveLockedIds.has(r.id)}
               />
             ))}
 
@@ -312,7 +458,7 @@ export function Step3ResourcesEquipment({
                 availableQty={getAvailability(r.id, r.label)}
                 rentalFee={resourceFees?.[r.label] ?? resourceFees?.[r.id]}
                 isGuest={currentUserRole === "guest"}
-                isLocked={bundledResourceIds.has(r.id)}
+                isLocked={effectiveLockedIds.has(r.id)}
               />
             ))}
 
@@ -334,7 +480,7 @@ export function Step3ResourcesEquipment({
                 availableQty={getAvailability(r.id, r.label)}
                 rentalFee={resourceFees?.[r.label] ?? resourceFees?.[r.id]}
                 isGuest={currentUserRole === "guest"}
-                isLocked={bundledResourceIds.has(r.id)}
+                isLocked={effectiveLockedIds.has(r.id)}
               />
             ))}
 

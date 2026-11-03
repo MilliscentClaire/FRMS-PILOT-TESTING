@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Menu, Home, FileText, Calendar, CheckSquare, BarChart3, Users, LogOut, Ban, ClipboardList, BookOpen, UserCircle, DollarSign, Package, ChevronLeft, ChevronRight, LayoutDashboard, UserCheck, Building2 } from 'lucide-react';
+import { Menu, Home, FileText, Calendar, CheckSquare, BarChart3, Users, LogOut, Ban, ClipboardList, BookOpen, UserCircle, DollarSign, Package, ChevronLeft, ChevronRight, LayoutDashboard, UserCheck, Building2, KeyRound, ShieldAlert } from 'lucide-react';
 import { Button } from './ui/button';
 import { Sheet, SheetContent, SheetTrigger, SheetTitle, SheetDescription } from './ui/sheet';
 import type { User, Page } from '../App';
@@ -51,11 +51,12 @@ export function Layout({
   const isGBMO = currentUser.role === 'admin' && currentUser.subtype === 'gbmo';
 
   const menuItems = [
-    { id: 'dashboard',           label: 'Dashboard',             icon: Home,           roles: ['student', 'faculty', 'staff', 'admin', 'guest'] },
+    { id: 'calendar',            label: 'Calendar Dashboard',    icon: Calendar,       roles: ['student', 'faculty', 'staff', 'admin', 'guest'] },
     { id: 'request',             label: 'New Request',           icon: FileText,       roles: ['student', 'faculty', 'admin', 'guest'] },
     { id: 'tracking',            label: 'My Requests',           icon: ClipboardList,  roles: ['student', 'faculty', 'guest', 'admin', 'staff'] },
-    { id: 'calendar',            label: 'Calendar',              icon: Calendar,       roles: ['student', 'faculty', 'staff', 'admin', 'guest'] },
-    { id: 'approvals',           label: 'Approvals',             icon: CheckSquare,    roles: ['faculty', 'admin'] },
+    { id: 'dashboard',           label: 'Analytics Overview',    icon: Home,           roles: ['student', 'faculty', 'staff', 'admin', 'guest'] },
+    { id: 'approvals',           label: currentUser.isEndorsed ? 'Temporary Approval Dashboard' : 'Approvals', icon: CheckSquare, roles: ['faculty', 'admin', 'staff'] },
+    { id: 'endorsements',        label: 'Endorse Approver',      icon: KeyRound,       roles: ['faculty', 'admin', 'staff'] },
     { id: 'bookings',            label: 'All Bookings',          icon: BookOpen,       roles: ['admin'] },
     { id: 'facilities',          label: 'Facility Management',   icon: Building2,      roles: ['admin'] },
     // SRS 3.1.5: GBMO oversees; Accountant verifies payments; guest submits proof. Now also for fundraising students/faculty.
@@ -71,28 +72,34 @@ export function Layout({
   ];
 
   const visibleItems = menuItems.filter(item => {
+    // ── ENDORSED TEMPORARY APPROVER SESSION ─────────────────────────────
+    // When logged in via an Endorsement Code, restrict the user strictly to the Temporary Approval Dashboard!
+    if (currentUser.isEndorsed) {
+      return ['approvals', 'calendar'].includes(item.id);
+    }
+
     const sub = currentUser.subtype || '';
 
     if (currentUser.role === 'staff') {
       // ── SAFETY OFFICER (Stage 1 Approver) ──────────────────────────────
       if (sub === 'safety_officer') {
-        return ['dashboard', 'calendar', 'approvals', 'profile'].includes(item.id);
+        return ['dashboard', 'calendar', 'approvals', 'endorsements', 'profile'].includes(item.id);
       }
       // ── VENUE COORDINATOR (Stage 3 Approver) ────────────────────────────
       if (sub === 'venue_coordinator') {
-        return ['dashboard', 'request', 'tracking', 'calendar', 'approvals', 'profile'].includes(item.id);
+        return ['dashboard', 'request', 'tracking', 'calendar', 'approvals', 'endorsements', 'profile'].includes(item.id);
       }
       // ── ACCOUNTANT (Guest payment verifier) ─────────────────────────────
       if (sub === 'accountant') {
-        return ['payments', 'calendar', 'approvals', 'profile'].includes(item.id);
+        return ['payments', 'calendar', 'approvals', 'endorsements', 'profile'].includes(item.id);
       }
       // ── TECHNICAL STAFF ─────────────────────────────────────────────────
       if (sub === 'technical') {
         return ['dashboard', 'calendar', 'equipment', 'resource-calendar', 'profile'].includes(item.id);
       }
-      // ── ICT HEAD (Resource Manager for ICT) ─────────────────────────────
+      // ── ICT HEAD (Resource Manager & Approver for ICT) ──────────────────
       if (sub === 'ict_head') {
-        return ['dashboard', 'calendar', 'equipment', 'resource-calendar', 'profile'].includes(item.id);
+        return ['dashboard', 'calendar', 'approvals', 'endorsements', 'equipment', 'resource-calendar', 'profile'].includes(item.id);
       }
       // ── SUPPORT ONLY (janitorial, security, etc.) ───────────────────────
       return ['dashboard', 'calendar', 'profile'].includes(item.id);
@@ -111,18 +118,18 @@ export function Layout({
       return item.roles.includes('guest');
     }
 
-    // Faculty: adviser subtype gets adviser-queue instead of approvals
+    // Faculty: adviser subtype gets adviser-queue instead of approvals/endorsements
     if (currentUser.role === 'faculty') {
       if (currentUser.subtype === 'advisor') {
         // Advisors can submit requests + track, calendar, adviser queue, profile
         return ['dashboard', 'request', 'tracking', 'calendar', 'adviser-queue', 'profile'].includes(item.id);
       }
-      // Other faculty (deans, sac, coordinators) see approvals
+      // Other faculty (deans, sac, coordinators) see approvals & endorsements
       return item.roles.includes(currentUser.role) && item.id !== 'adviser-queue';
     }
 
-    // Student, other roles: use roles array (exclude adviser-queue)
-    return item.roles.includes(currentUser.role) && item.id !== 'adviser-queue';
+    // Student, other roles: use roles array (exclude adviser-queue and endorsements)
+    return item.roles.includes(currentUser.role) && !['adviser-queue', 'endorsements'].includes(item.id);
   });
 
   const NavigationContent = ({ isMobile = false }) => (
@@ -232,7 +239,9 @@ export function Layout({
             </div>
             <div className="text-right hidden sm:block border-l border-[#2a2426] pl-4">
               <p className="text-sm font-medium text-white">{currentUser.name}</p>
-              <p className="text-xs text-rose-500 font-semibold uppercase tracking-wider">{currentUser.role}</p>
+              <p className="text-xs text-rose-500 font-semibold uppercase tracking-wider">
+                {currentUser.isEndorsed ? `Endorsed by ${currentUser.endorsedByName}` : currentUser.role}
+              </p>
               {currentUser.approverId && (
                 <p className="text-[10px] text-gray-500 font-mono mt-1">{currentUser.approverId}</p>
               )}
@@ -272,6 +281,30 @@ export function Layout({
         {/* Main Content */}
         <main id="main-scroll-container" className="flex-1 overflow-y-auto bg-gray-50 p-4 sm:p-6 lg:p-8">
           <div className="max-w-7xl mx-auto">
+            {currentUser.isEndorsed && (
+              <div className="mb-6 bg-gradient-to-r from-amber-600 via-rose-600 to-purple-700 text-white rounded-xl p-4 shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <ShieldAlert className="w-6 h-6 shrink-0 mt-0.5 text-amber-200" />
+                  <div>
+                    <h3 className="font-bold text-sm sm:text-base flex items-center gap-2">
+                      Temporary Endorsement Dashboard
+                      <span className="text-[11px] bg-white/20 px-2 py-0.5 rounded-full font-mono uppercase">
+                        Delegated Authority
+                      </span>
+                    </h3>
+                    <p className="text-xs sm:text-sm text-white/90 mt-0.5">
+                      You are logged in as <strong>{currentUser.name}</strong> ({currentUser.email}), temporarily assigned to review and approve requests on behalf of{" "}
+                      <strong>{currentUser.endorsedByName}</strong> ({currentUser.endorsedByDepartment || currentUser.endorsedBySubtype || currentUser.endorsedByRole}).
+                    </p>
+                  </div>
+                </div>
+                {currentUser.codeExpiresAt && (
+                  <div className="text-xs bg-black/25 px-3 py-1.5 rounded-lg shrink-0 font-mono">
+                    Expires: {new Date(currentUser.codeExpiresAt).toLocaleString()}
+                  </div>
+                )}
+              </div>
+            )}
             {children}
           </div>
         </main>

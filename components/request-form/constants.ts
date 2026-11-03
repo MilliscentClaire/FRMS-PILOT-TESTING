@@ -1,14 +1,16 @@
 // ── Venue Definitions ────────────────────────────────────────────────────────
 export const VENUE_MAX_PAX: Record<string, number> = {
-  'Sports Palace':    1500,
-  'Covered Court A':  600,
-  'Covered Court B':  600,
-  'Student Pavilion': 400,
-  'Chapel':           300,
-  'Social Hall':      200,
-  'AVR / E-Library':  80,
-  'AVR-EA':           60,
-  'Dance Studio':     50,
+  'Sports Palace':         1500,
+  'Covered Court A':       300,
+  'Covered Court B':       500,
+  'Combined Covered Court': 1000,
+  'Student Pavilion':      400,
+  'Chapel':                300,
+  'Social Hall':           150,
+  'E-Library':             80,
+  'Audio-Visual Room (AVR)': 80,
+  'AVR-EA':                60,
+  'Dance Studio':          50,
 };
 
 export const COVERED_COURTS = ['Covered Court A', 'Covered Court B'];
@@ -27,10 +29,10 @@ export const UNIVERSITY_BUILDINGS = [
 ];
 
 export const venueCategories = [
-  { value: 'sports',    label: 'Sports Facilities',  venues: ['Sports Palace', 'Student Pavilion'], singleSelect: true },
+  { value: 'sports',    label: 'Sports Facilities',  venues: ['Sports Palace'], singleSelect: true },
   { value: 'court',     label: 'Covered Courts',      venues: ['Covered Court A', 'Covered Court B'], singleSelect: false },
-  { value: 'events',    label: 'Event Spaces',        venues: ['Chapel', 'Social Hall'], singleSelect: true },
-  { value: 'academic',  label: 'Academic Spaces',     venues: ['AVR / E-Library', 'AVR-EA', 'Dance Studio'], singleSelect: true },
+  { value: 'events',    label: 'Event Spaces',        venues: ['Chapel', 'Student Pavilion', 'Social Hall'], singleSelect: true },
+  { value: 'academic',  label: 'Academic Spaces',     venues: ['E-Library', 'Audio-Visual Room (AVR)', 'Dance Studio'], singleSelect: true },
   { value: 'classroom', label: 'Classroom',           venues: [], singleSelect: false },
   { value: 'lobby',     label: 'Lobby',               venues: UNIVERSITY_BUILDINGS, singleSelect: true },
   { value: 'grounds',   label: 'Grounds/Outdoor',     venues: UNIVERSITY_BUILDINGS, singleSelect: true },
@@ -57,23 +59,24 @@ export const guestActivityTypes = [
 // These items now all have a `unit` so the quantity input appears when checked.
 // Checking one means the student must specify how many they need.
 export const physicalResources = [
-  { id: 'philippineFlag',   label: 'Philippine Flag',    unit: 'pcs'   },
-  { id: 'uncFlag',          label: 'UNC Flag',            unit: 'pcs'   },
-  { id: 'aeratron',         label: 'Aeratron',            unit: 'units' },
-  { id: 'rostrum',          label: 'Rostrum',             unit: 'pcs'   },
-  { id: 'redCarpet',        label: 'Red Carpet',          unit: 'pcs'   },
-  { id: 'standbyGenerator', label: 'Standby Generator',   unit: 'units' },
+  { id: 'philippineFlag',   label: 'Philippine Flag',             unit: 'pcs'   },
+  { id: 'uncFlag',          label: 'UNC Flag',                    unit: 'pcs'   },
+  { id: 'aeratron',         label: 'Aeratron Fan',                unit: 'units' },
+  { id: 'rostrum',          label: 'Rostrum [RP]',                unit: 'pcs'   },
+  { id: 'redCarpet',        label: 'Red Carpet',                  unit: 'pcs'   },
+  { id: 'standbyGenerator', label: 'Standby Generator',           unit: 'units' },
 ];
 
 // Quantity-based items (checkbox + number input)
 export const quantityResources = [
-  { id: 'aircon',         label: 'Air Conditioner',  unit: 'units' },
-  { id: 'airCooler',      label: 'Air Coolers',       unit: 'units' },
-  { id: 'makoFan',        label: 'Mako Fan',          unit: 'units' },
-  { id: 'displayBoards',  label: 'Display Boards',    unit: 'pcs'   },
-  { id: 'pavilionTable',  label: 'Pavilion Table',    unit: 'pcs'   },
-  { id: 'monoblocChairs', label: 'Monobloc Chairs',   unit: 'pcs'   },
-  { id: 'longTable',      label: 'Long Table',        unit: 'pcs'   },
+  { id: 'aircon',         label: 'Air Conditioner',               unit: 'units' },
+  { id: 'airCooler',      label: 'Cooler [CF]',                   unit: 'units' },
+  { id: 'makoFan',        label: 'Mako Fan',                      unit: 'units' },
+  { id: 'displayBoards',  label: 'Display Board for Tarp [DB]',   unit: 'pcs'   },
+  { id: 'displayPanel',   label: 'Display Panel [DP]',            unit: 'pcs'   },
+  { id: 'pavilionTable',  label: 'Pavilion Table [PT]',           unit: 'pcs'   },
+  { id: 'monoblocChairs', label: 'Monobloc Chairs',               unit: 'pcs'   },
+  { id: 'longTable',      label: 'Long Table',                    unit: 'pcs'   },
 ];
 
 // ── Section IV: ICT Resources (from GBM Sheet UNC-FM-GB-25/26) ───────────────

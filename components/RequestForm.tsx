@@ -183,10 +183,6 @@ export function RequestForm({ currentUser }: RequestFormProps) {
     }
   }, [selectedDates, timeStart, timeEnd]);
 
-
-
-
-
   const handleDateSelect = (date: Date | undefined) => {
     if (!date) return;
     const dateStr = date.toDateString();
@@ -560,12 +556,12 @@ const confirmSubmit = async () => {
     }
   };
 
-  // 5-day lead time: disable dates within next 5 days from today
+  // 3-day lead time: disable dates within next 3 days from today
   const getLeadTimeDisabled = (date: Date): boolean => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const leadTimeDate = new Date(today);
-    leadTimeDate.setDate(today.getDate() + 5);
+    leadTimeDate.setDate(today.getDate() + 3);
     return date < leadTimeDate;
   };
 
@@ -736,6 +732,7 @@ const confirmSubmit = async () => {
 
           {currentStep === 3 && (
             <Step3ResourcesEquipment 
+              selectedFacility={getVenueDisplay()}
               selectedResources={selectedResources} handleResourceToggle={handleResourceToggle}
               resourceQuantities={resourceQuantities} setResourceQuantities={setResourceQuantities}
               otherResource={otherResource} setOtherResource={setOtherResource}

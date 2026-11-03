@@ -52,6 +52,17 @@ export interface User {
   idNumber?: string;
   // Account creation timestamp
   createdAt?: string;
+  // Temporary Endorsement Delegation metadata
+  isEndorsed?: boolean;
+  endorsedByName?: string;
+  endorsedByEmail?: string;
+  endorsedByRole?: string;
+  endorsedBySubtype?: string;
+  endorsedByDepartment?: string;
+  originalRole?: string;
+  originalSubtype?: string;
+  originalDepartment?: string;
+  codeExpiresAt?: string;
 }
 
 export interface ApprovalStageData {
@@ -212,24 +223,36 @@ function App() {
           role: payload.role as UserRole,
           subtype: payload.subtype,
           department: payload.department,
+          isEndorsed: payload.isEndorsed,
+          endorsedByName: payload.endorsedByName,
+          endorsedByEmail: payload.endorsedByEmail,
+          endorsedByRole: payload.endorsedByRole,
+          endorsedBySubtype: payload.endorsedBySubtype,
+          endorsedByDepartment: payload.endorsedByDepartment,
+          originalRole: payload.originalRole,
+          originalSubtype: payload.originalSubtype,
+          originalDepartment: payload.originalDepartment,
+          codeExpiresAt: payload.codeExpiresAt,
         };
         setCurrentUser(basicUser);
-        // Then fetch full profile to get department, phone, idNumber etc.
-        apiFetch('/api/users', { params: { email: payload.email } })
-          .then(res => res.ok ? res.json() : null)
-          .then(data => {
-            if (data) {
-              setCurrentUser(prev => prev ? {
-                ...prev,
-                department: data.department || prev.department,
-                phone: data.phone,
-                idNumber: data.idNumber,
-                organization: data.organization,
-                subtype: data.subtype || prev.subtype,
-              } : prev);
-            }
-          })
-          .catch(() => {}); // Silently ignore if profile fetch fails
+        // Only overwrite role/subtype/department from DB if NOT an endorsed temporary session
+        if (!payload.isEndorsed) {
+          apiFetch('/api/users', { params: { email: payload.email } })
+            .then(res => res.ok ? res.json() : null)
+            .then(data => {
+              if (data) {
+                setCurrentUser(prev => prev ? {
+                  ...prev,
+                  department: data.department || prev.department,
+                  phone: data.phone,
+                  idNumber: data.idNumber,
+                  organization: data.organization,
+                  subtype: data.subtype || prev.subtype,
+                } : prev);
+              }
+            })
+            .catch(() => {}); // Silently ignore if profile fetch fails
+        }
       }
     }
     setAuthRestored(true);
@@ -281,13 +304,17 @@ function App() {
 
   const handleLogin = (user: User) => {
     setCurrentUser(user);
-    if (user.department === 'Unassigned') {
+    if (user.isEndorsed) {
+      // Endorsed temporary approvers go straight to their Temporary Approval Dashboard!
+      navigate('/approvals');
+    } else if (user.department === 'Unassigned') {
       navigate('/profile');
       toast.info("Please complete your profile to continue.", {
         description: "Set your Department and ID Number."
       });
     } else {
-      navigate('/dashboard');
+      // Primary landing view is the Calendar Dashboard
+      navigate('/calendar');
     }
   };
 
@@ -404,16 +431,21 @@ function App() {
             // Accountant staff (Guest payment stage) → AdminApprovals
             ) : (currentUser.role === 'staff' && currentUser.subtype === 'accountant') ? (
               <AdminApprovals currentUser={currentUser} />
-            // Safety Officer (Stage 1) & Venue Coordinator (Stage 3) & Faculty (Stage 2) → FacultyApprovals
-            ) : (currentUser.role === 'faculty' ||
-                (currentUser.role === 'staff' && (currentUser.subtype === 'safety_officer' || currentUser.subtype === 'venue_coordinator'))) ? (
+            // Safety Officer, Venue Coordinator, ICT Head, Faculty, or Endorsed Representative → FacultyApprovals
+            ) : (currentUser.isEndorsed ||
+                currentUser.role === 'faculty' ||
+                (currentUser.role === 'staff' && ['safety_officer', 'venue_coordinator', 'ict_head'].includes(currentUser.subtype || ''))) ? (
               <FacultyApprovals currentUser={currentUser} />
             ) : <Navigate to="/dashboard" replace />
           } />
           <Route path="/endorsements" element={
-            currentUser.role === 'faculty' 
+            (!currentUser.isEndorsed && (
+              currentUser.role === 'faculty' ||
+              currentUser.role === 'admin' ||
+              (currentUser.role === 'staff' && ['ict_head', 'safety_officer', 'venue_coordinator', 'accountant'].includes(currentUser.subtype || ''))
+            ))
               ? <Endorsements currentUser={currentUser} />
-              : <Navigate to="/dashboard" replace />
+              : <Navigate to={currentUser.isEndorsed ? "/approvals" : "/dashboard"} replace />
           } />
           <Route path="/reports" element={<Reports currentUser={currentUser} />} />
           <Route path="/users" element={<UserManagement currentUser={currentUser} />} />
@@ -459,7 +491,7 @@ function App() {
               ? <AdviserDashboard currentUser={currentUser} />
               : <Navigate to="/dashboard" replace />
           } />
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          <Route path="*" element={<Navigate to="/calendar" replace />} />
         </Routes>
       </Layout>
       <Toaster />

@@ -50,96 +50,126 @@ function authenticateToken(req, res, next) {
 // AUTH ROUTES
 // ============================================================
 
-// POST /api/auth/login
-app.post('/api/auth/login', async (req, res) => {
+async function handleLoginRequest(req, res) {
   try {
-    const { email, password } = req.body;
+    const { email, password, endorsementCode, role } = req.body;
+
+    // ── ENDORSEMENT CODE LOGIN (Temporary Approver Dashboard) ──────────
+    if (endorsementCode) {
+      const normalizedCode = String(endorsementCode).trim().toUpperCase();
+      const endorsedUser = await prisma.user.findFirst({
+        where: { temporaryCode: normalizedCode }
+      });
+
+      if (!endorsedUser) {
+        return res.status(401).json({ error: 'Invalid endorsement code. Please check the code sent to your Gmail.' });
+      }
+
+      if (endorsedUser.codeExpiresAt && new Date(endorsedUser.codeExpiresAt) < new Date()) {
+        return res.status(401).json({ error: 'This endorsement code has expired. Please request a new code from your assigning head.' });
+      }
+
+      // Verify that the email entered (if provided) matches the specific assigned user!
+      if (email && String(email).trim()) {
+        const enteredEmail = String(email).trim().toLowerCase();
+        const allowedEmails = [
+          endorsedUser.email?.toLowerCase(),
+          endorsedUser.endorsedTargetEmail?.toLowerCase(),
+        ].filter(Boolean);
+
+        if (!allowedEmails.includes(enteredEmail)) {
+          return res.status(403).json({
+            error: 'This endorsement code is assigned exclusively to another user and cannot be used with this email address.'
+          });
+        }
+      }
+
+      // Fetch the delegating approver so the temporary dashboard inherits their exact approval authority
+      let delegator = null;
+      if (endorsedUser.endorsedByFacultyId) {
+        delegator = await prisma.user.findUnique({ where: { id: endorsedUser.endorsedByFacultyId } });
+      }
+
+      const effectiveRole = endorsedUser.endorsedByRole || delegator?.role || endorsedUser.role;
+      const effectiveSubtype = endorsedUser.endorsedBySubtype || delegator?.subtype || endorsedUser.subtype;
+      const effectiveDepartment = endorsedUser.endorsedByDepartment || delegator?.department || endorsedUser.department;
+      const endorsedByName = endorsedUser.endorsedByName || delegator?.name || 'Approving Head';
+      const endorsedByEmail = endorsedUser.endorsedByEmail || delegator?.email || '';
+
+      const sessionUser = {
+        id: endorsedUser.id,
+        name: endorsedUser.name,
+        email: endorsedUser.email,
+        role: effectiveRole,
+        subtype: effectiveSubtype,
+        department: effectiveDepartment,
+        isEndorsed: true,
+        endorsedByName,
+        endorsedByEmail,
+        endorsedByRole: effectiveRole,
+        endorsedBySubtype: effectiveSubtype,
+        endorsedByDepartment: effectiveDepartment,
+        originalRole: endorsedUser.role,
+        originalSubtype: endorsedUser.subtype,
+        originalDepartment: endorsedUser.department,
+        codeExpiresAt: endorsedUser.codeExpiresAt,
+      };
+
+      const token = jwt.sign(sessionUser, JWT_SECRET, { expiresIn: '24h' });
+
+      return res.json({
+        token,
+        user: sessionUser,
+      });
+    }
+
+    // ── STANDARD EMAIL + PASSWORD LOGIN ────────────────────────────────
     const user = await prisma.user.findUnique({ where: { email } });
 
     if (!user) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
-    if (user.role !== req.body.role) {
-      return res.status(401).json({ error: 'Invalid role selected for this account' });
-    }
-
-    const validPassword = await bcrypt.compare(password, user.passwordHash);
+    const validPassword = await bcrypt.compare(password || '', user.passwordHash);
     if (!validPassword) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
-    const token = jwt.sign(
-      { userId: user.id, role: user.role, subtype: user.subtype, email: user.email },
-      JWT_SECRET,
-      { expiresIn: '24h' }
-    );
-
-    res.json({
-      token,
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        subtype: user.subtype,
-        department: user.department,
-      },
-    });
-  } catch (error) {
-    console.error('Login error:', error);
-    res.status(500).json({ error: 'Internal server error' });
-  }
-});
-
-// POST /api/login (alternative short path)
-app.post('/api/login', async (req, res) => {
-  try {
-    const { email, password } = req.body;
-    const user = await prisma.user.findUnique({ where: { email } });
-
-    if (!user) {
-      return res.status(401).json({ error: 'Invalid credentials' });
-    }
-
-    if (user.role !== req.body.role) {
+    if (role && user.role !== role) {
       return res.status(401).json({ error: 'Invalid role selected for this account' });
     }
 
-    if (!user.isVerified) {
+    if (!user.isVerified && user.role !== 'guest') {
       return res.status(403).json({ error: 'Account pending Admin approval. Please contact the GBMO.' });
     }
 
-    // Sign JWT — same shape as api/login.ts (Vercel)
-    const token = jwt.sign(
-      {
-        id: user.id,
-        email: user.email,
-        role: user.role,
-        subtype: user.subtype,   // ← critical for role-based UI
-        name: user.name,
-        department: user.department,
-      },
-      JWT_SECRET,
-      { expiresIn: '8h' }
-    );
+    const sessionUser = {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      subtype: user.subtype,
+      department: user.department,
+      isEndorsed: false,
+    };
+
+    const token = jwt.sign(sessionUser, JWT_SECRET, { expiresIn: '8h' });
 
     res.json({
       token,
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        subtype: user.subtype,        // ← was MISSING — this caused the "Support Staff" bug
-        department: user.department,
-      },
+      user: sessionUser,
     });
   } catch (error) {
     console.error('Login error:', error);
     res.status(500).json({ error: 'Internal server error' });
   }
-});
+}
+
+// POST /api/auth/login
+app.post('/api/auth/login', handleLoginRequest);
+
+// POST /api/login (alternative short path)
+app.post('/api/login', handleLoginRequest);
 
 
 // POST /api/users - Registration Endpoint
@@ -189,6 +219,263 @@ app.post('/api/users', async (req, res) => {
     res.status(500).json({ error: 'Failed to create account' });
   }
 });
+// ============================================================
+// ENDORSEMENTS & TEMPORARY APPROVER DELEGATION ROUTES
+// ============================================================
+
+// Helper: check if a user is an approver who can delegate/endorse someone
+function isApproverUser(user) {
+  if (!user) return false;
+  if (user.role === 'admin') return true;
+  if (user.role === 'faculty' && user.subtype !== 'advisor') return true;
+  if (user.role === 'staff' && ['ict_head', 'safety_officer', 'venue_coordinator', 'accountant'].includes(user.subtype || '')) return true;
+  return false;
+}
+
+// GET /api/endorsements - List active endorsements & eligible assignable users for the current approver
+app.get('/api/endorsements', authenticateToken, async (req, res) => {
+  try {
+    const delegator = await prisma.user.findUnique({ where: { email: req.user.email } });
+    if (!delegator || !isApproverUser(delegator)) {
+      return res.status(403).json({ error: 'Only approving officials can manage endorsements' });
+    }
+
+    // Fetch endorsements created by this specific approver
+    const endorsements = await prisma.user.findMany({
+      where: {
+        endorsedByFacultyId: delegator.id,
+        temporaryCode: { not: null },
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        subtype: true,
+        department: true,
+        temporaryCode: true,
+        codeExpiresAt: true,
+        endorsedByName: true,
+        endorsedByEmail: true,
+        endorsedByRole: true,
+        endorsedBySubtype: true,
+        endorsedByDepartment: true,
+        endorsedTargetEmail: true,
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+
+    // Fetch eligible faculty/staff that this approver can assign to approve on their behalf
+    const allStaffAndFaculty = await prisma.user.findMany({
+      where: {
+        id: { not: delegator.id },
+        role: { in: ['faculty', 'staff'] },
+        NOT: { email: { endsWith: '@freas.tmp' } },
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        subtype: true,
+        department: true,
+      },
+      orderBy: [{ department: 'asc' }, { name: 'asc' }],
+    });
+
+    // Prioritize/filter eligible users based on the delegator's office/department
+    let eligibleUsers = allStaffAndFaculty;
+    if (delegator.subtype === 'ict_head' || (delegator.department || '').toLowerCase().includes('information') || (delegator.department || '').toLowerCase().includes('ict')) {
+      const ictUsers = allStaffAndFaculty.filter(u =>
+        u.subtype === 'ict_technician' ||
+        u.subtype === 'operator' ||
+        u.subtype === 'sound_operator' ||
+        (u.department || '').toLowerCase().includes('ict') ||
+        (u.department || '').toLowerCase().includes('computer') ||
+        (u.department || '').toLowerCase().includes('technical')
+      );
+      if (ictUsers.length > 0) eligibleUsers = ictUsers;
+    } else if (delegator.role === 'faculty' && delegator.department) {
+      const deptUsers = allStaffAndFaculty.filter(u => u.department === delegator.department);
+      if (deptUsers.length > 0) eligibleUsers = deptUsers;
+    }
+
+    res.json({
+      endorsements,
+      eligibleUsers,
+      allStaffAndFaculty,
+    });
+  } catch (error) {
+    console.error('GET /api/endorsements error:', error);
+    res.status(500).json({ error: 'Failed to fetch endorsements' });
+  }
+});
+
+// POST /api/endorsements - Assign a specific user to receive a temporary endorsement dashboard code
+app.post('/api/endorsements', authenticateToken, async (req, res) => {
+  try {
+    const { targetUserId, targetEmail, targetName, gmailAddress, durationHours = 24 } = req.body;
+
+    const delegator = await prisma.user.findUnique({ where: { email: req.user.email } });
+    if (!delegator || !isApproverUser(delegator)) {
+      return res.status(403).json({ error: 'Only approving officials can issue endorsement codes' });
+    }
+
+    // Generate a 6-character alphanumeric endorsement code
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let temporaryCode = '';
+    for (let i = 0; i < 6; i++) {
+      temporaryCode += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+
+    const codeExpiresAt = new Date();
+    codeExpiresAt.setHours(codeExpiresAt.getHours() + (Number(durationHours) || 24));
+
+    const recipientGmail = (gmailAddress || targetEmail || '').trim();
+    let assignedUser = null;
+
+    if (targetUserId) {
+      assignedUser = await prisma.user.findUnique({ where: { id: targetUserId } });
+    } else if (targetEmail) {
+      assignedUser = await prisma.user.findUnique({ where: { email: targetEmail.trim() } });
+    }
+
+    if (assignedUser) {
+      // Update the existing assigned Faculty/Staff user with the endorsement delegation
+      assignedUser = await prisma.user.update({
+        where: { id: assignedUser.id },
+        data: {
+          temporaryCode,
+          codeExpiresAt,
+          endorsedByFacultyId: delegator.id,
+          endorsedByName: delegator.name,
+          endorsedByEmail: delegator.email,
+          endorsedByRole: delegator.role,
+          endorsedBySubtype: delegator.subtype,
+          endorsedByDepartment: delegator.department,
+          endorsedTargetEmail: recipientGmail || assignedUser.email,
+        },
+      });
+    } else {
+      // If assigning by custom name + Gmail address not yet in DB
+      if (!targetName && !recipientGmail) {
+        return res.status(400).json({ error: 'Please select a specific Faculty/Staff member or provide their Name and Gmail.' });
+      }
+      const newEmail = recipientGmail || `endorsed_${temporaryCode.toLowerCase()}@freas.tmp`;
+      const existingByEmail = await prisma.user.findUnique({ where: { email: newEmail } });
+      if (existingByEmail) {
+        assignedUser = await prisma.user.update({
+          where: { id: existingByEmail.id },
+          data: {
+            temporaryCode,
+            codeExpiresAt,
+            endorsedByFacultyId: delegator.id,
+            endorsedByName: delegator.name,
+            endorsedByEmail: delegator.email,
+            endorsedByRole: delegator.role,
+            endorsedBySubtype: delegator.subtype,
+            endorsedByDepartment: delegator.department,
+            endorsedTargetEmail: recipientGmail || existingByEmail.email,
+          },
+        });
+      } else {
+        assignedUser = await prisma.user.create({
+          data: {
+            name: targetName || recipientGmail.split('@')[0],
+            email: newEmail,
+            passwordHash: await bcrypt.hash(temporaryCode, 10),
+            role: delegator.role === 'admin' ? 'staff' : delegator.role,
+            subtype: delegator.subtype,
+            department: delegator.department || 'Assigned Representative',
+            isVerified: true,
+            temporaryCode,
+            codeExpiresAt,
+            endorsedByFacultyId: delegator.id,
+            endorsedByName: delegator.name,
+            endorsedByEmail: delegator.email,
+            endorsedByRole: delegator.role,
+            endorsedBySubtype: delegator.subtype,
+            endorsedByDepartment: delegator.department,
+            endorsedTargetEmail: recipientGmail || newEmail,
+          },
+        });
+      }
+    }
+
+    // Create in-app notification for the assigned user so they also see it in-system
+    await prisma.notification.create({
+      data: {
+        type: 'approval',
+        title: '🔑 Temporary Approval Endorsement Assigned',
+        message: `${delegator.name} (${delegator.department || delegator.subtype || delegator.role}) has assigned you to approve facility/resource requests on their behalf. Your Endorsement Code is: ${temporaryCode} (Valid until ${codeExpiresAt.toLocaleString()}).`,
+        userId: assignedUser.id,
+      },
+    });
+
+    // Compose email payload (and send via SMTP if configured in .env, otherwise return Gmail dispatch link + preview)
+    const emailSubject = `[UNC F.R.M.S.] Temporary Approval Endorsement Code from ${delegator.name}`;
+    const emailBody = `Hello ${assignedUser.name},\n\nYou have been officially assigned and endorsed by ${delegator.name} (${delegator.department || delegator.role}) to review and approve facility/resource reservation requests on their behalf in the UNC Facility Reservation Management System (F.R.M.S.).\n\n=== YOUR TEMPORARY APPROVAL CREDENTIALS ===\nAssigned Email: ${assignedUser.endorsedTargetEmail || assignedUser.email}\nEndorsement Code: ${temporaryCode}\nDelegating Official: ${delegator.name}\nExpires At: ${codeExpiresAt.toLocaleString()}\n\nHow to Access Your Temporary Dashboard:\n1. Go to the F.R.M.S. Sign In portal (http://localhost:5173)\n2. Select the "Endorsement Code" tab\n3. Enter your assigned email (${assignedUser.endorsedTargetEmail || assignedUser.email}) and Endorsement Code: ${temporaryCode}\n4. You will be logged directly into the Temporary Approval Dashboard for ${delegator.name}.\n\nThank you,\nUNC Facility Reservation Management System`;
+
+    res.json({
+      success: true,
+      temporaryCode,
+      codeExpiresAt,
+      assignedUser: {
+        id: assignedUser.id,
+        name: assignedUser.name,
+        email: assignedUser.email,
+        endorsedTargetEmail: assignedUser.endorsedTargetEmail || assignedUser.email,
+        department: assignedUser.department,
+      },
+      emailPreview: {
+        to: assignedUser.endorsedTargetEmail || assignedUser.email,
+        subject: emailSubject,
+        body: emailBody,
+        gmailComposeUrl: `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(assignedUser.endorsedTargetEmail || assignedUser.email)}&su=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`,
+      },
+    });
+  } catch (error) {
+    console.error('POST /api/endorsements error:', error);
+    res.status(500).json({ error: 'Failed to generate endorsement code' });
+  }
+});
+
+// DELETE /api/endorsements - Revoke an active endorsement code
+app.delete('/api/endorsements', authenticateToken, async (req, res) => {
+  try {
+    const { userId } = req.body;
+    if (!userId) return res.status(400).json({ error: 'userId is required' });
+
+    const delegator = await prisma.user.findUnique({ where: { email: req.user.email } });
+    if (!delegator) return res.status(403).json({ error: 'Forbidden' });
+
+    const target = await prisma.user.findUnique({ where: { id: userId } });
+    if (!target || target.endorsedByFacultyId !== delegator.id) {
+      return res.status(403).json({ error: 'You can only revoke endorsements you issued' });
+    }
+
+    await prisma.user.update({
+      where: { id: userId },
+      data: {
+        temporaryCode: null,
+        codeExpiresAt: null,
+        endorsedByFacultyId: null,
+        endorsedByName: null,
+        endorsedByEmail: null,
+        endorsedByRole: null,
+        endorsedBySubtype: null,
+        endorsedByDepartment: null,
+        endorsedTargetEmail: null,
+      },
+    });
+
+    res.json({ success: true, message: 'Endorsement revoked successfully' });
+  } catch (error) {
+    console.error('DELETE /api/endorsements error:', error);
+    res.status(500).json({ error: 'Failed to revoke endorsement' });
+  }
+});
+
 // ============================================================
 // FACILITY ROUTES
 // ============================================================
@@ -410,6 +697,9 @@ app.get('/api/bookings', async (req, res) => {
         user: true,
         facility: true,
         workflowStages: { orderBy: { stageOrder: 'asc' } },
+        personnel: true,
+        payments: true,
+        resourceRequests: { include: { resource: true } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -461,6 +751,34 @@ app.post('/api/bookings', async (req, res) => {
       return res.status(404).json({ error: `User "${userEmail}" not found` });
     }
 
+    // Build resource requests list
+    let resourceData = [];
+    let hasIctResource = false;
+    const equipmentRequests = req.body.equipmentRequests || {};
+    if (equipmentRequests && Object.keys(equipmentRequests).length > 0) {
+      const requestedNames = Object.keys(equipmentRequests);
+      const validResources = await prisma.resource.findMany({
+        where: { name: { in: requestedNames } },
+        select: { id: true, name: true, managedBy: true, category: true, rentalFee: true }
+      });
+
+      const nameToRes = new Map(validResources.map((r) => [r.name, r]));
+
+      resourceData = requestedNames
+        .filter(name => nameToRes.has(name) && Number(equipmentRequests[name]) > 0)
+        .map(name => {
+          const resObj = nameToRes.get(name);
+          if (resObj.managedBy === 'ict' || resObj.category === 'ict') {
+            hasIctResource = true;
+          }
+          return {
+            resourceId: resObj.id,
+            quantityRequested: Number(equipmentRequests[name]),
+            feeSnapshot: resObj.rentalFee || 0,
+          };
+        });
+    }
+
     // Build workflow stages data
     const stagesData = (workflowStages || []).map((stage) => ({
       stageOrder: stage.stageOrder,
@@ -469,31 +787,24 @@ app.post('/api/bookings', async (req, res) => {
       status: stage.status || 'waiting',
     }));
 
+    // Ensure ICT Head / ICT Director approval stage exists whenever ICT resources are requested
+    const alreadyHasIctStage = stagesData.some(
+      (s) => s.roleType === 'ict-director' || s.roleType === 'resource-ict' || (s.stageName || '').toLowerCase().includes('ict')
+    );
+    if (hasIctResource && !alreadyHasIctStage) {
+      stagesData.push({
+        stageOrder: 1,
+        stageName: 'ICT Head (ICT Resource Approval)',
+        roleType: 'ict-director',
+        status: 'pending',
+      });
+    }
+
     // Build personnel data
     const personnelNeeded = req.body.personnelNeeded || [];
     const personnelData = personnelNeeded.map((role) => ({
       role: role
     }));
-
-    // Build resource requests list
-    let resourceData = [];
-    const equipmentRequests = req.body.equipmentRequests || {};
-    if (equipmentRequests && Object.keys(equipmentRequests).length > 0) {
-      const requestedNames = Object.keys(equipmentRequests);
-      const validResources = await prisma.resource.findMany({
-        where: { name: { in: requestedNames } },
-        select: { id: true, name: true }
-      });
-
-      const nameToId = new Map(validResources.map((r) => [r.name, r.id]));
-
-      resourceData = requestedNames
-        .filter(name => nameToId.has(name) && Number(equipmentRequests[name]) > 0)
-        .map(name => ({
-          resourceId: nameToId.get(name),
-          quantityRequested: Number(equipmentRequests[name])
-        }));
-    }
 
     // Create the reservation
     const reservation = await prisma.reservation.create({
@@ -902,24 +1213,6 @@ app.patch('/api/notifications', async (req, res) => {
     res.status(400).json({ error: 'Missing id or markAll+userEmail' });
   } catch (error) {
     res.status(500).json({ error: 'Failed to update notification' });
-  }
-});
-
-// ============================================================
-// USER MANAGEMENT ROUTES (Admin only)
-// ============================================================
-
-app.get('/api/users', authenticateToken, async (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
-
-  try {
-    const users = await prisma.user.findMany({
-      select: { id: true, name: true, email: true, role: true, department: true, createdAt: true },
-      orderBy: { name: 'asc' },
-    });
-    res.json(users);
-  } catch (error) {
-    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -1482,14 +1775,19 @@ app.get('/api/audit-logs', authenticateToken, async (req, res) => {
 
 app.get('/api/users', async (req, res) => {
   try {
+    const { email } = req.query;
     const users = await prisma.user.findMany({
+      where: email ? { email: String(email) } : undefined,
       select: {
         id: true, name: true, email: true,
-        role: true, subtype: true, department: true, createdAt: true,
+        role: true, subtype: true, department: true, idNumber: true, organizations: true, isVerified: true, createdAt: true,
         _count: { select: { reservations: true } }
       },
       orderBy: [{ role: 'asc' }, { name: 'asc' }],
     });
+    if (email) {
+      return res.json(users.length > 0 ? users[0] : null);
+    }
     res.json(users);
   } catch (error) { res.status(500).json({ error: 'Failed to fetch users' }); }
 });
@@ -1554,6 +1852,20 @@ async function findApproversByStage(stage) {
   if (name.includes('safety') || roleType === 'safety-officer') {
     return prisma.user.findMany({ where: { role: 'staff', subtype: 'safety_officer' } });
   }
+  if (name.includes('ict') || roleType === 'ict-director' || roleType === 'resource-ict') {
+    return prisma.user.findMany({
+      where: {
+        OR: [
+          { role: 'staff', subtype: 'ict_head' },
+          { department: { contains: 'Information and Communications Technology' } },
+          { department: { contains: 'ICT' } },
+        ],
+      },
+    });
+  }
+  if (name.includes('nstp') || roleType === 'nstp-coordinator' || roleType === 'resource-nstp') {
+    return prisma.user.findMany({ where: { department: { contains: 'NSTP' } } });
+  }
   if (name.includes('student activities') || name.includes('sac') || name.includes('department head') || name.includes('dean') || roleType === 'initial-faculty') {
     return prisma.user.findMany({ where: { role: 'faculty' } });
   }
@@ -1566,7 +1878,7 @@ async function findApproversByStage(stage) {
   if (name.includes('gbmo') || name.includes('final') || name.includes('administrator') || roleType === 'final-admin') {
     return prisma.user.findMany({ where: { role: 'admin', subtype: 'gbmo' } });
   }
-  if (name.includes('accountant') || name.includes('cfo') || roleType === 'accountant') {
+  if (name.includes('accountant') || name.includes('cfo') || roleType === 'accountant' || roleType === 'accountant-revalidation') {
     return prisma.user.findMany({ where: { role: 'staff', subtype: 'accountant' } });
   }
   return prisma.user.findMany({ where: { role: 'admin' } });

@@ -240,6 +240,23 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
               </div>
             </div>
             <Button
+              onClick={() => navigate("/approvals")}
+              className="w-full bg-[#C41E3A] hover:bg-[#a01830] text-white"
+            >
+              <CheckCircle className="w-4 h-4 mr-2" />
+              ICT Approval Queue
+              <ChevronRight className="w-4 h-4 ml-auto" />
+            </Button>
+            <Button
+              onClick={() => navigate("/endorsements")}
+              variant="outline"
+              className="w-full border-purple-300 text-purple-700 hover:bg-purple-100"
+            >
+              <Users className="w-4 h-4 mr-2" />
+              Endorse ICT Faculty/Staff Approver
+              <ChevronRight className="w-4 h-4 ml-auto" />
+            </Button>
+            <Button
               onClick={() => navigate("/equipment")}
               className="w-full bg-blue-700 hover:bg-blue-800 text-white"
             >

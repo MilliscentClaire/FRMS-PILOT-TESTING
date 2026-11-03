@@ -74,23 +74,47 @@ async function main() {
   const studentPavilion = await prisma.facility.upsert({
     where: { name: 'Student Pavilion' },
     update: {
-      amenities: 'Stage, Lighting System, Sound System, Dressing Rooms, Projector',
-      bundledResources: JSON.stringify([
-        { resourceId: 'dummy-stage-chairs', quantity: 200 },
-        { resourceId: 'dummy-tables', quantity: 10 }
-      ])
+      type: 'events',
+      capacity: 400,
+      amenities: '8 Aeratron Fans, 4 Ceiling Fans, 2 Flood Lights, 1 Mako Fan, Stage, Whiteboard, Monobloc Chairs',
     },
     create: {
       name: 'Student Pavilion',
       type: 'events',
-      capacity: 300,
+      capacity: 400,
       isAvailable: true,
-      amenities: 'Stage, Lighting System, Sound System, Dressing Rooms, Projector',
-      bundledResources: JSON.stringify([
-        { resourceId: 'dummy-stage-chairs', quantity: 200 },
-        { resourceId: 'dummy-tables', quantity: 10 }
-      ])
+      amenities: '8 Aeratron Fans, 4 Ceiling Fans, 2 Flood Lights, 1 Mako Fan, Stage, Whiteboard, Monobloc Chairs',
     }
+  });
+
+  const courtA = await prisma.facility.upsert({
+    where: { name: 'Covered Court A' },
+    update: { capacity: 300, type: 'court', amenities: '2 Basketball Rings, Bleachers, Stage, Scoreboard, Monobloc Chairs' },
+    create: { name: 'Covered Court A', capacity: 300, type: 'court', isAvailable: true, amenities: '2 Basketball Rings, Bleachers, Stage, Scoreboard, Monobloc Chairs' }
+  });
+
+  const courtB = await prisma.facility.upsert({
+    where: { name: 'Covered Court B' },
+    update: { capacity: 500, type: 'court', amenities: '2 Basketball Rings, Bleachers, Stage, Scoreboard, Monobloc Chairs' },
+    create: { name: 'Covered Court B', capacity: 500, type: 'court', isAvailable: true, amenities: '2 Basketball Rings, Bleachers, Stage, Scoreboard, Monobloc Chairs' }
+  });
+
+  const chapel = await prisma.facility.upsert({
+    where: { name: 'Chapel' },
+    update: { capacity: 300, type: 'events', amenities: '4 Wall Speakers, 1 Microphone, Sound System, 5 Stand Fans, 2 Industrial Fans, 4 Wall Fans, Church Pews' },
+    create: { name: 'Chapel', capacity: 300, type: 'events', isAvailable: true, amenities: '4 Wall Speakers, 1 Microphone, Sound System, 5 Stand Fans, 2 Industrial Fans, 4 Wall Fans, Church Pews' }
+  });
+
+  const socialHall = await prisma.facility.upsert({
+    where: { name: 'Social Hall' },
+    update: { capacity: 150, type: 'events', amenities: 'Stage, Approx. 150 Monobloc Chairs, Air-conditioning, Rostrum [RP]' },
+    create: { name: 'Social Hall', capacity: 150, type: 'events', isAvailable: true, amenities: 'Stage, Approx. 150 Monobloc Chairs, Air-conditioning, Rostrum [RP]' }
+  });
+
+  const elibrary = await prisma.facility.upsert({
+    where: { name: 'E-Library' },
+    update: { capacity: 80, type: 'academic', amenities: '5 Air-conditioning Units, 8 Wall Fans, Tables, Monobloc Chairs, 1 Security Personnel' },
+    create: { name: 'E-Library', capacity: 80, type: 'academic', isAvailable: true, amenities: '5 Air-conditioning Units, 8 Wall Fans, Tables, Monobloc Chairs, 1 Security Personnel' }
   });
 
   // 4. Create a Pending External Reservation (For the Payment Module Demo)

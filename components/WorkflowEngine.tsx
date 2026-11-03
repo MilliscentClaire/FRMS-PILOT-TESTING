@@ -52,11 +52,43 @@ export class WorkflowEngine {
     if (requestData.isFundraising && requestData.activityType === "student") {
       return this.generateStudentFundraisingChain();
     }
-    return this.generateInternalApprovalChain();
+    return this.generateInternalApprovalChain(requestData);
   }
 
   /** Standard 5-stage chain for students, faculty, university events */
-  private generateInternalApprovalChain(): ApprovalStageDefinition[] {
+  private generateInternalApprovalChain(requestData?: RequestData): ApprovalStageDefinition[] {
+    const facilityName = requestData?.facility || "";
+    const isSportsFacility = facilityName.includes("Sports Palace") || facilityName.includes("Court");
+    const isCombinedCourt = facilityName.includes("Combined") || (facilityName.includes("Court A") && facilityName.includes("Court B"));
+
+    const venueApprover = isSportsFacility
+      ? {
+          roleType: "venue-coordinator" as const,
+          stageName: "Sports Development Office (SDO Review)",
+          approver: {
+            id: "sports-development-office",
+            name: "Sports Development Office Director",
+            role: "Sports Development Office",
+            email: "sdo@unc.edu.ph",
+          },
+          priority: 2,
+        }
+      : {
+          roleType: "venue-coordinator" as const,
+          stageName: "Venue Coordinator (GBMO Staff)",
+          approver: {
+            id: "venue-coordinator",
+            name: "Venue Coordinator",
+            role: "Venue Coordinator",
+            email: "coord.sportspalace@unc.edu.ph",
+          },
+          priority: 2,
+        };
+
+    const finalAdminStageName = isCombinedCourt
+      ? "Grounds and Buildings Superintendent (Special 1,000 Occupancy Clearance - Engr. Christian R. Encila)"
+      : "Grounds and Buildings Superintendent (Final Admin Clearance - Engr. Christian R. Encila)";
+
     return [
       {
         roleType: "safety-officer",
@@ -80,20 +112,10 @@ export class WorkflowEngine {
         },
         priority: 1,
       },
-      {
-        roleType: "venue-coordinator",
-        stageName: "Venue Coordinator (GBMO Staff)",
-        approver: {
-          id: "venue-coordinator",
-          name: "Venue Coordinator",
-          role: "Venue Coordinator",
-          email: "coord.sportspalace@unc.edu.ph",
-        },
-        priority: 2,
-      },
+      venueApprover,
       {
         roleType: "final-admin",
-        stageName: "Grounds and Buildings Superintendent",
+        stageName: finalAdminStageName,
         approver: {
           id: "admin-gbmo",
           name: "Engr. Christian R. Encila",

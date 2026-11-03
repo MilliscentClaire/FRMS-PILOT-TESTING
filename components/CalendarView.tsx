@@ -339,12 +339,22 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
   return (
     <div className="space-y-3">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2>Facility Calendar</h2>
-          <p className="text-gray-500 text-sm mt-0.5">
-            View facility availability and reservations
+          <h2 className="text-xl sm:text-2xl font-serif text-[#1e1b1e]">Interactive Calendar Dashboard</h2>
+          <p className="text-gray-500 text-xs sm:text-sm mt-0.5">
+            Real-time campus venue availability, confirmed schedules, and incoming pending approvals
           </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-xs py-1 px-3 shadow-2xs font-medium">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block mr-1.5" />
+            {events.filter(e => e.status === "approved").length} Confirmed
+          </Badge>
+          <Badge className="bg-blue-50 text-blue-700 border-blue-200 text-xs py-1 px-3 shadow-2xs font-medium">
+            <span className="w-2 h-2 rounded-full bg-blue-500 inline-block mr-1.5" />
+            {events.filter(e => e.status === "pending").length} Incoming for Approval
+          </Badge>
         </div>
       </div>
 

@@ -40,6 +40,7 @@ export function SignIn({
   const [showDemoAccounts, setShowDemoAccounts] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [loginMode, setLoginMode] = useState<"email" | "endorsement">("email");
+  const [endorsementEmail, setEndorsementEmail] = useState("");
   const [endorsementCode, setEndorsementCode] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -49,7 +50,7 @@ export function SignIn({
     try {
       const payload = loginMode === "email" 
         ? { email: username, password, role: selectedRole }
-        : { endorsementCode, role: "student" };
+        : { email: endorsementEmail.trim(), endorsementCode: endorsementCode.trim().toUpperCase() };
 
       const res = await fetch("/api/login", {
         method: "POST",
@@ -169,23 +170,45 @@ export function SignIn({
                 </div>
               </>
             ) : (
-              <div className="flex flex-col gap-1.5 mt-2">
-                <label
-                  htmlFor="endorsement-input"
-                  className="text-xs font-semibold text-zinc-500 uppercase tracking-widest"
-                >
-                  Endorsement Code
-                </label>
-                <input
-                  id="endorsement-input"
-                  type="text"
-                  value={endorsementCode}
-                  onChange={(e) => setEndorsementCode(e.target.value)}
-                  className="bg-zinc-50 border border-zinc-200 hover:border-zinc-300 h-10 rounded-lg w-full px-3 outline-none font-mono text-center tracking-[0.2em] text-lg focus:bg-white focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all opacity-100 text-zinc-900 uppercase"
-                  placeholder="XXXXXX"
-                  required={loginMode === 'endorsement'}
-                  maxLength={6}
-                />
+              <div className="flex flex-col gap-4 mt-2">
+                <div className="bg-rose-50 border border-rose-200 rounded-lg p-3 text-xs text-rose-900">
+                  <strong>Temporary Approver Access:</strong> Enter the Email/Gmail address assigned to you by your Approving Head (e.g., ICT Head, Dean, Officer) and the 6-character Endorsement Code sent to your Gmail.
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="endorsement-email-input"
+                    className="text-xs font-semibold text-zinc-500 uppercase tracking-widest"
+                  >
+                    Assigned Email / Gmail
+                  </label>
+                  <input
+                    id="endorsement-email-input"
+                    type="email"
+                    value={endorsementEmail}
+                    onChange={(e) => setEndorsementEmail(e.target.value)}
+                    className="bg-zinc-50 border border-zinc-200 hover:border-zinc-300 h-10 rounded-lg w-full px-3 outline-none text-sm focus:bg-white focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all opacity-100 text-zinc-900"
+                    placeholder="e.g. staff.ict@unc.edu.ph"
+                    required={loginMode === 'endorsement'}
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="endorsement-input"
+                    className="text-xs font-semibold text-zinc-500 uppercase tracking-widest"
+                  >
+                    Endorsement Code
+                  </label>
+                  <input
+                    id="endorsement-input"
+                    type="text"
+                    value={endorsementCode}
+                    onChange={(e) => setEndorsementCode(e.target.value.toUpperCase())}
+                    className="bg-zinc-50 border border-zinc-200 hover:border-zinc-300 h-10 rounded-lg w-full px-3 outline-none font-mono text-center tracking-[0.2em] text-lg focus:bg-white focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all opacity-100 text-zinc-900 uppercase"
+                    placeholder="XXXXXX"
+                    required={loginMode === 'endorsement'}
+                    maxLength={6}
+                  />
+                </div>
               </div>
             )}
 
