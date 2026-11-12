@@ -148,7 +148,19 @@ vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
 
-# Backup files
+# Backup & Manuscript/Document files (keep local only)
 *.backup
 *backup*
-*_UPDATED.docx
+*.docx
+*.pdf
+~$*.docx
+extracted_manuscript*.txt
+appendix_assets/
+generate_appendices.py
+update_chapter4.py
+update_references.py
+apply_update_to_original.bat
+build*.log
+dev.db
+db_backup.db
+
