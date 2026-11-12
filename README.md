@@ -22,8 +22,9 @@ Moving beyond basic static form digitization, F.R.M.S. integrates an automated e
 - **Multi-Role Access Control (RBAC)** — Dedicated dashboards for Students, Faculty, Department Heads/Deans, Venue Coordinators, Safety Officers, Accountants, GBMO Staff, VP Administration, and External Guests.
 - **Facility Profiling & Bundled Amenities** — Categorized venue profiles (Academic, Sports, Administrative, Multi-purpose) with permanently bundled amenities (e.g., Pavilion chairs, PA systems) locked in upon selection.
 - **Dynamic Co-Reservation Stock Engine** — Equipment availability is calculated against overlapping approved schedules in real-time, preventing double-booking errors.
-- **Simultaneous (Parallel) Approval Engine** — Concurrent approval routing for frontline evaluators (Safety, Dean, Venue In-charge, GBMO, NSTP for LED Wall, ICT for Computer Labs) with individual checkbox visibility.
-- **Progressive 5-Step Reservation Wizard** — Step-by-step guidance (Activity Details $\rightarrow$ Venue Selection $\rightarrow$ Correlated Resources $\rightarrow$ Personnel Services $\rightarrow$ Review & Submit) with strict 5-day lead-time enforcement.
+- **Simultaneous (Parallel) & Sequential Approval Engine** — Conditional approval routing for frontline evaluators (Safety, Dean, Venue In-charge, GBMO, NSTP for LED Wall, ICT for Computer Labs) with individual checkbox visibility.
+- **User-Bound Endorsement Delegation (Proxy Dashboard)** — Approvers (such as Department Heads, Deans, or ICT Heads) can issue a 6-character endorsement code assigned to a specific faculty/staff member (`delegateUserId`). Signing in with that code grants the assigned delegate a temporary **Delegated Approvals Dashboard** scoped strictly to the issuer's pending sign-offs.
+- **Progressive 5-Step Reservation Wizard** — Step-by-step guidance (Activity Details $\rightarrow$ Venue Selection $\rightarrow$ Correlated Resources $\rightarrow$ Personnel Services $\rightarrow$ Review & Submit) with strict 5-day facility filing and 3-day equipment advance lead-time enforcement.
 - **Guest Billing & Accountant Verification Portal** — Automatic itemized PDF Invoice calculation with dedicated receipt image viewer and Official Receipt (OR#) validation ledger.
 - **Equipment Dispatch & Condition Tracking** — Logistics checkout logging with printable release slips and post-event return condition reports (Good vs. Damaged/Missing).
 - **Maintenance & Blackout Management** — GBMO admins can designate emergency repair dates that instantly reflect on the calendar.
@@ -54,6 +55,8 @@ FREAS PROTOTYPE 1/
 │   ├── RequestTracking.tsx     # Student & guest visual progress tracker
 │   ├── PaymentManagement.tsx   # Accountant OR verification portal
 │   ├── EquipmentManagement.tsx # Inventory co-reservation & dispatch logs
+│   ├── Endorsements.tsx        # User-bound proxy endorsement code assignment & email dispatch
+│   ├── FacultyApprovals.tsx    # Faculty, Dean, & Delegated Proxy approval workspace
 │   └── AdminApprovals.tsx      # Multi-stage parallel approval queues
 ├── server/
 │   └── index.js         # Central Express.js backend API (Auth, Bookings, Approvals, Payments)
@@ -87,7 +90,7 @@ git clone https://github.com/Jambyyy-23/FREAS-System-Project-Final.git
 ### 2. Navigate to the project directory
 
 ```bash
-cd "FREAS-System-Project-Final/FREAS PROTOTYPE 1"
+cd FREAS-System-Project-Final
 ```
 
 ### 3. Install dependencies
