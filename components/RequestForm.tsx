@@ -655,7 +655,7 @@ const confirmSubmit = async () => {
               <div className="space-y-3">
                 <h4 className="font-semibold text-[#C41E3A]">1. Submission & Scheduling Protocols</h4>
                 <div className="ml-4 space-y-2">
-                  <p><span className="font-medium">Online Filing:</span> All requests must be submitted through the Facility Reservation Portal at least five (5) days prior to the event date. The system will automatically lock dates that do not meet this lead time.</p>
+                  <p><span className="font-medium">Online Filing:</span> All requests must be submitted through the Facility Reservation Portal at least three (3) days prior to the event date. The system will automatically lock dates that do not meet this lead time.</p>
                   <p><span className="font-medium">Availability Check:</span> Users must check the system calendar for venue availability before proceeding. The system prevents double-booking; however, conflicts with major university events will be flagged during review.</p>
                   <p><span className="font-medium">Examination Ban:</span> Activities sponsored by student organizations are strictly prohibited ten (10) days prior to major examination periods. The system will disable booking during these dates.</p>
                 </div>
