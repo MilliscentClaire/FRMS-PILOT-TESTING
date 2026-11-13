@@ -3,8 +3,6 @@ import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-
 import { registerUnauthorizedHandler, clearToken, decodeToken, getToken, apiFetch } from "./lib/apiClient";
 import { SignIn } from "./components/SignIn";
 import { SignUp } from "./components/SignUp";
-import { Dashboard } from "./components/Dashboard";
-import { StaffDashboard } from "./components/StaffDashboard";
 import { RequestForm } from "./components/RequestForm";
 import { CalendarView } from "./components/CalendarView";
 import { AdminApprovals } from "./components/AdminApprovals";
@@ -407,16 +405,7 @@ function App() {
         onClearAllNotifications={handleClearAllNotifications}
       >
         <Routes>
-          <Route path="/dashboard" element={
-            // Accountant → redirect straight to payments
-            (currentUser.role === 'staff' && currentUser.subtype === 'accountant')
-              ? <Navigate to="/payments" replace />
-              // Safety Officer, Venue Coordinator, and all other staff → StaffDashboard (branches per subtype)
-              : (currentUser.role === 'staff')
-              ? <StaffDashboard currentUser={currentUser} />
-              // Everyone else (student, faculty, admin, guest) → main Dashboard
-              : <Dashboard currentUser={currentUser} onNavigate={(p) => navigate(`/${p}`)} />
-          } />
+          <Route path="/dashboard" element={<CalendarView currentUser={currentUser} />} />
           <Route path="/request" element={
             // Internal users + guests can submit; accountant staff cannot
             currentUser.subtype === 'accountant'

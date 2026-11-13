@@ -23,6 +23,8 @@ Moving beyond basic static form digitization, F.R.M.S. integrates an automated e
 - **Facility Profiling & Bundled Amenities** — Categorized venue profiles (Academic, Sports, Administrative, Multi-purpose) with permanently bundled amenities (e.g., Pavilion chairs, PA systems) locked in upon selection.
 - **Dynamic Co-Reservation Stock Engine** — Equipment availability is calculated against overlapping approved schedules in real-time, preventing double-booking errors.
 - **Simultaneous (Parallel) & Sequential Approval Engine** — Conditional approval routing for frontline evaluators (Safety, Dean, Venue In-charge, GBMO, NSTP for LED Wall, ICT for Computer Labs) with individual checkbox visibility.
+- **Sports Development Office Co-Approval** — The Sports Development Office shares approval responsibility with GBMO for Sports Palace reservations only.
+- **Calendar-First Dashboard** — Interactive month/week schedules, role-aware pending approval cues, department/facility/status filters, and quick links to approvals and resource tracking.
 - **User-Bound Endorsement Delegation (Proxy Dashboard)** — Approvers (such as Department Heads, Deans, or ICT Heads) can issue a 6-character endorsement code assigned to a specific faculty/staff member (`delegateUserId`). Signing in with that code grants the assigned delegate a temporary **Delegated Approvals Dashboard** scoped strictly to the issuer's pending sign-offs.
 - **Progressive 5-Step Reservation Wizard** — Step-by-step guidance (Activity Details $\rightarrow$ Venue Selection $\rightarrow$ Correlated Resources $\rightarrow$ Personnel Services $\rightarrow$ Review & Submit) with strict 3-day advance lead-time enforcement (automatically locking dates within the next 3 days).
 - **Guest Billing & Accountant Verification Portal** — Automatic itemized PDF Invoice calculation with dedicated receipt image viewer and Official Receipt (OR#) validation ledger.
@@ -51,6 +53,7 @@ FREAS PROTOTYPE 1/
 ├── components/          # React UI components
 │   ├── request-form/    # Progressive 5-step reservation wizard components
 │   ├── ui/              # Radix UI design system primitives
+│   ├── CalendarView.tsx # Primary dashboard calendar, filters, and approval quick views
 │   ├── FacilityManagement.tsx  # Venue profiling & bundled amenity setup
 │   ├── RequestTracking.tsx     # Student & guest visual progress tracker
 │   ├── PaymentManagement.tsx   # Accountant OR verification portal
@@ -149,14 +152,15 @@ Open `http://localhost:5173` in your browser.
 
 | Role / Function | Email | Password |
 |---|---|---|
-| **Student** | `student@unc.edu.ph` | `password123` |
-| **Faculty / Adviser** | `faculty.advisor@unc.edu.ph` | `password123` |
-| **Academic Dean (EA)** | `dean.ea@unc.edu.ph` | `password123` |
-| **GBMO Admin** | `admin.gbmo@unc.edu.ph` | `password123` |
-| **Safety Officer** | `safety.officer@unc.edu.ph` | `password123` |
-| **University Accountant** | `accountant@unc.edu.ph` | `password123` |
-| **VP Administration** | `admin.vp@unc.edu.ph` | `password123` |
-| **External Guest** | `guest@example.com` | `password123` |
+| **Student** | `student@unc.edu.ph` | `student123` |
+| **Faculty / Adviser** | `faculty.advisor@unc.edu.ph` | `faculty123` |
+| **Academic Dean (EA)** | `dean.ea@unc.edu.ph` | `faculty123` |
+| **GBMO Admin** | `admin.gbmo@unc.edu.ph` | `admin123` |
+| **Sports Development Office Admin** | `admin.sportsdev@unc.edu.ph` | `sports123` |
+| **Safety Officer** | `safety.officer@unc.edu.ph` | `safety123` |
+| **University Accountant** | `accountant@unc.edu.ph` | `accountant123` |
+| **VP Administration** | `admin.vp@unc.edu.ph` | `admin123` |
+| **External Guest** | `guest@example.com` | `guest123` |
 
 ---
 

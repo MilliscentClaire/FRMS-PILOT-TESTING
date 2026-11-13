@@ -1,5 +1,6 @@
 import { fetchWithAuth } from "../lib/apiClient";
 import { useState, useEffect } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Card,
   CardContent,
@@ -56,6 +57,8 @@ interface FacultyApprovalsProps {
 }
 
 export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const focusedReservationId = searchParams.get("reservationId");
   const [requests, setRequests] = useState<any[]>([]);
   const [selectedRequest, setSelectedRequest] = useState<any | null>(null);
   const [showApproveDialog, setShowApproveDialog] = useState(false);
@@ -149,18 +152,21 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
     return stage && stage.status === "pending";
   };
 
-  const myPendingRequests = requests.filter(
+  const scopedRequests = focusedReservationId
+    ? requests.filter((r) => r.id === focusedReservationId)
+    : requests;
+  const myPendingRequests = scopedRequests.filter(
     (r) => r.status === "pending" && isMyTurn(r),
   );
 
-  const myReviewedRequests = requests.filter((r) => {
+  const myReviewedRequests = scopedRequests.filter((r) => {
     const stage = getMyStage(r);
     return (
       stage && (stage.status === "approved" || stage.status === "rejected")
     );
   });
 
-  const allMyRequests = requests.filter((r) => getMyStage(r));
+  const allMyRequests = scopedRequests.filter((r) => getMyStage(r));
 
   const handleApprove = (request: any) => {
     setSelectedRequest(request);
@@ -579,6 +585,15 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
           <strong>{getMyRole()}</strong>
         </p>
       </div>
+
+      {focusedReservationId && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3">
+          <p className="text-sm text-rose-900">Showing the reservation opened from the calendar.</p>
+          <Button variant="outline" size="sm" onClick={() => setSearchParams({})}>
+            Show all approval requests
+          </Button>
+        </div>
+      )}
 
       {/* Role-Based Permission Notice */}
       <div className="flex items-start gap-3 bg-amber-50 border border-amber-200 p-4 rounded-lg">

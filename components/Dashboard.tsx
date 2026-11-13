@@ -89,7 +89,9 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
   const isVenueCoord =
     currentUser.role === "staff" && currentUser.subtype === "venue_coordinator";
   const isVPAdmin = currentUser.subtype === "vp_administration";
-  const isGBMO = currentUser.subtype === "gbmo";
+  const isSportsDevelopmentOffice =
+    currentUser.role === "admin" && currentUser.subtype === "sports_development_office";
+  const isGBMO = currentUser.subtype === "gbmo" || isSportsDevelopmentOffice;
 
   const getMyStage = (request: any) => {
     const stages = request.workflowStages || [];
@@ -102,7 +104,9 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
         );
       if (isGBMO)
         return stages.find(
-          (s: any) => s.status === "pending" && s.roleType === "final-admin",
+          (s: any) =>
+            s.status === "pending" &&
+            (s.roleType === "final-admin" || s.roleType === "sports-development-office"),
         );
       return stages.find((s: any) => s.status === "pending");
     }

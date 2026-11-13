@@ -238,6 +238,11 @@ async function findApproversByStage(stage: any) {
     return prisma.user.findMany({ where: { role: 'staff', subtype: 'venue_coordinator' } });
   }
 
+  // Stage 4: GBMO + Sports Development Office co-approval for Sports Palace only
+  if (roleType === 'sports-development-office' || name.includes('sports development office') || name.includes('sports palace co-approval')) {
+    return prisma.user.findMany({ where: { role: 'admin', subtype: { in: ['gbmo', 'sports_development_office'] } } });
+  }
+
   // Stage 4: Grounds and Buildings Superintendent (GBMO Admin)
   if (roleType === 'final-admin' || name.includes('superintendent') || name.includes('grounds') || name.includes('gbmo')) {
     return prisma.user.findMany({ where: { role: 'admin', subtype: 'gbmo' } });

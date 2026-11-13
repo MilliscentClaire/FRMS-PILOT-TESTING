@@ -17,6 +17,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           facility: true,
           workflowStages: { orderBy: { stageOrder: 'asc' } },
           personnel: true,
+          resourceRequests: { include: { resource: true } },
           payments: true
         },
         orderBy: { createdAt: 'desc' }
@@ -57,6 +58,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const user = await prisma.user.findUnique({ where: { email: userEmail } });
       if (!user) return res.status(404).json({ error: `User "${userEmail}" not found` });
 
+      const isSportsPalaceReservation = facility.name.toLowerCase().includes('sports palace');
+
       let stagesData = (workflowStages || []).map((stage: any) => ({
         stageOrder: stage.stageOrder,
         stageName: stage.stageName,
@@ -66,13 +69,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       // ENFORCE 5-STAGE WORKFLOW ON BACKEND (same for all non-guest users)
       // Stage 1: Safety Officer → Stage 2: Dean/Dept Head → Stage 3: Venue Coordinator
-      // Stage 4: Grounds & Buildings Superintendent → Stage 5: VP for Administration & Auxiliary Services
+      // Stage 4: GBMO + Sports Development Office co-approval for Sports Palace only
+      // Stage 5: VP for Administration & Auxiliary Services
       if (user.role !== 'guest' && activityType !== 'guest') {
         stagesData = [
           { stageOrder: 1, stageName: 'Safety Officer (Safety Compliance)', roleType: 'safety-officer', status: 'pending' },
           { stageOrder: 2, stageName: 'Dean / Department Head', roleType: 'initial-faculty', status: 'pending' },
           { stageOrder: 3, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'pending' },
-          { stageOrder: 4, stageName: 'Grounds and Buildings Superintendent', roleType: 'final-admin', status: 'pending' },
+          {
+            stageOrder: 4,
+            stageName: isSportsPalaceReservation
+              ? 'GBMO & Sports Development Office Co-Approval (Sports Palace)'
+              : 'Grounds and Buildings Superintendent',
+            roleType: isSportsPalaceReservation ? 'sports-development-office' : 'final-admin',
+            status: 'pending'
+          },
           { stageOrder: 5, stageName: 'VP for Administration & Auxiliary Services', roleType: 'vp-admin', status: 'waiting' },
         ];
       }
@@ -513,6 +524,11 @@ async function findApproversByRole(roleType: string, stageName: string) {
   // Stage 3: Venue Coordinator (GBMO Staff)
   if (roleType === 'venue-coordinator' || name.includes('venue') || name.includes('coordinator')) {
     return prisma.user.findMany({ where: { role: 'staff', subtype: 'venue_coordinator' } });
+  }
+
+  // Stage 4: GBMO + Sports Development Office co-approval for Sports Palace only
+  if (roleType === 'sports-development-office' || name.includes('sports development office') || name.includes('sports palace co-approval')) {
+    return prisma.user.findMany({ where: { role: 'admin', subtype: { in: ['gbmo', 'sports_development_office'] } } });
   }
 
   // Stage 4: Grounds and Buildings Superintendent (GBMO Admin)

@@ -34,7 +34,7 @@ export const venueCategories = [
   { value: 'events',    label: 'Event Spaces',        venues: ['Chapel', 'Student Pavilion', 'Social Hall'], singleSelect: true },
   { value: 'academic',  label: 'Academic Spaces',     venues: ['E-Library', 'Audio-Visual Room (AVR)', 'Dance Studio'], singleSelect: true },
   { value: 'classroom', label: 'Classroom',           venues: [], singleSelect: false },
-  { value: 'lobby',     label: 'Lobby',               venues: UNIVERSITY_BUILDINGS, singleSelect: true },
+  { value: 'lobby',     label: 'Lobby',               venues: [], singleSelect: false },
   { value: 'grounds',   label: 'Grounds/Outdoor',     venues: UNIVERSITY_BUILDINGS, singleSelect: true },
 ];
 

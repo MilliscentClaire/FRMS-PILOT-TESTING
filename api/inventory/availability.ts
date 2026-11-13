@@ -47,7 +47,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       inUseCounts[req.resourceId] += req.quantityRequested;
     }
 
-    // 4. Calculate available quantity = total - inUse - damaged - repair - unrepairable
+    // 4. Calculate available stock from usable condition counts, minus current reservations.
     const availabilityMap: Record<string, number> = {};
     const nameToIdMap: Record<string, string> = {
       'Monobloc Chairs': 'monoblocChairs',
@@ -67,7 +67,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     for (const res of allResources) {
       const frontendId = nameToIdMap[res.name] || res.name;
-      availabilityMap[frontendId] = Math.max(0, res.quantity - (inUseCounts[res.id] || 0) - res.underRepairQuantity - res.unrepairableQuantity - res.damagedQuantity);
+      const hasBreakdown = res.goodQuantity + res.fairQuantity +
+        res.underRepairQuantity + res.damagedQuantity + res.unrepairableQuantity > 0;
+      const usableQuantity = hasBreakdown
+        ? res.goodQuantity + res.fairQuantity
+        : Math.max(0, res.quantity - res.underRepairQuantity - res.unrepairableQuantity - res.damagedQuantity);
+      availabilityMap[frontendId] = Math.max(0, usableQuantity - (inUseCounts[res.id] || 0));
     }
 
     return res.json({ availability: availabilityMap });

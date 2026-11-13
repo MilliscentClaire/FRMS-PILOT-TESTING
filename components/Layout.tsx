@@ -91,7 +91,7 @@ export function Layout({
       }
       // ── ACCOUNTANT (Guest payment verifier) ─────────────────────────────
       if (sub === 'accountant') {
-        return ['payments', 'calendar', 'approvals', 'endorsements', 'profile'].includes(item.id);
+        return ['dashboard', 'payments', 'calendar', 'approvals', 'profile'].includes(item.id);
       }
       // ── TECHNICAL STAFF ─────────────────────────────────────────────────
       if (sub === 'technical') {

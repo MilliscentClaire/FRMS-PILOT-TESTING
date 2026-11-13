@@ -34,6 +34,7 @@ async function main() {
   const hCoord    = await pw('coord123');
   const hSafety   = await pw('safety123');
   const hAccountant = await pw('accountant123');
+  const hSportsOffice = await pw('sports123');
 
   // ─── USERS ────────────────────────────────────────────────
 
@@ -70,13 +71,19 @@ async function main() {
     role: 'admin', subtype: 'gbmo', department: 'Grounds & Buildings Management Office', passwordHash: hAdmin,
   }});
 
-  // 6. Admin — VP for Administration & Auxiliary Services (Stage 5 / Final approver)
+  // 6. Admin — Sports Development Office (co-approver for Sports Palace only)
+  await prisma.user.create({ data: {
+    email: 'admin.sportsdev@unc.edu.ph', name: 'Sports Development Office',
+    role: 'admin', subtype: 'sports_development_office', department: 'Sports Development Office', passwordHash: hSportsOffice,
+  }});
+
+  // 7. Admin — VP for Administration & Auxiliary Services (Stage 5 / Final approver)
   await prisma.user.create({ data: {
     email: 'admin.vp@unc.edu.ph', name: 'Engr. Leon B. Palmiero IV',
     role: 'admin', subtype: 'vp_administration', department: 'Office of the VP for Administration & Auxiliary Services', passwordHash: hAdmin,
   }});
 
-  // 7. Staff — Safety Officer (Stage 1 approver — Safety Compliance)
+  // 8. Staff — Safety Officer (Stage 1 approver — Safety Compliance)
   await prisma.user.create({ data: {
     email: 'safety.officer@unc.edu.ph', name: 'Mr. Roy Segurado',
     role: 'staff', subtype: 'safety_officer', department: 'Safety & Security Office', passwordHash: hSafety,
@@ -161,15 +168,15 @@ async function main() {
 
   // ─── FACILITIES ────────────────────────────────────────────
   const facilitiesData = [
-    { name: 'Sports Palace',    type: 'sports',   capacity: 3000, description: 'Main university gymnasium for major sporting events and large assemblies.', amenities: 'Basketball court, Bleachers, Scoreboard, PA System, Locker rooms', imageUrl: 'https://images.unsplash.com/photo-1574629810360-7efbb19257dd?auto=format&fit=crop&w=800&q=80' },
-    { name: 'Covered Court A',  type: 'sports',   capacity: 500,  description: 'Outdoor covered court for basketball, volleyball, and physical education classes.', amenities: 'Basketball hoops, Volleyball net, Concrete flooring', imageUrl: 'https://images.unsplash.com/photo-1546519638-68e109498ffc?auto=format&fit=crop&w=800&q=80' },
-    { name: 'Covered Court B',  type: 'sports',   capacity: 500,  description: 'Secondary outdoor covered court for physical education and intramurals.', amenities: 'Basketball hoops, Volleyball net, Concrete flooring', imageUrl: 'https://images.unsplash.com/photo-1546519638-68e109498ffc?auto=format&fit=crop&w=800&q=80' },
-    { name: 'Student Pavilion', type: 'sports',   capacity: 200,  description: 'Open-air pavilion for student activities, rehearsals, and small gatherings.', amenities: 'Open space, Electrical outlets, Benches', imageUrl: 'https://images.unsplash.com/photo-1576226132717-578d65507ff2?auto=format&fit=crop&w=800&q=80' },
-    { name: 'Chapel',           type: 'events',   capacity: 300,  description: 'University chapel for religious services, baccalaureate masses, and solemn events.', amenities: 'Altar, Pews, Sound system, Air conditioning', imageUrl: 'https://images.unsplash.com/photo-1437604537894-3a52c3c1264c?auto=format&fit=crop&w=800&q=80' },
-    { name: 'Social Hall',      type: 'events',   capacity: 250,  description: 'Elegant venue for seminars, banquets, orientations, and formal events.', amenities: 'Stage, Banquet tables, Projector screen, Professional sound system, Air conditioning', imageUrl: 'https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&w=800&q=80' },
-    { name: 'AVR / E-Library',  type: 'academic', capacity: 100,  description: 'Dedicated room for film viewings, multimedia presentations, and lectures.', amenities: 'High-definition projector, Surround sound, Theater seating, Air conditioning', imageUrl: 'https://images.unsplash.com/photo-1517502884422-41eaead166d4?auto=format&fit=crop&w=800&q=80' },
-    { name: 'AVR-EA',           type: 'academic', capacity: 80,   description: 'Secondary audio-visual room for smaller classes and presentations.', amenities: 'Projector, Whiteboard, Theater seating, Air conditioning', imageUrl: 'https://images.unsplash.com/photo-1517502884422-41eaead166d4?auto=format&fit=crop&w=800&q=80' },
-    { name: 'Dance Studio',     type: 'academic', capacity: 40,   description: 'Studio space for dance troupes and physical education classes.', amenities: 'Wall mirrors, Hardwood flooring, Sound system, Air conditioning', imageUrl: 'https://images.unsplash.com/photo-1549887552-cb1071d3e5ca?auto=format&fit=crop&w=800&q=80' },
+    { name: 'Sports Palace',    type: 'sports',   capacity: 3000, description: 'The university\'s primary indoor sports and event venue, suited to major athletic competitions, tournaments, assemblies, and other large campus gatherings. The gymnasium includes a basketball court, spectator bleachers, scoreboard, and PA system. Event layouts, equipment access, and availability are subject to venue coordination. Reservations require approval from both GBMO and the Sports Development Office.', amenities: 'Basketball court, Bleachers, Scoreboard, PA System', imageUrl: '/venues/sports-palace.png' },
+    { name: 'Covered Court A',  type: 'sports',   capacity: 500,  description: 'A covered outdoor court for basketball, volleyball, physical education classes, intramurals, and medium-sized campus activities. Its court layout and concrete flooring support active recreation and sports use, with basketball hoops and a volleyball net available. Applicants should include setup needs and intended use in their request; equipment and court configuration are subject to availability.', amenities: 'Basketball hoops, Volleyball net, Concrete flooring', imageUrl: 'https://images.unsplash.com/photo-1546519638-68e109498ffc?auto=format&fit=crop&w=800&q=80' },
+    { name: 'Covered Court B',  type: 'sports',   capacity: 500,  description: 'A second covered outdoor court for basketball, volleyball, physical education, intramurals, and other court-based activities. It provides an alternative to Covered Court A when schedules or event plans require a separate venue. The space has basketball hoops, a volleyball net, and concrete flooring; requested setup and equipment are subject to availability.', amenities: 'Basketball hoops, Volleyball net, Concrete flooring', imageUrl: 'https://images.unsplash.com/photo-1546519638-68e109498ffc?auto=format&fit=crop&w=800&q=80' },
+    { name: 'Student Pavilion', type: 'sports',   capacity: 200,  description: 'An open-air gathering space for student organization activities, rehearsals, informal presentations, and small campus events. The pavilion offers an adaptable open area, benches, and electrical outlets for basic event needs. As an outdoor venue, it is best suited to activities that can accommodate open-air conditions; organizers should describe their layout and power requirements when requesting the space.', amenities: 'Open space, Electrical outlets, Benches', imageUrl: 'https://images.unsplash.com/photo-1576226132717-578d65507ff2?auto=format&fit=crop&w=800&q=80' },
+    { name: 'Chapel',           type: 'events',   capacity: 300,  description: 'A dedicated campus worship and reflection space for religious services, prayer gatherings, baccalaureate masses, and other solemn university occasions. The chapel is arranged around an altar with pew seating and includes a sound system. Activities should respect the venue\'s religious purpose, and any changes to seating or service setup should be coordinated in advance.', amenities: 'Altar, Pews, Sound system', imageUrl: 'https://images.unsplash.com/photo-1437604537894-3a52c3c1264c?auto=format&fit=crop&w=800&q=80' },
+    { name: 'Social Hall',      type: 'events',   capacity: 250,  description: 'A flexible indoor venue for seminars, conferences, orientations, banquets, and formal university functions. The hall includes a stage and projector screen for presentations, banquet tables for arranged seating or dining, and a professional sound system. Air conditioning supports longer programs. Include the expected attendance and preferred room arrangement in the reservation request so the setup can be coordinated.', amenities: 'Stage, Banquet tables, Projector screen, Professional sound system, Air conditioning', imageUrl: 'https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&w=800&q=80' },
+    { name: 'AVR / E-Library',  type: 'academic', capacity: 100,  description: 'An audio-visual learning room for lectures, film screenings, multimedia presentations, and academic discussions. Theater-style seating focuses attention on the front presentation area, while the high-definition projector and surround-sound system support video and other media. The room is air-conditioned. Specify any presentation or playback requirements when booking so equipment compatibility can be confirmed.', amenities: 'High-definition projector, Surround sound, Theater seating, Air conditioning', imageUrl: 'https://images.unsplash.com/photo-1517502884422-41eaead166d4?auto=format&fit=crop&w=800&q=80' },
+    { name: 'AVR-EA',           type: 'academic', capacity: 80,   description: 'A smaller audio-visual room for classes, meetings, lectures, and presentations that need a focused indoor setting. The space includes a projector and whiteboard for instruction, theater-style seating for attendees, and air conditioning. It is suitable for groups that do not require the larger AVR / E-Library; include presentation setup needs in the booking request.', amenities: 'Projector, Whiteboard, Theater seating, Air conditioning', imageUrl: 'https://images.unsplash.com/photo-1517502884422-41eaead166d4?auto=format&fit=crop&w=800&q=80' },
+    { name: 'Dance Studio',     type: 'academic', capacity: 40,   description: 'A studio for dance rehearsals, movement practice, choreography, and physical education activities in a smaller group setting. Wall mirrors support technique and formation practice, while the hardwood flooring and sound system accommodate movement and music-based sessions. The studio is air-conditioned. Users should plan for indoor footwear and confirm any equipment or room-setup requirements ahead of time.', amenities: 'Wall mirrors, Hardwood flooring, Sound system, Air conditioning', imageUrl: 'https://images.unsplash.com/photo-1549887552-cb1071d3e5ca?auto=format&fit=crop&w=800&q=80' },
   ];
   for (const f of facilitiesData) {
     await prisma.facility.create({ data: f });
@@ -248,6 +255,7 @@ async function main() {
   console.log('');
   console.log('  ADMIN — Grounds and Buildings Superintendent (Stage 4)');
   console.log('  GBMO Admin:                         admin.gbmo@unc.edu.ph / admin123');
+  console.log('  Sports Development Office:           admin.sportsdev@unc.edu.ph / sports123');
   console.log('');
   console.log('  ADMIN — VP for Administration & Auxiliary Services (Stage 5 / Final)');
   console.log('  VP Admin:                           admin.vp@unc.edu.ph / admin123');

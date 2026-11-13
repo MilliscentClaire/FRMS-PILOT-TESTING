@@ -569,6 +569,13 @@ export function SignIn({
                     </span>
                   </div>
                   <div className="flex justify-between px-3 py-2">
+                    <span className="font-semibold">Sports Development Office</span>
+                    <span>
+                      admin.sportsdev@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">sports123</code>
+                    </span>
+                  </div>
+                  <div className="flex justify-between px-3 py-2">
                     <span className="font-semibold">VP Admin</span>
                     <span>
                       admin.vp@unc.edu.ph /{" "}

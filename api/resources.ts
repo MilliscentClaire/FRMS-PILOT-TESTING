@@ -4,6 +4,26 @@ import { verifyToken } from '../lib/auth.js';
 
 const prisma = new PrismaClient();
 
+function getConditionCounts(resource: {
+  quantity: number;
+  goodQuantity: number;
+  fairQuantity: number;
+  underRepairQuantity: number;
+  damagedQuantity: number;
+  unrepairableQuantity: number;
+}) {
+  const hasBreakdown = resource.goodQuantity + resource.fairQuantity +
+    resource.underRepairQuantity + resource.damagedQuantity +
+    resource.unrepairableQuantity > 0;
+  return {
+    goodQuantity: hasBreakdown
+      ? resource.goodQuantity
+      : Math.max(0, resource.quantity - resource.underRepairQuantity -
+        resource.damagedQuantity - resource.unrepairableQuantity),
+    fairQuantity: resource.fairQuantity,
+  };
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const tokenUser = verifyToken(req);
   if (!tokenUser) return res.status(401).json({ error: 'Unauthorized' });
@@ -46,11 +66,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           name: r.name,
           category: r.category,
           quantity: r.quantity,
-          damagedQuantity: r.damagedQuantity,
+          ...getConditionCounts(r),
+          needsRepairQuantity: r.underRepairQuantity,
           underRepairQuantity: r.underRepairQuantity,
+          damagedQuantity: r.damagedQuantity,
+          missingQuantity: r.unrepairableQuantity,
           unrepairableQuantity: r.unrepairableQuantity,
-          // Available = total - already booked - under repair - unrepairable - raw damaged
-          available: Math.max(0, r.quantity - (takenByResource[r.id] || 0) - r.underRepairQuantity - r.unrepairableQuantity - r.damagedQuantity),
+          available: Math.max(0, (getConditionCounts(r).goodQuantity + getConditionCounts(r).fairQuantity) - (takenByResource[r.id] || 0)),
           condition: r.condition,
           location: r.location,
           notes: r.notes,
@@ -65,11 +87,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         name: r.name,
         category: r.category,
         quantity: r.quantity,
-        damagedQuantity: r.damagedQuantity,
+        ...getConditionCounts(r),
+        needsRepairQuantity: r.underRepairQuantity,
         underRepairQuantity: r.underRepairQuantity,
+        damagedQuantity: r.damagedQuantity,
+        missingQuantity: r.unrepairableQuantity,
         unrepairableQuantity: r.unrepairableQuantity,
         // Without date context, still subtract damaged/repair from displayed available
-        available: Math.max(0, r.quantity - r.underRepairQuantity - r.unrepairableQuantity - r.damagedQuantity),
+        available: Math.max(0, getConditionCounts(r).goodQuantity + getConditionCounts(r).fairQuantity),
         condition: r.condition,
         location: r.location,
         notes: r.notes,
@@ -88,14 +113,30 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(403).json({ error: 'Admin access required' });
     }
     try {
-      const { name, category, quantity, condition, location, notes } = req.body;
+      const {
+        name, category, quantity, condition, location, notes,
+        goodQuantity, fairQuantity, underRepairQuantity, damagedQuantity, unrepairableQuantity,
+      } = req.body;
       if (!name || !category) return res.status(400).json({ error: 'name and category are required' });
 
+      const parsedQuantity = Number(quantity ?? 1);
+      const counts = [goodQuantity, fairQuantity, underRepairQuantity, damagedQuantity, unrepairableQuantity]
+        .map(value => Number(value ?? 0));
+      if (!Number.isInteger(parsedQuantity) || parsedQuantity < 0 ||
+          counts.some(value => !Number.isInteger(value) || value < 0) ||
+          (counts.some(value => value > 0) && counts.reduce((sum, value) => sum + value, 0) !== parsedQuantity)) {
+        return res.status(400).json({ error: 'Condition counts must be non-negative integers that add up to the total quantity' });
+      }
       const resource = await prisma.resource.create({
         data: {
           name,
           category,
-          quantity: parseInt(quantity) || 1,
+          quantity: parsedQuantity,
+          goodQuantity: counts[0],
+          fairQuantity: counts[1],
+          underRepairQuantity: counts[2],
+          damagedQuantity: counts[3],
+          unrepairableQuantity: counts[4],
           condition: condition || 'good',
           location,
           notes,
@@ -114,15 +155,38 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(403).json({ error: 'Admin access required' });
     }
     try {
-      const { id, name, category, quantity, condition, location, notes } = req.body;
+      const {
+        id, name, category, quantity, condition, location, notes,
+        goodQuantity, fairQuantity, underRepairQuantity, damagedQuantity, unrepairableQuantity,
+      } = req.body;
       if (!id) return res.status(400).json({ error: 'id is required' });
 
+      const current = await prisma.resource.findUnique({ where: { id } });
+      if (!current) return res.status(404).json({ error: 'Resource not found' });
+      const nextQuantity = quantity === undefined ? current.quantity : Number(quantity);
+      const countInputs = [goodQuantity, fairQuantity, underRepairQuantity, damagedQuantity, unrepairableQuantity];
+      const suppliedBreakdown = countInputs.some(value => value !== undefined);
+      const currentCounts = [
+        current.goodQuantity, current.fairQuantity, current.underRepairQuantity,
+        current.damagedQuantity, current.unrepairableQuantity,
+      ];
+      const nextCounts = countInputs.map((value, index) => Number(value ?? currentCounts[index]));
+      if (!Number.isInteger(nextQuantity) || nextQuantity < 0 ||
+          nextCounts.some(value => !Number.isInteger(value) || value < 0) ||
+          (suppliedBreakdown && nextCounts.reduce((sum, value) => sum + value, 0) !== nextQuantity)) {
+        return res.status(400).json({ error: 'Condition counts must be non-negative integers that add up to the total quantity' });
+      }
       const resource = await prisma.resource.update({
         where: { id },
         data: {
           ...(name !== undefined && { name }),
           ...(category !== undefined && { category }),
-          ...(quantity !== undefined && { quantity: parseInt(quantity) }),
+          ...(quantity !== undefined && { quantity: nextQuantity }),
+          ...(goodQuantity !== undefined && { goodQuantity: nextCounts[0] }),
+          ...(fairQuantity !== undefined && { fairQuantity: nextCounts[1] }),
+          ...(underRepairQuantity !== undefined && { underRepairQuantity: nextCounts[2] }),
+          ...(damagedQuantity !== undefined && { damagedQuantity: nextCounts[3] }),
+          ...(unrepairableQuantity !== undefined && { unrepairableQuantity: nextCounts[4] }),
           ...(condition !== undefined && { condition }),
           ...(location !== undefined && { location }),
           ...(notes !== undefined && { notes }),

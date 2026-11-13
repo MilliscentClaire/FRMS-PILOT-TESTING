@@ -1230,7 +1230,22 @@ app.get('/api/equipment', async (req, res) => {
 app.get('/api/resources', async (req, res) => {
   try {
     const resources = await prisma.resource.findMany({ orderBy: { name: 'asc' } });
-    res.json(resources);
+    res.json(resources.map(resource => {
+      const hasBreakdown = resource.goodQuantity + resource.fairQuantity +
+        resource.underRepairQuantity + resource.damagedQuantity +
+        resource.unrepairableQuantity > 0;
+      const goodQuantity = hasBreakdown
+        ? resource.goodQuantity
+        : Math.max(0, resource.quantity - resource.underRepairQuantity -
+          resource.damagedQuantity - resource.unrepairableQuantity);
+      const fairQuantity = hasBreakdown ? resource.fairQuantity : 0;
+      return {
+        ...resource,
+        goodQuantity,
+        fairQuantity,
+        available: goodQuantity + fairQuantity,
+      };
+    }));
   } catch (error) { res.status(500).json({ error: 'Failed to fetch resources' }); }
 });
 
@@ -1291,7 +1306,13 @@ app.get('/api/inventory/availability', async (req, res) => {
 
     const availabilityMap = {};
     for (const res of allResources) {
-      availabilityMap[res.name] = Math.max(0, res.quantity - (inUseCounts[res.id] || 0));
+      const hasBreakdown = res.goodQuantity + res.fairQuantity +
+        res.underRepairQuantity + res.damagedQuantity + res.unrepairableQuantity > 0;
+      const usableQuantity = hasBreakdown
+        ? res.goodQuantity + res.fairQuantity
+        : Math.max(0, res.quantity - res.underRepairQuantity -
+          res.damagedQuantity - res.unrepairableQuantity);
+      availabilityMap[res.name] = Math.max(0, usableQuantity - (inUseCounts[res.id] || 0));
     }
     res.json({ availability: availabilityMap });
   } catch (error) { res.status(500).json({ error: 'Failed to fetch availability' }); }
@@ -1299,10 +1320,33 @@ app.get('/api/inventory/availability', async (req, res) => {
 
 app.post('/api/resources', async (req, res) => {
   try {
-    const { name, category, quantity, available, condition, location, notes } = req.body;
+    const {
+      name, category, quantity, condition, location, notes,
+      goodQuantity, fairQuantity, underRepairQuantity, damagedQuantity, unrepairableQuantity,
+    } = req.body;
     if (!name || !category) return res.status(400).json({ error: 'Name and category required' });
+    const parsedQuantity = Number(quantity ?? 1);
+    const counts = [goodQuantity, fairQuantity, underRepairQuantity, damagedQuantity, unrepairableQuantity]
+      .map(value => Number(value ?? 0));
+    if (!Number.isInteger(parsedQuantity) || parsedQuantity < 0 ||
+        counts.some(value => !Number.isInteger(value) || value < 0) ||
+        (counts.some(value => value > 0) && counts.reduce((sum, value) => sum + value, 0) !== parsedQuantity)) {
+      return res.status(400).json({ error: 'Condition counts must be non-negative integers that add up to the total quantity' });
+    }
     const eq = await prisma.resource.create({
-      data: { name, category, quantity: quantity || 1, condition: condition || 'good', location, notes },
+      data: {
+        name,
+        category,
+        quantity: parsedQuantity,
+        condition: condition || 'good',
+        location,
+        notes,
+        goodQuantity: counts[0],
+        fairQuantity: counts[1],
+        underRepairQuantity: counts[2],
+        damagedQuantity: counts[3],
+        unrepairableQuantity: counts[4],
+      },
     });
     res.status(201).json(eq);
   } catch (error) {
@@ -1313,9 +1357,42 @@ app.post('/api/resources', async (req, res) => {
 
 app.patch('/api/resources', async (req, res) => {
   try {
-    const { id, ...updates } = req.body;
+    const {
+      id, name, category, quantity, condition, location, notes,
+      goodQuantity, fairQuantity, underRepairQuantity, damagedQuantity, unrepairableQuantity,
+    } = req.body;
     if (!id) return res.status(400).json({ error: 'Resource ID required' });
-    const eq = await prisma.resource.update({ where: { id }, data: updates });
+    const current = await prisma.resource.findUnique({ where: { id } });
+    if (!current) return res.status(404).json({ error: 'Resource not found' });
+    const nextQuantity = quantity === undefined ? current.quantity : Number(quantity);
+    const countInputs = [goodQuantity, fairQuantity, underRepairQuantity, damagedQuantity, unrepairableQuantity];
+    const suppliedBreakdown = countInputs.some(value => value !== undefined);
+    const currentCounts = [
+      current.goodQuantity, current.fairQuantity, current.underRepairQuantity,
+      current.damagedQuantity, current.unrepairableQuantity,
+    ];
+    const nextCounts = countInputs.map((value, index) => Number(value ?? currentCounts[index]));
+    if (!Number.isInteger(nextQuantity) || nextQuantity < 0 ||
+        nextCounts.some(value => !Number.isInteger(value) || value < 0) ||
+        (suppliedBreakdown && nextCounts.reduce((sum, value) => sum + value, 0) !== nextQuantity)) {
+      return res.status(400).json({ error: 'Condition counts must be non-negative integers that add up to the total quantity' });
+    }
+    const eq = await prisma.resource.update({
+      where: { id },
+      data: {
+        ...(name !== undefined && { name }),
+        ...(category !== undefined && { category }),
+        ...(quantity !== undefined && { quantity: nextQuantity }),
+        ...(condition !== undefined && { condition }),
+        ...(location !== undefined && { location }),
+        ...(notes !== undefined && { notes }),
+        ...(goodQuantity !== undefined && { goodQuantity: nextCounts[0] }),
+        ...(fairQuantity !== undefined && { fairQuantity: nextCounts[1] }),
+        ...(underRepairQuantity !== undefined && { underRepairQuantity: nextCounts[2] }),
+        ...(damagedQuantity !== undefined && { damagedQuantity: nextCounts[3] }),
+        ...(unrepairableQuantity !== undefined && { unrepairableQuantity: nextCounts[4] }),
+      },
+    });
     res.json(eq);
   } catch (error) { res.status(500).json({ error: 'Failed to update resource' }); }
 });
@@ -1874,6 +1951,9 @@ async function findApproversByStage(stage) {
   }
   if (name.includes('venue') || name.includes('coordinator') || roleType === 'venue-coordinator') {
     return prisma.user.findMany({ where: { role: 'staff', subtype: 'venue_coordinator' } });
+  }
+  if (roleType === 'sports-development-office' || name.includes('sports development office') || name.includes('sports palace co-approval')) {
+    return prisma.user.findMany({ where: { role: 'admin', subtype: { in: ['gbmo', 'sports_development_office'] } } });
   }
   if (name.includes('gbmo') || name.includes('final') || name.includes('administrator') || roleType === 'final-admin') {
     return prisma.user.findMany({ where: { role: 'admin', subtype: 'gbmo' } });

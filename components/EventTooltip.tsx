@@ -6,6 +6,11 @@ interface EventTooltipProps {
   timeStart: string;
   timeEnd: string;
   requester: string;
+  department?: string;
+  status: string;
+  equipment?: string[];
+  approvalStage?: string;
+  needsMyApproval?: boolean;
   isVisible: boolean;
 }
 
@@ -15,6 +20,11 @@ export function EventTooltip({
   timeStart,
   timeEnd,
   requester,
+  department,
+  status,
+  equipment = [],
+  approvalStage,
+  needsMyApproval = false,
   isVisible,
 }: EventTooltipProps) {
   if (!isVisible) return null;
@@ -55,6 +65,17 @@ export function EventTooltip({
               <Calendar className="w-3.5 h-3.5 flex-shrink-0" />
               <span>by {requester}</span>
             </div>
+            {department && <div className="pl-5">{department}</div>}
+            <div className="pl-5 capitalize">
+              {status.replace(/[-_]/g, " ")}
+              {needsMyApproval ? " · Needs your review" : ""}
+            </div>
+            {approvalStage && ["pending", "confirmed"].includes(status) && (
+              <div className="pl-5">Current stage: {approvalStage}</div>
+            )}
+            {equipment.length > 0 && (
+              <div className="pl-5">Resources: {equipment.join(", ")}</div>
+            )}
           </div>
 
           <div className="pt-2 border-t border-gray-700 text-xs text-gray-400">

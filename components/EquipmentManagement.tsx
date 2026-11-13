@@ -19,6 +19,11 @@ interface DBEquipment {
   category: string;
   quantity: number;
   available: number;
+  goodQuantity: number;
+  fairQuantity: number;
+  underRepairQuantity: number;
+  damagedQuantity: number;
+  unrepairableQuantity: number;
   condition: string;
   location: string | null;
   notes: string | null;
@@ -147,11 +152,23 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
     }
 
     try {
-      const { breakdown, ...cleanValues } = newItem as any;
       const res = await fetchWithAuth('/api/resources', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...cleanValues, quantity: totalQty, available }),
+        body: JSON.stringify({
+          name: newItem.name,
+          category: newItem.category,
+          quantity: totalQty,
+          condition: newItem.condition,
+          location: newItem.location,
+          notes: newItem.notes,
+          goodQuantity: newItem.breakdown.good || 0,
+          fairQuantity: newItem.breakdown.fair || 0,
+          underRepairQuantity: newItem.breakdown.needs_repair || 0,
+          damagedQuantity: newItem.breakdown.damaged || 0,
+          unrepairableQuantity: newItem.breakdown.missing || 0,
+          available,
+        }),
       });
       if (res.ok) {
         toast.success(`"${newItem.name}" added to inventory`);
@@ -170,25 +187,44 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
 
   const handleSave = async (id: string) => {
     try {
-      // Compute available from breakdown if present
-      const breakdown = (editValues as any).breakdown as Record<string,number> | undefined;
-      let available = editValues.available ?? 0;
-      if (breakdown) {
-        available = (breakdown.good || 0) + (breakdown.fair || 0);
+      const breakdown = (editValues as Partial<DBEquipment> & {
+        breakdown?: Record<string, number>;
+      }).breakdown;
+      const quantity = editValues.quantity ?? 0;
+      if (!breakdown) {
+        toast.error('Condition breakdown is missing');
+        return;
       }
-      // Strip internal breakdown field, send clean payload
-      const { breakdown: _b, ...cleanValues } = editValues as any;
+      const breakdownTotal = Object.values(breakdown).reduce((sum, value) => sum + value, 0);
+      if (breakdownTotal !== quantity) {
+        toast.error('Condition breakdown must add up to the total quantity');
+        return;
+      }
       const res = await fetchWithAuth('/api/resources', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, ...cleanValues, available }),
+        body: JSON.stringify({
+          id,
+          category: editValues.category,
+          quantity,
+          location: editValues.location,
+          notes: editValues.notes,
+          goodQuantity: breakdown.good || 0,
+          fairQuantity: breakdown.fair || 0,
+          underRepairQuantity: breakdown.needs_repair || 0,
+          damagedQuantity: breakdown.damaged || 0,
+          unrepairableQuantity: breakdown.missing || 0,
+        }),
       });
       if (res.ok) {
         toast.success('Equipment updated');
         setEditingId(null);
         fetchEquipment();
+      } else {
+        const error = await res.json();
+        toast.error(error.error || 'Failed to update equipment');
       }
-    } catch (e) { toast.error('Failed to update'); }
+    } catch (e) { toast.error('Failed to update equipment'); }
   };
 
   // Resolve a traced request: update request status + optionally update item condition
@@ -544,19 +580,27 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
 
               if (isEditing) {
                 // Build initial breakdown from tracker data for reference
-                const editBreakdown = (editValues as any).breakdown as Record<string,number> | undefined;
+                const editBreakdown = (editValues as Partial<DBEquipment> & {
+                  breakdown?: Record<string, number>;
+                }).breakdown;
                 const bd = editBreakdown || {
-                  good: item.available,
-                  fair: 0,
-                  needs_repair: 0,
-                  damaged: 0,
-                  missing: 0,
+                  good: item.goodQuantity ?? item.available ?? item.quantity,
+                  fair: item.fairQuantity ?? 0,
+                  needs_repair: item.underRepairQuantity ?? 0,
+                  damaged: item.damagedQuantity ?? 0,
+                  missing: item.unrepairableQuantity ?? 0,
                 };
                 const totalQty = editValues.quantity ?? item.quantity;
                 const autoAvailable = (bd.good || 0) + (bd.fair || 0);
 
                 const updateBd = (key: string, val: number) => {
-                  setEditValues(p => ({ ...p, breakdown: { ...((p as any).breakdown || bd), [key]: Math.max(0, val) }, available: autoAvailable } as any));
+                  setEditValues(p => ({
+                    ...p,
+                    breakdown: {
+                      ...((p as Partial<DBEquipment> & { breakdown?: Record<string, number> }).breakdown || bd),
+                      [key]: Math.max(0, val),
+                    },
+                  }));
                 };
 
                 return (
@@ -706,7 +750,24 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                   {canEdit && (
                     <td className="py-3 pl-2 pr-4 text-right">
                       <div className="flex justify-end gap-1">
-                        <Button variant="ghost" size="sm" onClick={() => { setEditingId(item.id); setEditValues({ category: item.category, quantity: item.quantity, available: item.available, condition: item.condition, location: item.location || '', notes: item.notes || '' }); }} className="h-7 px-2 text-[#C41E3A] hover:bg-rose-50"><Edit2 className="w-3.5 h-3.5" /></Button>
+                        <Button variant="ghost" size="sm" onClick={() => {
+                          setEditingId(item.id);
+                          setEditValues({
+                            category: item.category,
+                            quantity: item.quantity,
+                            available: item.available,
+                            condition: item.condition,
+                            location: item.location || '',
+                            notes: item.notes || '',
+                            breakdown: {
+                              good: item.goodQuantity ?? item.available ?? item.quantity,
+                              fair: item.fairQuantity ?? 0,
+                              needs_repair: item.underRepairQuantity ?? 0,
+                              damaged: item.damagedQuantity ?? 0,
+                              missing: item.unrepairableQuantity ?? 0,
+                            },
+                          } as Partial<DBEquipment> & { breakdown: Record<string, number> });
+                        }} className="h-7 px-2 text-[#C41E3A] hover:bg-rose-50"><Edit2 className="w-3.5 h-3.5" /></Button>
                         {canAdd && (
                           <Button variant="ghost" size="sm" onClick={() => handleDelete(item.id, item.name)} className="h-7 px-2 text-red-400 hover:bg-red-50"><Trash2 className="w-3.5 h-3.5" /></Button>
                         )}

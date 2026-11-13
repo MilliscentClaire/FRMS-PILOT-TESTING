@@ -8,8 +8,10 @@ interface ReservationDetails {
   timeStart: string;
   timeEnd: string;
   purpose: string;
-  status: "approved" | "pending" | "rejected";
+  status: string;
   requester: string;
+  department?: string;
+  approvalStage?: string;
   attendees?: number;
   equipment?: string[];
   personnel?: string[];
@@ -20,11 +22,15 @@ interface ReservationDetailsModalProps {
   event: ReservationDetails | null;
   isOpen: boolean;
   onClose: () => void;
+  canReview?: boolean;
+  onOpenApprovals?: () => void;
 }
 
 export function ReservationDetailsModal({
   event,
   onClose,
+  canReview = false,
+  onOpenApprovals,
 }: ReservationDetailsModalProps) {
   // Handle Escape key press
   useEffect(() => {
@@ -61,11 +67,14 @@ export function ReservationDetailsModal({
   const getStatusStyle = (status: string) => {
     switch (status) {
       case "approved":
+      case "confirmed":
         return "bg-green-100 text-green-800 border-green-200";
       case "pending":
         return "bg-yellow-100 text-yellow-800 border-yellow-200";
       case "rejected":
         return "bg-red-100 text-red-800 border-red-200";
+      case "completed":
+        return "bg-violet-100 text-violet-800 border-violet-200";
       default:
         return "bg-gray-100 text-gray-800 border-gray-200";
     }
@@ -161,6 +170,22 @@ export function ReservationDetailsModal({
                 </label>
                 <p className="text-gray-900">{event.requester}</p>
               </div>
+              {event.department && (
+                <div>
+                  <label className="text-sm text-gray-600 block mb-1">
+                    Requesting Office / Department
+                  </label>
+                  <p className="text-gray-900">{event.department}</p>
+                </div>
+              )}
+              {event.approvalStage && event.status === "pending" && (
+                <div>
+                  <label className="text-sm text-gray-600 block mb-1">
+                    Current Approval Stage
+                  </label>
+                  <p className="text-gray-900">{event.approvalStage}</p>
+                </div>
+              )}
             </div>
           </div>
 
@@ -313,6 +338,14 @@ export function ReservationDetailsModal({
 
         {/* Footer */}
         <div className="sticky bottom-0 bg-white border-t border-gray-200 px-6 py-4 flex justify-end gap-3">
+          {canReview && onOpenApprovals && (
+            <button
+              onClick={onOpenApprovals}
+              className="px-4 py-2 bg-[#C41E3A] hover:bg-[#A01830] text-white rounded-lg transition-colors"
+            >
+              Review this request
+            </button>
+          )}
           <button
             onClick={onClose}
             className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition-colors"

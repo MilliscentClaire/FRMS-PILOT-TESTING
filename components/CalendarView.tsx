@@ -1,5 +1,6 @@
 import { fetchWithAuth } from "../lib/apiClient";
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Card,
   CardContent,
@@ -9,11 +10,16 @@ import {
 } from "./ui/card";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import {
   ChevronLeft,
   ChevronRight,
   Calendar as CalendarIcon,
   Clock,
+  AlertTriangle,
+  Building2,
+  Package,
+  CheckSquare,
 } from "lucide-react";
 import type { User } from "../App";
 import { ReservationDetailsModal } from "./ReservationDetailsModal";
@@ -28,20 +34,34 @@ type ViewMode = "week" | "month" | "threeDay";
 interface EventDetails {
   id: string;
   facility: string;
+  facilityType: string;
   date: Date;
   timeStart: string;
   timeEnd: string;
   purpose: string;
-  status: "approved" | "pending" | "rejected";
+  status: string;
   requester: string;
   attendees?: number;
   equipment?: string[];
   personnel?: string[];
   description?: string;
   department?: string;
+  activityType?: string;
+  approvalStage?: string;
+  needsMyApproval: boolean;
+  dates?: string;
+  dateTimes?: string;
+}
+
+interface FacilityAvailability {
+  id: string;
+  name: string;
+  type: string;
+  isAvailable: boolean;
 }
 
 export function CalendarView({ currentUser }: CalendarViewProps) {
+  const navigate = useNavigate();
   const [viewMode, setViewMode] = useState<ViewMode>("month");
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [currentMonth, setCurrentMonth] = useState<Date>(new Date());
@@ -49,11 +69,44 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [hoveredEventId, setHoveredEventId] = useState<string | null>(null);
   const [events, setEvents] = useState<EventDetails[]>([]);
+  const [facilities, setFacilities] = useState<FacilityAvailability[]>([]);
+  const [departmentFilter, setDepartmentFilter] = useState("all");
+  const [facilityTypeFilter, setFacilityTypeFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [staffNeededDates, setStaffNeededDates] = useState<
     { date: Date; eventName: string; facility: string; reservationId: string }[]
   >([]);
 
   const isStaff = currentUser.role === "staff";
+  const canReviewApprovals =
+    currentUser.role === "admin" ||
+    (currentUser.role === "faculty" && currentUser.subtype !== "advisor") ||
+    (currentUser.role === "staff" &&
+      ["accountant", "safety_officer", "venue_coordinator"].includes(currentUser.subtype || ""));
+
+  const canActOnStage = (stage: any): boolean => {
+    if (stage.status !== "pending") return false;
+    if (currentUser.role === "faculty" && currentUser.subtype !== "advisor") {
+      return stage.roleType === "initial-faculty";
+    }
+    if (currentUser.role === "staff") {
+      const roleTypesBySubtype: Record<string, string[]> = {
+        safety_officer: ["safety-officer"],
+        venue_coordinator: ["venue-coordinator"],
+        accountant: ["accountant", "accountant-revalidation"],
+      };
+      return roleTypesBySubtype[currentUser.subtype || ""]?.includes(stage.roleType) || false;
+    }
+    if (currentUser.role === "admin") {
+      if (currentUser.subtype === "vp_administration") {
+        return ["vp-admin", "final-admin-final"].includes(stage.roleType);
+      }
+      if (["gbmo", "sports_development_office"].includes(currentUser.subtype || "")) {
+        return ["final-admin", "sports-development-office"].includes(stage.roleType);
+      }
+    }
+    return false;
+  };
 
   useEffect(() => {
     fetchWithAuth("/api/bookings")
@@ -63,10 +116,9 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
           setEvents([]);
           return;
         }
-        const active = data.filter((b: any) => b.status !== "rejected");
         const mapped: EventDetails[] = [];
 
-        active.forEach((b: any) => {
+        data.forEach((b: any) => {
           // Use local time (getHours) not UTC so weekly grid slots match displayed hours
           const padHM = (h: number, m: number) =>
             String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0");
@@ -108,17 +160,26 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
             mapped.push({
               id: b.id,
               facility: b.facility?.name || "Unknown",
+              facilityType: b.facility?.type || "other",
               date: date,
               timeStart: timeStart,
               timeEnd: timeEnd,
               purpose: b.purpose,
-              status: b.status as "approved" | "pending" | "rejected",
+              status: b.status || "pending",
               requester: b.user?.name || "Unknown",
               attendees: b.expectedAttendees,
               department: b.user?.department || "",
               activityType: b.activityType || "student",
               description: b.programDetails || b.purpose,
               equipment: (() => {
+                if (Array.isArray(b.resourceRequests)) {
+                  return b.resourceRequests.map((request: any) => {
+                    const name = request.resource?.name || request.equipment?.name;
+                    return name
+                      ? `${name}${request.quantityRequested > 1 ? ` ×${request.quantityRequested}` : ""}`
+                      : null;
+                  }).filter(Boolean);
+                }
                 if (!b.equipmentNeeded) return [];
                 if (Array.isArray(b.equipmentNeeded)) return b.equipmentNeeded;
                 try {
@@ -129,6 +190,9 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                 }
               })(),
               personnel: (() => {
+                if (Array.isArray(b.personnel)) {
+                  return b.personnel.map((item: any) => item.role).filter(Boolean);
+                }
                 if (!b.personnelNeeded) return [];
                 if (Array.isArray(b.personnelNeeded)) return b.personnelNeeded;
                 try {
@@ -138,6 +202,8 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                   return [];
                 }
               })(),
+              approvalStage: b.workflowStages?.find((stage: any) => stage.status === "pending")?.stageName,
+              needsMyApproval: b.workflowStages?.some(canActOnStage) || false,
               dates: b.dates,
               dateTimes: b.dateTimes,
             });
@@ -146,6 +212,15 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
         setEvents(mapped);
       })
       .catch((err) => console.error("Failed to fetch calendar events:", err));
+  }, [currentUser.email, currentUser.role, currentUser.subtype]);
+
+  useEffect(() => {
+    fetchWithAuth("/api/facilities")
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data)) setFacilities(data);
+      })
+      .catch((err) => console.error("Failed to fetch facility availability:", err));
   }, []);
 
   useEffect(() => {
@@ -181,6 +256,42 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
       })
       .catch(() => {});
   }, [isStaff, currentUser.email]);
+
+  const departments = Array.from(
+    new Set(events.map((event) => event.department).filter((department): department is string => Boolean(department))),
+  ).sort((a, b) => a.localeCompare(b));
+  const facilityTypes = Array.from(
+    new Set(facilities.map((facility) => facility.type).filter(Boolean)),
+  ).sort((a, b) => a.localeCompare(b));
+  const visibleEvents = events.filter((event) => {
+    if (departmentFilter !== "all" && event.department !== departmentFilter) return false;
+    if (facilityTypeFilter !== "all" && event.facilityType !== facilityTypeFilter) return false;
+    if (statusFilter === "needs-action" && !event.needsMyApproval) return false;
+    if (statusFilter === "pending" && !["pending", "confirmed"].includes(event.status)) return false;
+    if (statusFilter === "approved" && !["approved", "confirmed"].includes(event.status)) return false;
+    if (statusFilter === "completed" && event.status !== "completed") return false;
+    if (statusFilter === "rejected" && event.status !== "rejected") return false;
+    return true;
+  });
+  const today = new Date();
+  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const nextWeek = new Date(startOfToday);
+  nextWeek.setDate(nextWeek.getDate() + 7);
+  const todayEventCount = visibleEvents.filter((event) => event.date.toDateString() === startOfToday.toDateString()).length;
+  const nextSevenDaysCount = visibleEvents.filter((event) => event.date >= startOfToday && event.date < nextWeek).length;
+  const pendingApprovalCount = visibleEvents.filter((event) => ["pending", "confirmed"].includes(event.status)).length;
+  const myActionCount = visibleEvents.filter((event) => event.needsMyApproval).length;
+  const availableFacilityCount = facilities.filter((facility) => facility.isAvailable).length;
+
+  const getEventColorClass = (event: EventDetails, isStaffNeeded = false) => {
+    if (event.status === "completed") return "bg-violet-600 hover:bg-violet-700";
+    if (event.status === "rejected" || event.status === "expired") return "bg-zinc-600 hover:bg-zinc-700";
+    if (event.needsMyApproval) return "bg-rose-600 hover:bg-rose-700";
+    if (isStaffNeeded) return "bg-yellow-400 hover:bg-yellow-500 !text-yellow-900 font-medium";
+    if (event.status === "approved" || event.status === "confirmed") return "bg-[#4CAF50] hover:bg-[#45a049]";
+    if (event.status === "pending") return "bg-[#2196F3] hover:bg-[#1e88e5]";
+    return "bg-gray-400 hover:bg-gray-500";
+  };
 
   const timeSlots = [
     "05:00",
@@ -257,21 +368,21 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
 
   // Check if a date has events
   const hasEvents = (date: Date): boolean => {
-    return events.some(
+    return visibleEvents.some(
       (event) => event.date.toDateString() === date.toDateString(),
     );
   };
 
   // Get events for a specific date
   const getEventsForDate = (date: Date) => {
-    return events.filter(
+    return visibleEvents.filter(
       (event) => event.date.toDateString() === date.toDateString(),
     );
   };
 
   // Get events for a specific date and time slot (HH:MM string comparison)
   const getEventForTimeSlot = (date: Date, timeSlot: string) => {
-    return events.find((event) => {
+    return visibleEvents.find((event) => {
       if (event.date.toDateString() !== date.toDateString()) return false;
       return event.timeStart <= timeSlot && event.timeEnd > timeSlot;
     });
@@ -341,9 +452,11 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl sm:text-2xl font-serif text-[#1e1b1e]">Interactive Calendar Dashboard</h2>
+          <h2 className="text-xl sm:text-2xl font-serif text-[#1e1b1e]">
+            {currentUser.name ? `Welcome, ${currentUser.name}` : "Facility Calendar"}
+          </h2>
           <p className="text-gray-500 text-xs sm:text-sm mt-0.5">
-            Real-time campus venue availability, confirmed schedules, and incoming pending approvals
+            Your at-a-glance view of campus schedules, availability, and approval activity
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -357,6 +470,130 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
           </Badge>
         </div>
       </div>
+
+      {/* At-a-glance schedule and approval overview */}
+      <div className="grid grid-cols-2 xl:grid-cols-5 gap-3">
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Events Today</CardDescription>
+            <CardTitle className="text-2xl">{todayEventCount}</CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0 text-xs text-gray-500">On the selected filters</CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Next 7 Days</CardDescription>
+            <CardTitle className="text-2xl">{nextSevenDaysCount}</CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0 text-xs text-gray-500">Upcoming reservations</CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Pending Approval</CardDescription>
+            <CardTitle className="text-2xl text-amber-600">{pendingApprovalCount}</CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0 text-xs text-gray-500">Requests in the approval workflow</CardContent>
+        </Card>
+        <Card className={myActionCount > 0 ? "border-rose-300 bg-rose-50" : undefined}>
+          <CardHeader className="pb-2">
+            <CardDescription>{canReviewApprovals ? "Needs Your Review" : "Approval Bottlenecks"}</CardDescription>
+            <CardTitle className={`text-2xl ${myActionCount > 0 ? "text-rose-700" : "text-gray-900"}`}>
+              {canReviewApprovals ? myActionCount : pendingApprovalCount}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0 text-xs text-gray-600">
+            {canReviewApprovals ? "Pending at a stage you can review" : "Waiting on an approver"}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Facilities Available</CardDescription>
+            <CardTitle className="text-2xl">{availableFacilityCount} / {facilities.length}</CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0 text-xs text-gray-500">Current facility availability</CardContent>
+        </Card>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {canReviewApprovals && (
+          <Button variant="outline" onClick={() => navigate("/approvals")}>
+            <CheckSquare className="w-4 h-4 mr-2" />
+            Open Approval List
+            {myActionCount > 0 && (
+              <Badge className="ml-2 bg-rose-600 text-white">{myActionCount}</Badge>
+            )}
+          </Button>
+        )}
+        {currentUser.role === "admin" && currentUser.subtype === "gbmo" && (
+          <Button variant="outline" onClick={() => navigate("/facilities")}>
+            <Building2 className="w-4 h-4 mr-2" />
+            Facility Management
+          </Button>
+        )}
+        {(currentUser.role === "admin" ||
+          (currentUser.role === "staff" && ["technical", "ict_head", "gbmo"].includes(currentUser.subtype || ""))) && (
+          <Button variant="outline" onClick={() => navigate("/resource-calendar")}>
+            <Package className="w-4 h-4 mr-2" />
+            Resource Tracking
+          </Button>
+        )}
+      </div>
+
+      {/* Calendar filters */}
+      <Card>
+        <CardContent className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-5">
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-gray-600" htmlFor="calendar-department-filter">
+              Office / Department
+            </label>
+            <Select value={departmentFilter} onValueChange={setDepartmentFilter}>
+              <SelectTrigger id="calendar-department-filter">
+                <SelectValue placeholder="All offices / departments" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All offices / departments</SelectItem>
+                {departments.map((department) => (
+                  <SelectItem key={department} value={department}>{department}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-gray-600" htmlFor="calendar-facility-type-filter">
+              Facility Type
+            </label>
+            <Select value={facilityTypeFilter} onValueChange={setFacilityTypeFilter}>
+              <SelectTrigger id="calendar-facility-type-filter">
+                <SelectValue placeholder="All facility types" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All facility types</SelectItem>
+                {facilityTypes.map((type) => (
+                  <SelectItem key={type} value={type}>{type.replace(/^\w/, (letter) => letter.toUpperCase())}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-gray-600" htmlFor="calendar-status-filter">
+              Approval Status
+            </label>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger id="calendar-status-filter">
+                <SelectValue placeholder="All statuses" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All statuses</SelectItem>
+                <SelectItem value="needs-action">Needs my action</SelectItem>
+                <SelectItem value="pending">Pending approval</SelectItem>
+                <SelectItem value="approved">Approved</SelectItem>
+                <SelectItem value="completed">Completed</SelectItem>
+                <SelectItem value="rejected">Rejected</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Main Calendar Card */}
       <Card className="border-rose-950/10 shadow-sm shadow-rose-900/5 bg-white/95 backdrop-blur">
@@ -498,30 +735,11 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                             {event &&
                               isEventStart(event, timeSlot) &&
                               (() => {
-                                const now = new Date();
-                                const [endHour, endMinute] =
-                                  event.timeEnd.split(":");
-                                const endDate = new Date(event.date);
-                                endDate.setHours(
-                                  parseInt(endHour) || 0,
-                                  parseInt(endMinute) || 0,
-                                  0,
-                                  0,
-                                );
-                                const isPast = endDate < now;
-                                const bgColorClass = isPast
-                                  ? "bg-gray-400 hover:bg-gray-500"
-                                  : event.status === "approved"
-                                    ? "bg-[#4CAF50] hover:bg-[#45a049]"
-                                    : event.status === "rejected"
-                                      ? "bg-zinc-600 hover:bg-zinc-700"
-                                      : "bg-[#2196F3] hover:bg-[#1e88e5]";
-
                                 return (
                                   <div
                                     role="button"
                                     tabIndex={0}
-                                    className={`absolute inset-0 ${bgColorClass} text-white p-2 rounded-sm overflow-hidden m-0.5 cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2`}
+                                    className={`absolute inset-0 ${getEventColorClass(event)} text-white p-2 rounded-sm overflow-hidden m-0.5 cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2`}
                                     style={{
                                       height: `${getEventSpan(event) * 60 - 2}px`,
                                       zIndex: 10,
@@ -541,9 +759,12 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                                         setIsModalOpen(true);
                                       }
                                     }}
-                                    aria-label={`View details for ${event.purpose} at ${event.facility}`}
+                                    aria-label={`View details for ${event.purpose} at ${event.facility}, ${event.status}${event.needsMyApproval ? ", needs your review" : ""}`}
                                   >
                                     <p className="text-xs truncate">
+                                      {event.needsMyApproval && (
+                                        <AlertTriangle className="w-3 h-3 inline mr-1" aria-label="Needs your review" />
+                                      )}
                                       {event.purpose}
                                     </p>
                                     <p className="text-[10px] opacity-90 mt-1">
@@ -562,6 +783,11 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                                       timeStart={event.timeStart}
                                       timeEnd={event.timeEnd}
                                       requester={event.requester}
+                                      department={event.department}
+                                      status={event.status}
+                                      equipment={event.equipment}
+                                      approvalStage={event.approvalStage}
+                                      needsMyApproval={event.needsMyApproval}
                                       isVisible={hoveredEventId === event.id}
                                     />
                                   </div>
@@ -656,17 +882,6 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                       <div className="flex-1 flex flex-col gap-0.5 px-0.5 pb-1">
                         {dayHasEvents &&
                           dayEvents.slice(0, 3).map((event, eventIndex) => {
-                            const now = new Date();
-                            const [endHour, endMinute] =
-                              event.timeEnd.split(":");
-                            const endDate = new Date(event.date);
-                            endDate.setHours(
-                              parseInt(endHour) || 0,
-                              parseInt(endMinute) || 0,
-                              0,
-                              0,
-                            );
-                            const isPast = endDate < now;
                             const isThisEventNeeded =
                               isStaff &&
                               staffNeededToday.some(
@@ -680,19 +895,10 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                                   setSelectedEvent(event);
                                   setIsModalOpen(true);
                                 }}
-                                className={`${
-                                  isPast
-                                    ? "bg-gray-400 hover:bg-gray-500"
-                                    : isThisEventNeeded
-                                      ? "bg-yellow-400 hover:bg-yellow-500 !text-yellow-900 font-medium"
-                                      : event.status === "approved"
-                                        ? "bg-[#4CAF50] hover:bg-[#45a049]"
-                                        : event.status === "rejected"
-                                          ? "bg-zinc-600 hover:bg-zinc-700"
-                                          : "bg-[#2196F3] hover:bg-[#1e88e5]"
-                                } cursor-pointer text-white text-[10px] px-1.5 py-0.5 rounded-sm truncate transition-colors w-full`}
-                                title={`${event.purpose} - ${event.facility}${isThisEventNeeded ? " (You are needed!)" : isPast ? " (Past)" : ""}`}
+                                className={`${getEventColorClass(event, isThisEventNeeded)} cursor-pointer text-white text-[10px] px-1.5 py-0.5 rounded-sm truncate transition-colors w-full`}
+                                title={`${event.purpose} - ${event.facility} - ${event.status}${event.department ? ` - ${event.department}` : ""}${event.equipment?.length ? ` - Resources: ${event.equipment.join(", ")}` : ""}${event.needsMyApproval ? " - Needs your review" : ""}${isThisEventNeeded ? " - You are needed" : ""}`}
                               >
+                                {event.needsMyApproval && <span className="font-bold mr-1">!</span>}
                                 {event.facility} - {event.purpose}
                               </div>
                             );
@@ -710,7 +916,7 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
               </div>
 
               {/* Legend */}
-              <div className="flex items-center gap-6 mt-6 flex-wrap">
+              <div className="flex items-center gap-4 mt-6 flex-wrap">
                 <div className="flex items-center gap-2">
                   <div className="w-5 h-5 bg-green-600 rounded"></div>
                   <span className="text-sm text-gray-600">Approved</span>
@@ -718,6 +924,20 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                 <div className="flex items-center gap-2">
                   <div className="w-5 h-5 bg-[#2196F3] rounded"></div>
                   <span className="text-sm text-gray-600">Pending</span>
+                </div>
+                {canReviewApprovals && (
+                  <div className="flex items-center gap-2">
+                    <div className="w-5 h-5 bg-rose-600 rounded"></div>
+                    <span className="text-sm text-gray-600">Needs your review</span>
+                  </div>
+                )}
+                <div className="flex items-center gap-2">
+                  <div className="w-5 h-5 bg-violet-600 rounded"></div>
+                  <span className="text-sm text-gray-600">Completed</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="w-5 h-5 bg-zinc-600 rounded"></div>
+                  <span className="text-sm text-gray-600">Rejected / expired</span>
                 </div>
                 {isStaff && (
                   <div className="flex items-center gap-2">
@@ -727,10 +947,6 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                     </span>
                   </div>
                 )}
-                <div className="flex items-center gap-2">
-                  <div className="w-5 h-5 bg-gray-400 rounded"></div>
-                  <span className="text-sm text-gray-600">Past</span>
-                </div>
                 <div className="flex items-center gap-2">
                   <div className="w-5 h-5 bg-white border border-gray-300 rounded"></div>
                   <span className="text-sm text-gray-600">Available</span>
@@ -745,35 +961,41 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
       <Card className="border-rose-950/10 shadow-sm shadow-rose-900/5 bg-white/95 backdrop-blur">
         <CardHeader>
           <CardTitle>Upcoming Reservations</CardTitle>
-          <CardDescription>All scheduled facility reservations</CardDescription>
+          <CardDescription>Upcoming events matching the selected calendar filters</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="space-y-3">
-            {events
+            {visibleEvents
               .filter((event) => {
                 const today = new Date();
                 today.setHours(0, 0, 0, 0);
                 return event.date >= today;
               })
               .sort((a, b) => a.date.getTime() - b.date.getTime())
-              .map((event) => (
+              .slice(0, 12)
+              .map((event, index) => (
                 <div
-                  key={event.id}
-                  className="flex items-start justify-between p-4 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
+                  key={`${event.id}-${event.date.toISOString()}-${index}`}
+                  className="flex flex-wrap items-start justify-between gap-3 p-4 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
                 >
                   <div className="flex-1">
                     <div className="flex items-center gap-3 mb-2">
                       <h4>{event.purpose}</h4>
                       <Badge
-                        variant={
-                          event.status === "approved" ? "default" : "secondary"
-                        }
+                        variant="secondary"
                         className={
-                          event.status === "approved"
+                          event.status === "approved" || event.status === "confirmed"
                             ? "bg-green-100 text-green-800 hover:bg-green-100"
-                            : "bg-yellow-100 text-yellow-800 hover:bg-yellow-100"
+                            : event.status === "completed"
+                              ? "bg-violet-100 text-violet-800 hover:bg-violet-100"
+                              : event.status === "rejected" || event.status === "expired"
+                                ? "bg-zinc-100 text-zinc-800 hover:bg-zinc-100"
+                                : event.needsMyApproval
+                                  ? "bg-rose-100 text-rose-800 hover:bg-rose-100"
+                                  : "bg-blue-100 text-blue-800 hover:bg-blue-100"
                         }
                       >
+                        {event.needsMyApproval && <AlertTriangle className="w-3 h-3 mr-1" />}
                         {event.status.charAt(0).toUpperCase() +
                           event.status.slice(1)}
                       </Badge>
@@ -798,10 +1020,26 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                         </span>
                       </div>
                       <div className="text-gray-500">{event.facility}</div>
+                      {event.department && <div className="text-gray-500">{event.department}</div>}
                     </div>
                   </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setSelectedEvent(event);
+                      setIsModalOpen(true);
+                    }}
+                  >
+                    Quick view
+                  </Button>
                 </div>
               ))}
+            {visibleEvents.filter((event) => event.date >= startOfToday).length === 0 && (
+              <p className="text-sm text-gray-500 py-4 text-center">
+                No upcoming reservations match these filters.
+              </p>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -812,6 +1050,8 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
           event={selectedEvent}
           isOpen={isModalOpen}
           onClose={() => setIsModalOpen(false)}
+          canReview={canReviewApprovals && selectedEvent.needsMyApproval}
+          onOpenApprovals={() => navigate(`/approvals?reservationId=${encodeURIComponent(selectedEvent.id)}`)}
         />
       )}
     </div>

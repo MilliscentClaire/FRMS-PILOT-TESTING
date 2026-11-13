@@ -120,6 +120,13 @@ export const finalAdministrator: ApproverInfo = {
   email: "admin.gbmo@unc.edu.ph",
 };
 
+export const sportsDevelopmentOffice: ApproverInfo = {
+  id: "admin-sports-development-office",
+  name: "Sports Development Office",
+  role: "Co-Approver",
+  email: "admin.sportsdev@unc.edu.ph",
+};
+
 // Get approver for Stage 1 based on requesting department
 export function getStage1Approver(requestingDept: string): ApproverInfo | null {
   return departmentHeads[requestingDept] || null;
@@ -138,7 +145,10 @@ export function getStage2Approver(facility: string): ApproverInfo {
 }
 
 // Get approver for Stage 3 (always the same)
-export function getStage3Approver(): ApproverInfo {
+export function getStage3Approver(facility?: string): ApproverInfo {
+  if (facility?.toLowerCase().includes("sports palace")) {
+    return sportsDevelopmentOffice;
+  }
   return finalAdministrator;
 }
 
@@ -150,6 +160,6 @@ export function getApproversForRequest(
   return {
     stage1: getStage1Approver(requestingDept),
     stage2: getStage2Approver(facility),
-    stage3: getStage3Approver(),
+    stage3: getStage3Approver(facility),
   };
 }

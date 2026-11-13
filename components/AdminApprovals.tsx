@@ -1,5 +1,6 @@
 import { fetchWithAuth } from "../lib/apiClient";
 import { useState, useEffect } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Card,
   CardContent,
@@ -55,6 +56,8 @@ interface AdminApprovalsProps {
 }
 
 export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const focusedReservationId = searchParams.get("reservationId");
   const [requests, setRequests] = useState<any[]>([]);
   const [selectedRequest, setSelectedRequest] = useState<any | null>(null);
   const [showApproveDialog, setShowApproveDialog] = useState(false);
@@ -95,14 +98,30 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
   }, []);
 
   const isVPAdmin = currentUser.subtype === "vp_administration";
-  const isGBMO = currentUser.subtype === "gbmo" || !currentUser.subtype; // fallback for unset admin
+  const isSportsDevelopmentOffice =
+    currentUser.role === "admin" && currentUser.subtype === "sports_development_office";
+  const isGBMO =
+    currentUser.subtype === "gbmo" ||
+    isSportsDevelopmentOffice ||
+    !currentUser.subtype; // fallback for unset admin
   const isAccountantStaff =
     currentUser.role === "staff" && currentUser.subtype === "accountant";
 
   const filteredRequests = requests.filter((r) => {
+    if (focusedReservationId && r.id !== focusedReservationId) return false;
     if (isAccountantStaff) {
       // Accountant only sees requests with an 'accountant' workflow stage (guests/external)
       return r.workflowStages?.some((s: any) => s.roleType === "accountant");
+    }
+    if (isSportsDevelopmentOffice) {
+      return (
+        r.facility?.name === "Sports Palace" ||
+        r.workflowStages?.some(
+          (s: any) =>
+            s.roleType === "sports-development-office" ||
+            (s.stageName || "").toLowerCase().includes("sports palace")
+        )
+      );
     }
     return true;
   });
@@ -144,11 +163,17 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
         stages.find((s: any) => s.roleType === "accountant")
       );
     }
-    // GBMO approves final-admin stages
+    // GBMO and Sports Development Office co-approve the final Sports Palace gate
     return (
       stages.find(
-        (s: any) => s.roleType === "final-admin" && s.status === "pending",
-      ) || stages.find((s: any) => s.roleType === "final-admin")
+        (s: any) =>
+          (s.roleType === "final-admin" || s.roleType === "sports-development-office") &&
+          s.status === "pending",
+      ) ||
+      stages.find(
+        (s: any) =>
+          s.roleType === "final-admin" || s.roleType === "sports-development-office",
+      )
     );
   };
 
@@ -173,7 +198,10 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
       );
     }
     if (isGBMO) {
-      return pendingStages.some((s: any) => s.roleType === "final-admin");
+      return pendingStages.some(
+        (s: any) =>
+          s.roleType === "final-admin" || s.roleType === "sports-development-office",
+      );
     }
     return false;
   };
@@ -934,6 +962,15 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
               : " GBMO — you approve the initial final stage of all facility requests"}
         </p>
       </div>
+
+      {focusedReservationId && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3">
+          <p className="text-sm text-rose-900">Showing the reservation opened from the calendar.</p>
+          <Button variant="outline" size="sm" onClick={() => setSearchParams({})}>
+            Show all approval requests
+          </Button>
+        </div>
+      )}
 
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
