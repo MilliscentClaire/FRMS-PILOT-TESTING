@@ -146,9 +146,6 @@ model Resource {
   notes       String?
   managedBy   String   @default("gbmo") // 'gbmo' | 'ict'
   minStockAlert Int?   // alert threshold (low stock warning)
-  damagedQuantity      Int   @default(0)
-  underRepairQuantity  Int   @default(0)
-  unrepairableQuantity Int   @default(0)
   rentalFee   Float    @default(0)
   lastMaintained DateTime?
   createdAt   DateTime @default(now())
