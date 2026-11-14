@@ -7,7 +7,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "mysql"
   url      = env("DATABASE_URL")
 }
 
@@ -52,9 +52,9 @@ model Facility {
   type        String        // 'sports', 'events', 'academic'
   capacity    Int           @default(0)
   isAvailable Boolean       @default(true)
-  description String?
-  amenities   String?
-  bundledResources String?
+  description String?       @db.Text
+  amenities   String?       @db.Text
+  bundledResources String?  @db.Text
   rentalFee   Float         @default(0)
   imageUrl    String?
   createdAt   DateTime      @default(now())

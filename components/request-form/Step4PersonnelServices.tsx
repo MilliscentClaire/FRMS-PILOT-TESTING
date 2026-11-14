@@ -1,3 +1,5 @@
+import { Label } from "../ui/label";
+import { Checkbox } from "../ui/checkbox";
 import { personnelServices } from "./constants";
 
 interface Step4Props {

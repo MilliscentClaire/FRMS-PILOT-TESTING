@@ -271,10 +271,15 @@
 }
 
 /* ═══════════════════════════════════════════════
-   SMOOTH TRANSITIONS
+   SMOOTH TRANSITIONS & TOAST NOTIFICATIONS
 ═══════════════════════════════════════════════ */
 @layer utilities {
   .transition-smooth {
     transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
   }
+}
+
+[data-sonner-toast] [data-description] {
+  color: #000000 !important;
+  opacity: 1 !important;
 }

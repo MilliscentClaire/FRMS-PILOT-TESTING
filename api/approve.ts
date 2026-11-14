@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { PrismaClient } from '@prisma/client';
 import { verifyToken } from '../lib/auth.js';
+import { isSameDepartment } from '../lib/departmentUtils.js';
 
 const prisma = new PrismaClient();
 
@@ -41,6 +42,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const reservation = stage.reservation;
     const allStages = reservation.workflowStages;
+    const requesterDept = reservation.user?.department || reservation.requestingOrg || '';
+
+    // Enforce same-department scoping for Dean / Department Head (initial-faculty) stage
+    const stageNameLower = (stage.stageName || '').toLowerCase();
+    const isFacultyStage =
+      stage.roleType === 'initial-faculty' ||
+      stageNameLower.includes('dean') ||
+      stageNameLower.includes('department head');
+    if (isFacultyStage) {
+      const actorEmail = req.body.userEmail || (tokenUser as any).email;
+      const actor = actorEmail
+        ? await prisma.user.findUnique({ where: { email: actorEmail } })
+        : null;
+      if (actor && actor.role !== 'admin') {
+        const approverDept = (actor as any).endorsedByDepartment || actor.department || '';
+        if (!isSameDepartment(approverDept, requesterDept)) {
+          return res.status(403).json({
+            error: 'Department Head approval conflict: You can only approve or decline requests from users in your own department.',
+          });
+        }
+      }
+    }
 
     // VP LOCK: Block VP from approving if Stage 6 (accountant-revalidation) is not yet done
     if (action === 'approve' && stage.roleType === 'vp-admin') {
@@ -81,7 +104,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           });
 
           // Notify the next approver
-          const nextApprovers = await findApproversByStage(nextStage);
+          const nextApprovers = await findApproversByStage(nextStage, requesterDept);
           for (const approver of nextApprovers) {
             await prisma.notification.create({
               data: {
@@ -219,7 +242,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 }
 
 // Helper: find approver users based on stage info using subtype
-async function findApproversByStage(stage: any) {
+async function findApproversByStage(stage: any, requesterDept = '') {
   const name = (stage.stageName || '').toLowerCase();
   const roleType = (stage.roleType || '').toLowerCase();
 
@@ -230,7 +253,12 @@ async function findApproversByStage(stage: any) {
 
   // Stage 2: Dean / Department Head (faculty)
   if (roleType === 'initial-faculty' || name.includes('dean') || name.includes('department head') || name.includes('sac')) {
-    return prisma.user.findMany({ where: { role: 'faculty' } });
+    const facultyUsers = await prisma.user.findMany({ where: { role: 'faculty' } });
+    return facultyUsers.filter((u: any) => {
+      if (u.subtype === 'advisor') return false;
+      if (!requesterDept) return true;
+      return isSameDepartment(u.endorsedByDepartment || u.department, requesterDept);
+    });
   }
 
   // Stage 3: Venue Coordinator (GBMO Staff)

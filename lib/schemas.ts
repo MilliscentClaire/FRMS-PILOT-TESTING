@@ -11,6 +11,7 @@ export const loginSchema = z.object({
 export const createBookingSchema = z.object({
   purpose: z.string().min(1, 'Purpose is required'),
   activityType: z.string().optional(),
+  requestingOrg: z.string().optional(),
   expectedAttendees: z.union([z.number(), z.string()]).optional(),
   suspendClasses: z.boolean().optional(),
   timeStart: z.string(),

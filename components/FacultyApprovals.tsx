@@ -1,4 +1,5 @@
 import { fetchWithAuth } from "../lib/apiClient";
+import { isSameDepartment, getRequesterDepartment } from "../lib/departmentUtils";
 import { useState, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -117,25 +118,28 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
     }
     // NSTP Coordinator
     if ((currentUser.department || "").toUpperCase().includes("NSTP")) {
-      const nstpStage = stages.find(
+      return stages.find(
         (s: any) =>
           (requirePending ? s.status === "pending" : true) &&
           (s.roleType === "nstp-coordinator" || s.roleType === "resource-nstp" || s.stageName.toLowerCase().includes("nstp")),
       );
-      if (nstpStage) return nstpStage;
     }
     // ICT Head / ICT Director
     if (isIctHead) {
-      const ictStage = stages.find(
+      return stages.find(
         (s: any) =>
           (requirePending ? s.status === "pending" : true) &&
           (s.roleType === "ict-director" ||
             s.roleType === "resource-ict" ||
             s.stageName.toLowerCase().includes("ict")),
       );
-      if (ictStage) return ictStage;
     }
-    // Faculty: matches initial-faculty Stage 1 or Stage 2
+    // Faculty / Dean / Department Head: must belong to the same department as the requester
+    const approverDept = currentUser.endorsedByDepartment || currentUser.department;
+    const requesterDept = getRequesterDepartment(request);
+    if (!isSameDepartment(approverDept, requesterDept)) {
+      return undefined;
+    }
     return stages.find(
       (s: any) =>
         (requirePending ? s.status === "pending" : true) &&
@@ -205,7 +209,8 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
         toast.success(`Request approved!`);
         fetchBookings();
       } else {
-        toast.error("Failed to approve request");
+        const errData = await response.json().catch(() => ({}));
+        toast.error(errData.error || "Failed to approve request");
       }
     } catch (e) {
       toast.error("Network error");
@@ -243,7 +248,8 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
         toast.error(`Request rejected`);
         fetchBookings();
       } else {
-        toast.error("Failed to reject request");
+        const errData = await response.json().catch(() => ({}));
+        toast.error(errData.error || "Failed to reject request");
       }
     } catch (e) {
       toast.error("Network error");

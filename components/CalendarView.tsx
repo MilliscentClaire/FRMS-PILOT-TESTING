@@ -1,4 +1,5 @@
 import { fetchWithAuth } from "../lib/apiClient";
+import { isSameDepartment, getRequesterDepartment } from "../lib/departmentUtils";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -84,10 +85,12 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
     (currentUser.role === "staff" &&
       ["accountant", "safety_officer", "venue_coordinator"].includes(currentUser.subtype || ""));
 
-  const canActOnStage = (stage: any): boolean => {
+  const canActOnStage = (stage: any, booking?: any): boolean => {
     if (stage.status !== "pending") return false;
     if (currentUser.role === "faculty" && currentUser.subtype !== "advisor") {
-      return stage.roleType === "initial-faculty";
+      const approverDept = currentUser.endorsedByDepartment || currentUser.department;
+      const requesterDept = getRequesterDepartment(booking);
+      return stage.roleType === "initial-faculty" && isSameDepartment(approverDept, requesterDept);
     }
     if (currentUser.role === "staff") {
       const roleTypesBySubtype: Record<string, string[]> = {
@@ -203,7 +206,7 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                 }
               })(),
               approvalStage: b.workflowStages?.find((stage: any) => stage.status === "pending")?.stageName,
-              needsMyApproval: b.workflowStages?.some(canActOnStage) || false,
+              needsMyApproval: b.workflowStages?.some((stage: any) => canActOnStage(stage, b)) || false,
               dates: b.dates,
               dateTimes: b.dateTimes,
             });
@@ -212,7 +215,7 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
         setEvents(mapped);
       })
       .catch((err) => console.error("Failed to fetch calendar events:", err));
-  }, [currentUser.email, currentUser.role, currentUser.subtype]);
+  }, [currentUser.email, currentUser.role, currentUser.subtype, currentUser.department, currentUser.endorsedByDepartment]);
 
   useEffect(() => {
     fetchWithAuth("/api/facilities")

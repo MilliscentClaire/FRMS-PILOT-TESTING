@@ -807,10 +807,12 @@ app.post('/api/bookings', async (req, res) => {
     }));
 
     // Create the reservation
+    const requesterDept = user.department || req.body.requestingOrg || null;
     const reservation = await prisma.reservation.create({
       data: {
         purpose,
         activityType: activityType || 'student',
+        requestingOrg: req.body.requestingOrg || user.department || null,
         expectedAttendees: parseInt(expectedAttendees) || 0,
         suspendClasses: suspendClasses || false,
         timeStart: new Date(timeStart),
@@ -881,7 +883,7 @@ app.post('/api/bookings', async (req, res) => {
     // Notify ALL approving offices simultaneously upon submission
     const allApproverIds = new Set();
     for (const stage of reservation.workflowStages) {
-      const approverUsers = await findApproversByStage(stage);
+      const approverUsers = await findApproversByStage(stage, requesterDept);
       for (const approver of approverUsers) {
         if (!allApproverIds.has(approver.id)) {
           allApproverIds.add(approver.id);
@@ -1026,6 +1028,25 @@ app.post('/api/approve', async (req, res) => {
 
     const reservation = stage.reservation;
     const allStages = reservation.workflowStages;
+    const requesterDept = reservation.user?.department || reservation.requestingOrg || '';
+
+    // Enforce same-department scoping for Dean / Department Head (initial-faculty) stage
+    const stageNameLower = (stage.stageName || '').toLowerCase();
+    const isFacultyStage =
+      stage.roleType === 'initial-faculty' ||
+      stageNameLower.includes('dean') ||
+      stageNameLower.includes('department head');
+    if (isFacultyStage) {
+      const actor = await prisma.user.findUnique({ where: { email: userEmail } });
+      if (actor && actor.role !== 'admin') {
+        const approverDept = actor.endorsedByDepartment || actor.department || '';
+        if (!isSameDepartment(approverDept, requesterDept)) {
+          return res.status(403).json({
+            error: 'Department Head approval conflict: You can only approve or decline requests from users in your own department.',
+          });
+        }
+      }
+    }
 
     if (action === 'approve') {
       await prisma.workflowStage.update({
@@ -1049,7 +1070,7 @@ app.post('/api/approve', async (req, res) => {
           });
 
           // Notify the next approver
-          const nextApprovers = await findApproversByStage(nextStage);
+          const nextApprovers = await findApproversByStage(nextStage, requesterDept);
           for (const approver of nextApprovers) {
             await prisma.notification.create({
               data: {
@@ -1920,9 +1941,35 @@ app.delete('/api/users', async (req, res) => {
 });
 
 // ============================================================
-// HELPER: Find approver users by stage info (subtype-aware)
+// HELPER: Department normalization & Find approver users by stage info
 // ============================================================
-async function findApproversByStage(stage) {
+function normalizeDepartment(dept) {
+  if (!dept) return '';
+  const d = String(dept).trim().toLowerCase();
+  if (!d) return '';
+  if (d.includes('computer') || d.includes('information science') || d.includes('scis') || d === 'ccs') return 'scis';
+  if (d.includes('business') || d.includes('accountancy') || d.includes('sba') || d === 'cba') return 'sba';
+  if (d.includes('engineering') || d.includes('architecture') || d.includes('cea')) return 'cea';
+  if (d.includes('arts and sciences') || d.includes('social and natural') || d.includes('ssns') || d === 'cas') return 'ssns';
+  if (d.includes('nursing') || d.includes('allied health') || d.includes('snahs') || d === 'con') return 'snahs';
+  if (d.includes('criminal justice') || d.includes('criminology') || d.includes('ccje')) return 'ccje';
+  if (d.includes('teacher education') || d.includes('college of education') || d.includes('school of education') || d.includes('sted') || d === 'coed' || d === 'education') return 'sted';
+  if (d.includes('school of law') || d.includes('college of law') || d === 'law') return 'law';
+  if (d.includes('elementary')) return 'elementary';
+  if (d.includes('junior high') || d === 'jhs') return 'jhs';
+  if (d.includes('senior high') || d === 'shs') return 'shs';
+  if (d.includes('student affairs') || d === 'osa') return 'osa';
+  return d;
+}
+
+function isSameDepartment(deptA, deptB) {
+  const normA = normalizeDepartment(deptA);
+  const normB = normalizeDepartment(deptB);
+  if (!normA || !normB) return false;
+  return normA === normB;
+}
+
+async function findApproversByStage(stage, requesterDept = '') {
   const name = (stage.stageName || '').toLowerCase();
   const roleType = (stage.roleType || '').toLowerCase();
 
@@ -1944,7 +1991,12 @@ async function findApproversByStage(stage) {
     return prisma.user.findMany({ where: { department: { contains: 'NSTP' } } });
   }
   if (name.includes('student activities') || name.includes('sac') || name.includes('department head') || name.includes('dean') || roleType === 'initial-faculty') {
-    return prisma.user.findMany({ where: { role: 'faculty' } });
+    const facultyUsers = await prisma.user.findMany({ where: { role: 'faculty' } });
+    return facultyUsers.filter((u) => {
+      if (u.subtype === 'advisor') return false;
+      if (!requesterDept) return true;
+      return isSameDepartment(u.endorsedByDepartment || u.department, requesterDept);
+    });
   }
   if (name.includes('vp') || name.includes('vice president') || name.includes('vp for administration') || roleType === 'vp-admin') {
     return prisma.user.findMany({ where: { role: 'admin', subtype: 'vp_administration' } });

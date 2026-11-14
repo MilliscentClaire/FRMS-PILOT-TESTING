@@ -5,7 +5,6 @@
 import { Label } from "../ui/label";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
-import { Lock } from "lucide-react";
 import {
   physicalResources,
   quantityResources,
@@ -191,8 +190,8 @@ function ResourceRow({
           {label}
         </label>
         {isLocked && (
-          <span className="ml-2 inline-flex items-center gap-1 text-xs font-semibold text-gray-500 bg-gray-100 border border-gray-200 px-1.5 py-0.5 rounded">
-            <Lock className="w-2.5 h-2.5" /> Included with venue
+          <span className="ml-2 inline-flex items-center text-xs font-semibold text-gray-500 bg-gray-100 border border-gray-200 px-1.5 py-0.5 rounded">
+            Included with venue
           </span>
         )}
         {!isLocked && availableQty !== undefined && (
@@ -320,7 +319,6 @@ export function Step3ResourcesEquipment({
         <div className="bg-gradient-to-r from-rose-50/90 via-amber-50/60 to-white border border-rose-200/70 rounded-xl p-4 shadow-xs space-y-2.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="text-lg">🏛️</span>
               <h4 className="font-semibold text-sm text-[#C41E3A]">
                 Permanent Venue Inclusions ({facilityBundled.name})
               </h4>
@@ -336,9 +334,9 @@ export function Step3ResourcesEquipment({
             {facilityBundled.bundledList.map((item, idx) => (
               <span
                 key={idx}
-                className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 bg-white border border-rose-200/80 text-gray-800 rounded-md font-medium shadow-2xs"
+                className="inline-flex items-center text-xs px-2.5 py-1 bg-white border border-rose-200/80 text-gray-800 rounded-md font-medium shadow-2xs"
               >
-                <Lock className="w-3 h-3 text-[#C41E3A]" /> {item}
+                {item}
               </span>
             ))}
           </div>

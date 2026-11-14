@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { PrismaClient } from '@prisma/client';
 import { verifyToken } from '../lib/auth.js';
 import { createBookingSchema } from '../lib/schemas.js';
+import { isSameDepartment } from '../lib/departmentUtils.js';
 
 const prisma = new PrismaClient();
 
@@ -164,10 +165,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         s.stageOrder = idx + 1;
       });
 
+      const requesterDept = user.department || (parsed.data as any).requestingOrg || null;
       const reservation = await prisma.reservation.create({
         data: {
           purpose,
           activityType: activityType || 'student',
+          requestingOrg: (parsed.data as any).requestingOrg || user.department || null,
           expectedAttendees: parseInt(expectedAttendees as string) || 0,
           suspendClasses: suspendClasses || false,
           timeStart: new Date(timeStart),
@@ -211,7 +214,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // Notify first-stage approver
       const firstStage = reservation.workflowStages.find((s: any) => s.status === 'pending');
       if (firstStage) {
-        const approvers = await findApproversByRole(firstStage.roleType, firstStage.stageName);
+        const approvers = await findApproversByRole(firstStage.roleType, firstStage.stageName, requesterDept || '');
         for (const approver of approvers) {
           await prisma.notification.create({
             data: {
@@ -508,7 +511,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 }
 
 // Helper: find approver users by their role type using subtype
-async function findApproversByRole(roleType: string, stageName: string) {
+async function findApproversByRole(roleType: string, stageName: string, requesterDept = '') {
   const name = stageName.toLowerCase();
 
   // Stage 1: Safety Officer
@@ -518,7 +521,12 @@ async function findApproversByRole(roleType: string, stageName: string) {
 
   // Stage 2: Dean / Department Head / Faculty
   if (roleType === 'initial-faculty' || name.includes('dean') || name.includes('department head') || name.includes('sac')) {
-    return prisma.user.findMany({ where: { role: 'faculty' } });
+    const facultyUsers = await prisma.user.findMany({ where: { role: 'faculty' } });
+    return facultyUsers.filter((u: any) => {
+      if (u.subtype === 'advisor') return false;
+      if (!requesterDept) return true;
+      return isSameDepartment(u.endorsedByDepartment || u.department, requesterDept);
+    });
   }
 
   // Stage 3: Venue Coordinator (GBMO Staff)

@@ -202,8 +202,8 @@ export function RequestForm({ currentUser }: RequestFormProps) {
         }),
         classNames: {
           toast: 'bg-white border-green-200 !min-w-[400px] !p-5',
-          title: 'text-green-700 !text-base',
-          description: 'text-green-700 !text-sm',
+          title: '!text-black !text-base',
+          description: '!text-black !text-sm',
           icon: 'text-green-600'
         }
       });
@@ -476,6 +476,7 @@ const confirmSubmit = async () => {
         body: JSON.stringify({
           purpose: eventName,
           activityType: activityType || (isGuestUser ? 'guest' : 'student'),
+          requestingOrg: finalOrganization,
           expectedAttendees: parseInt(expectedNumber) || 0,
           suspendClasses: suspendClasses,
           timeStart: (() => {
@@ -542,8 +543,8 @@ const confirmSubmit = async () => {
           : `Your request will go through ${approvalStages.length} approval stage(s).`,
         classNames: {
           toast: 'bg-white border-green-200 !min-w-[400px] !p-5',
-          title: 'text-green-700 !text-base',
-          description: 'text-green-700 !text-sm',
+          title: '!text-black !text-base',
+          description: '!text-black !text-sm',
           icon: 'text-green-600'
         }
       });

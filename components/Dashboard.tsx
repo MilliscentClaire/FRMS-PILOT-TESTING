@@ -1,4 +1,5 @@
 import { fetchWithAuth } from "../lib/apiClient";
+import { isSameDepartment, getRequesterDepartment } from "../lib/departmentUtils";
 import { useState, useEffect } from "react";
 import {
   Calendar,
@@ -129,6 +130,11 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
       );
     }
     if (currentUser.role === "faculty") {
+      const approverDept = currentUser.endorsedByDepartment || currentUser.department;
+      const requesterDept = getRequesterDepartment(request);
+      if (!isSameDepartment(approverDept, requesterDept)) {
+        return null;
+      }
       return stages.find(
         (s: any) =>
           s.status === "pending" &&
