@@ -1,4 +1,5 @@
 import { fetchWithAuth } from "../lib/apiClient";
+import { PageHeader } from "./PageHeader";
 import { useState, useEffect } from "react";
 import {
   Card,
@@ -100,13 +101,13 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
   }, []);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<
-    "all" | "pending" | "approved" | "rejected"
+    "all" | "pending" | "approved" | "rejected" | "expired" | "cancelled"
   >("all");
   const [facilityFilter, setFacilityFilter] = useState("All Facilities");
   const [dateFilter, setDateFilter] = useState<"all" | "upcoming" | "past">(
     "upcoming",
   );
-  const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
+  const [selectedBooking, setSelectedBooking] = useState<any | null>(null);
 
   const filteredBookings = bookings.filter((booking) => {
     const matchesSearch =
@@ -140,6 +141,8 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
     pending: bookings.filter((b) => b.status === "pending").length,
     approved: bookings.filter((b) => b.status === "approved").length,
     rejected: bookings.filter((b) => b.status === "rejected").length,
+    expired: bookings.filter((b) => b.status === "expired").length,
+    cancelled: bookings.filter((b) => b.status === "cancelled").length,
     upcoming: bookings.filter(
       (b) => new Date(b.date) >= new Date() && b.status === "approved",
     ).length,
@@ -150,6 +153,8 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
       approved: "bg-green-100 text-green-800 hover:bg-green-100",
       pending: "bg-yellow-100 text-yellow-800 hover:bg-yellow-100",
       rejected: "bg-red-100 text-red-800 hover:bg-red-100",
+      expired: "bg-zinc-200 text-zinc-800 hover:bg-zinc-200",
+      cancelled: "bg-slate-200 text-slate-800 hover:bg-slate-200",
     };
     return styles[status as keyof typeof styles] || styles.pending;
   };
@@ -196,12 +201,10 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <div>
-          <h2>All Facility Bookings</h2>
-          <p className="text-gray-600 mt-1">
-            Monitor and manage all facility reservations across the university
-          </p>
-        </div>
+        <PageHeader
+          title="All Facility Bookings"
+          subtitle="Monitor and manage all facility reservations across the university"
+        />
         <Button onClick={exportToCSV} variant="outline" className="gap-2">
           <Download className="w-4 h-4" />
           Export CSV
@@ -307,6 +310,8 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
                 <SelectItem value="pending">Pending</SelectItem>
                 <SelectItem value="approved">Approved</SelectItem>
                 <SelectItem value="rejected">Rejected</SelectItem>
+                <SelectItem value="expired">Expired</SelectItem>
+                <SelectItem value="cancelled">Cancelled by User</SelectItem>
               </SelectContent>
             </Select>
             <Select value={facilityFilter} onValueChange={setFacilityFilter}>
@@ -506,8 +511,10 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
                             variant="outline"
                             className={getStatusBadge(booking.status)}
                           >
-                            {booking.status.charAt(0).toUpperCase() +
-                              booking.status.slice(1)}
+                            {booking.status === "cancelled"
+                              ? "Cancelled by User"
+                              : booking.status.charAt(0).toUpperCase() +
+                                booking.status.slice(1)}
                           </Badge>
                         </TableCell>
                         <TableCell className="text-right">
@@ -543,8 +550,10 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
                     variant="outline"
                     className={getStatusBadge(selectedBooking.status)}
                   >
-                    {selectedBooking.status.charAt(0).toUpperCase() +
-                      selectedBooking.status.slice(1)}
+                    {selectedBooking.status === "cancelled"
+                      ? "Cancelled by User"
+                      : selectedBooking.status.charAt(0).toUpperCase() +
+                        selectedBooking.status.slice(1)}
                   </Badge>
                 </DialogTitle>
                 <DialogDescription>

@@ -1,4 +1,5 @@
 import { fetchWithAuth } from "../lib/apiClient";
+import { PageHeader } from "./PageHeader";
 import { isSameDepartment, getRequesterDepartment } from "../lib/departmentUtils";
 import { useState, useEffect } from "react";
 import {
@@ -91,11 +92,17 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
     currentUser.role === "staff" && currentUser.subtype === "venue_coordinator";
   const isVPAdmin = currentUser.subtype === "vp_administration";
   const isSportsDevelopmentOffice =
-    currentUser.role === "admin" && currentUser.subtype === "sports_development_office";
-  const isGBMO = currentUser.subtype === "gbmo" || isSportsDevelopmentOffice;
+    currentUser.subtype === "sports_development_office";
+  const isGBMO = currentUser.subtype === "gbmo";
 
   const getMyStage = (request: any) => {
     const stages = request.workflowStages || [];
+    if (isSportsDevelopmentOffice) {
+      return stages.find(
+        (s: any) =>
+          s.status === "pending" && s.roleType === "sports-development-office",
+      );
+    }
     if (currentUser.role === "admin") {
       if (isVPAdmin)
         return stages.find(
@@ -169,16 +176,16 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
   return (
     <div className="space-y-6">
       {/* Welcome Section */}
-      <div>
-        <h2>Welcome back, {currentUser.name}!</h2>
-        <p className="text-gray-600 mt-1">
-          {currentUser.role === "admin"
+      <PageHeader
+        title={<>Welcome back, {currentUser.name}!</>}
+        subtitle={
+          currentUser.role === "admin"
             ? "Manage facility reservations and approvals"
             : currentUser.role === "guest"
               ? "Submit and manage your event proposals"
-              : "Manage your facility reservation requests"}
-        </p>
-      </div>
+              : "Manage your facility reservation requests"
+        }
+      />
 
       {/* Quick Actions */}
       {currentUser.role !== "admin" && (
@@ -362,11 +369,17 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
                             ? "bg-green-100 text-green-800 hover:bg-green-100"
                             : request.status === "pending"
                               ? "bg-yellow-100 text-yellow-800 hover:bg-yellow-100"
-                              : "bg-red-100 text-red-800 hover:bg-red-100"
+                              : request.status === "expired"
+                                ? "bg-zinc-200 text-zinc-800 hover:bg-zinc-200"
+                                : request.status === "cancelled"
+                                  ? "bg-slate-200 text-slate-800 hover:bg-slate-200"
+                                  : "bg-red-100 text-red-800 hover:bg-red-100"
                         }
                       >
-                        {request.status.charAt(0).toUpperCase() +
-                          request.status.slice(1)}
+                        {request.status === "cancelled"
+                          ? "Cancelled by User"
+                          : request.status.charAt(0).toUpperCase() +
+                            request.status.slice(1)}
                       </Badge>
                     </div>
                     <div className="flex items-center gap-4 text-sm text-gray-600">

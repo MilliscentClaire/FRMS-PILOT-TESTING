@@ -1,4 +1,5 @@
 import { fetchWithAuth } from "../lib/apiClient";
+import { PageHeader } from "./PageHeader";
 import { isSameDepartment, getRequesterDepartment } from "../lib/departmentUtils";
 import { useState, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -35,6 +36,7 @@ import {
   Wrench,
   Shield,
   Info,
+  Ban,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ProgressTracker } from "./ProgressTracker";
@@ -84,9 +86,11 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
     fetchBookings();
   }, []);
 
-  // Determine if the current user is a venue coordinator (staff), safety officer (staff), ICT head, or faculty
+  // Determine if the current user is a venue coordinator (staff), safety officer (staff), Sports Dev Office, ICT head, or faculty
   const isVenueCoord =
     currentUser.role === "staff" && currentUser.subtype === "venue_coordinator";
+  const isSportsDevOffice =
+    currentUser.subtype === "sports_development_office";
   const isSafetyOfficer =
     currentUser.role === "staff" && currentUser.subtype === "safety_officer";
   const isIctHead =
@@ -98,6 +102,15 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
   // Helper context checks — strictly separated by role/subtype
   const getMyStage = (request: any, requirePending = false) => {
     const stages = request.workflowStages || [];
+    if (isSportsDevOffice) {
+      return stages.find(
+        (s: any) =>
+          (requirePending ? s.status === "pending" : true) &&
+          (s.roleType === "sports-development-office" ||
+            (s.stageName || "").toLowerCase().includes("sports development office") ||
+            (s.stageName || "").toLowerCase().includes("sports palace co-approval")),
+      );
+    }
     if (isVenueCoord) {
       return stages.find(
         (s: any) =>
@@ -152,6 +165,7 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
   };
 
   const isMyTurn = (request: any) => {
+    if (request.status !== "pending") return false;
     const stage = getMyStage(request, true);
     return stage && stage.status === "pending";
   };
@@ -169,6 +183,10 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
       stage && (stage.status === "approved" || stage.status === "rejected")
     );
   });
+
+  const myCancelledRequests = scopedRequests.filter(
+    (r) => getMyStage(r) && r.status === "cancelled",
+  );
 
   const allMyRequests = scopedRequests.filter((r) => getMyStage(r));
 
@@ -266,6 +284,14 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
         return <Badge className="bg-green-600">Fully Approved</Badge>;
       case "rejected":
         return <Badge variant="destructive">Rejected</Badge>;
+      case "expired":
+        return <Badge className="bg-zinc-600 text-white hover:bg-zinc-600">Expired</Badge>;
+      case "cancelled":
+        return (
+          <Badge className="bg-slate-600 text-white hover:bg-slate-600">
+            Cancelled by User
+          </Badge>
+        );
       case "pending":
         return <Badge className="bg-yellow-600">In Progress</Badge>;
       default:
@@ -279,6 +305,8 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
         return "‍ Faculty Approval";
       case "venue-coordinator":
         return " Venue Approval";
+      case "sports-development-office":
+        return " Sports Palace Approval";
       case "final-admin":
         return " Final Approval";
       default:
@@ -288,6 +316,7 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
 
   const getMyRole = () => {
     const baseRole = (() => {
+      if (isSportsDevOffice) return "Sports Development Office (Sports Palace)";
       if (isVenueCoord) return "Venue Coordinator";
       if (isSafetyOfficer) return "Safety Officer";
       if (isIctHead) return "ICT Head — Information and Communications Technology Office";
@@ -366,6 +395,12 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
                     {" "}
                     You rejected this on{" "}
                     {new Date(myStage.approvedAt!).toLocaleString()}
+                  </span>
+                )}
+                {myStage.status === "cancelled" && (
+                  <span className="ml-2 text-slate-700 font-medium">
+                    {" "}
+                    Cancelled by User
                   </span>
                 )}
                 {myStage.status === "waiting" && (
@@ -517,6 +552,24 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
             </div>
           )}
 
+          {request.status === "cancelled" && (
+            <div className="bg-slate-100 border border-slate-300 p-3 rounded-lg flex items-start gap-2">
+              <Ban className="w-4 h-4 text-slate-600 mt-0.5 shrink-0" />
+              <div className="text-sm space-y-0.5">
+                <p className="font-medium text-slate-800">
+                  Cancelled by User ({request.user?.name || "Requester"}
+                  {request.user?.role ? ` - ${request.user.role}` : ""})
+                </p>
+                <p className="text-slate-600 text-xs">
+                  {(request.workflowStages || []).find(
+                    (s: any) => s.status === "cancelled" && s.comments,
+                  )?.comments ||
+                    "This request was withdrawn by the requester prior to completion."}
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* View Details Button */}
           <div className="pt-2">
             <Button
@@ -584,13 +637,15 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-[#C41E3A]">My Approvals</h2>
-        <p className="text-gray-600 mt-1">
-          Review facility requests assigned to you as{" "}
-          <strong>{getMyRole()}</strong>
-        </p>
-      </div>
+      <PageHeader
+        title="My Approvals"
+        subtitle={
+          <>
+            Review facility requests assigned to you as{" "}
+            <strong>{getMyRole()}</strong>
+          </>
+        }
+      />
 
       {focusedReservationId && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3">
@@ -666,6 +721,14 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
             )}
           </TabsTrigger>
           <TabsTrigger value="reviewed">I've Reviewed</TabsTrigger>
+          <TabsTrigger value="cancelled" className="gap-2">
+            Cancelled
+            {myCancelledRequests.length > 0 && (
+              <Badge variant="secondary" className="ml-1">
+                {myCancelledRequests.length}
+              </Badge>
+            )}
+          </TabsTrigger>
           <TabsTrigger value="all">All Assigned to Me</TabsTrigger>
         </TabsList>
 
@@ -693,6 +756,20 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
             </Card>
           ) : (
             myReviewedRequests.map((request) => (
+              <RequestCard key={request.id} request={request} />
+            ))
+          )}
+        </TabsContent>
+
+        <TabsContent value="cancelled" className="space-y-4">
+          {myCancelledRequests.length === 0 ? (
+            <Card>
+              <CardContent className="py-8 text-center text-gray-500">
+                No cancelled requests
+              </CardContent>
+            </Card>
+          ) : (
+            myCancelledRequests.map((request) => (
               <RequestCard key={request.id} request={request} />
             ))
           )}

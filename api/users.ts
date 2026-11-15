@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { verifyToken } from '../lib/auth.js';
+import { normalizeEmail } from '../lib/authUtils.js';
 import { createUserSchema, updateUserSchema } from '../lib/schemas.js';
 
 const prisma = new PrismaClient();
@@ -42,13 +43,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
       }
       const { name, email, role, subtype, department, idNumber, organizations, password, isVerified: parsedIsVerified } = parsed.data as any;
+      const normalizedEmail = normalizeEmail(email);
+      const normalizedRole = String(role || 'student').trim().toLowerCase();
       const passwordHash = await bcrypt.hash(password, 10);
       
-      // If the creator passed isVerified (e.g. an admin creating an account), honor it. Otherwise default false.
-      const initialVerifiedState = typeof parsedIsVerified === 'boolean' ? parsedIsVerified : false;
+      // External guests can sign in immediately after signup; internal roles await Admin verification unless explicitly set.
+      const initialVerifiedState = typeof parsedIsVerified === 'boolean'
+        ? parsedIsVerified
+        : normalizedRole === 'guest';
 
       const user = await prisma.user.create({
-        data: { name, email, role: role || 'student', subtype: subtype || null, department: department || 'Unassigned', idNumber, organizations, passwordHash, isVerified: initialVerifiedState },
+        data: { name, email: normalizedEmail, role: normalizedRole, subtype: subtype || null, department: department || 'Unassigned', idNumber, organizations, passwordHash, isVerified: initialVerifiedState },
         select: { id: true, name: true, email: true, role: true, subtype: true, department: true, idNumber: true, organizations: true, isVerified: true, createdAt: true },
       });
 

@@ -1,4 +1,5 @@
 import { fetchWithAuth } from "../lib/apiClient";
+import { PageHeader } from "./PageHeader";
 import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
@@ -131,12 +132,10 @@ export function Profile({ currentUser }: ProfileProps) {
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight">My Profile</h2>
-          <p className="text-gray-600 mt-1">
-            Manage your personal information and contact details
-          </p>
-        </div>
+        <PageHeader
+          title="My Profile"
+          subtitle="Manage your personal information and contact details"
+        />
         {!isEditing ? (
           <Button
             onClick={() => setIsEditing(true)}

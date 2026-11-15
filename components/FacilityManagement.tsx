@@ -1,4 +1,5 @@
 import { fetchWithAuth, apiFetch } from '../lib/apiClient';
+import { PageHeader } from './PageHeader';
 import { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Button } from './ui/button';
@@ -70,15 +71,23 @@ interface FacilityManagementProps {
 
 // ── Constants ────────────────────────────────────────────────────────────
 const FACILITY_TYPES = [
-  { value: 'sports', label: 'Sports Facility' },
-  { value: 'events', label: 'Events Venue' },
-  { value: 'academic', label: 'Academic Space' },
+  { value: 'sports', label: 'Sports Facilities' },
+  { value: 'court', label: 'Covered Courts' },
+  { value: 'events', label: 'Event Spaces' },
+  { value: 'academic', label: 'Academic Spaces' },
+  { value: 'classroom', label: 'Classroom' },
+  { value: 'lobby', label: 'Lobby' },
+  { value: 'grounds', label: 'Grounds/Outdoor' },
 ];
 
 const TYPE_COLORS: Record<string, string> = {
   sports: 'bg-blue-500/10 text-blue-700 border-blue-200',
+  court: 'bg-indigo-500/10 text-indigo-700 border-indigo-200',
   events: 'bg-purple-500/10 text-purple-700 border-purple-200',
   academic: 'bg-emerald-500/10 text-emerald-700 border-emerald-200',
+  classroom: 'bg-cyan-500/10 text-cyan-700 border-cyan-200',
+  lobby: 'bg-amber-500/10 text-amber-700 border-amber-200',
+  grounds: 'bg-teal-500/10 text-teal-700 border-teal-200',
 };
 
 const CHART_COLORS = ['#e11d48', '#8b5cf6', '#0ea5e9', '#10b981', '#f59e0b', '#6366f1'];
@@ -338,13 +347,15 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
     <div className="space-y-6">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <Building2 className="w-7 h-7 text-rose-600" />
-            Facility Management
-          </h1>
-          <p className="text-gray-500 mt-1">Manage all campus facilities, availability, and view utilization analytics.</p>
-        </div>
+        <PageHeader
+          title={
+            <span className="inline-flex items-center gap-2">
+              <Building2 className="w-5 h-5 sm:w-6 sm:h-6 text-[#C41E3A] shrink-0" />
+              Facility Management
+            </span>
+          }
+          subtitle="Manage all campus facilities, availability, and view utilization analytics."
+        />
         <Button
           onClick={() => {
             setFormData({ name: '', type: 'sports', capacity: 0, description: '', amenities: '', imageUrl: '' });

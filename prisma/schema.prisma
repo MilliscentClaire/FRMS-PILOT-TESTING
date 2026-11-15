@@ -67,7 +67,7 @@ model Reservation {
   id                String   @id @default(uuid())
   purpose           String
   activityType      String   // 'student', 'university', 'guest'
-  status            String   @default("pending") // pending, approved, rejected, confirmed, completed, expired
+  status            String   @default("pending") // pending, approved, rejected, confirmed, completed, expired, cancelled
   expectedAttendees Int      @default(0)
   suspendClasses    Boolean  @default(false)
   personnel         ReservationPersonnel[]
@@ -106,7 +106,7 @@ model WorkflowStage {
   stageOrder    Int
   stageName     String
   roleType      String      // 'safety-officer','initial-faculty','venue-coordinator','final-admin','vp-admin','accountant','final-admin-final'
-  status        String      @default("waiting") // waiting, pending, approved, rejected
+  status        String      @default("waiting") // waiting, pending, approved, rejected, expired, cancelled
   comments      String?
   approvedAt    DateTime?
 
@@ -116,7 +116,7 @@ model WorkflowStage {
 
 model Notification {
   id              String      @id @default(uuid())
-  type            String      // 'approval', 'rejection', 'pending', 'submission', 'payment', 'personnel', 'payment_reminder'
+  type            String      // 'approval', 'rejection', 'pending', 'submission', 'payment', 'personnel', 'payment_reminder', 'expired', 'cancelled'
   title           String
   message         String
   read            Boolean     @default(false)

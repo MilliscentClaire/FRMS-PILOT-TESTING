@@ -8,12 +8,15 @@ import { Checkbox } from '../ui/checkbox';
 import { Badge } from '../ui/badge';
 import { Plus, Trash2, AlertTriangle, ChevronDown, Check, Search } from 'lucide-react';
 import { venueCategories, VENUE_MAX_PAX, CLASSROOM_BUILDINGS, CLASSROOM_ROOMS } from './constants';
+import { formatConflictMessage, type ConflictDetail } from '../../lib/conflictUtils';
 
 interface ClassroomEntry { id: string; building: string; room: string; }
 
 interface FacilityProfile {
   name: string;
+  type?: string;
   capacity: number;
+  isAvailable?: boolean;
   description?: string;
   amenities?: string;
   imageUrl?: string;
@@ -37,12 +40,20 @@ interface Step2Props {
   setFrontBldg: (val: string) => void;
   expectedNumber: string;
   setExpectedNumber: (val: string) => void;
+  conflict?: ConflictDetail | null;
+  checkVenueConflict?: (venueName: string) => ConflictDetail | null;
 }
 
 // ── Searchable Dropdown (Combobox) ──────────────────────────────────────────
 function SearchableSelect({
-  value, onChange, options, placeholder
-}: { value: string; onChange: (v: string) => void; options: string[]; placeholder?: string }) {
+  value, onChange, options, placeholder, checkConflict
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  options: string[];
+  placeholder?: string;
+  checkConflict?: (v: string) => ConflictDetail | null;
+}) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const ref = useRef<HTMLDivElement>(null);
@@ -86,17 +97,27 @@ function SearchableSelect({
           <div className="max-h-48 overflow-y-auto">
             {filtered.length === 0 ? (
               <div className="p-2 text-sm text-gray-400 text-center">No results</div>
-            ) : filtered.map(opt => (
-              <button
-                key={opt}
-                type="button"
-                onClick={() => { onChange(opt); setOpen(false); setQuery(''); }}
-                className="flex items-center justify-between w-full px-3 py-2 text-sm hover:bg-rose-50 hover:text-[#C41E3A] transition-colors text-left"
-              >
-                {opt}
-                {value === opt && <Check className="w-3.5 h-3.5 text-[#C41E3A]" />}
-              </button>
-            ))}
+            ) : filtered.map(opt => {
+              const optConflict = checkConflict ? checkConflict(opt) : null;
+              return (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => { onChange(opt); setOpen(false); setQuery(''); }}
+                  className="flex items-center justify-between w-full px-3 py-2 text-sm hover:bg-rose-50 hover:text-[#C41E3A] transition-colors text-left"
+                >
+                  <span>{opt}</span>
+                  <span className="flex items-center gap-1.5">
+                    {optConflict && (
+                      <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-red-100 text-red-700">
+                        Booked ({optConflict.existingStart}–{optConflict.existingEnd})
+                      </span>
+                    )}
+                    {value === opt && <Check className="w-3.5 h-3.5 text-[#C41E3A]" />}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
@@ -127,6 +148,8 @@ export function Step2VenueAttendees({
   lobbyBldg, setLobbyBldg,
   frontBldg, setFrontBldg,
   expectedNumber, setExpectedNumber,
+  conflict,
+  checkVenueConflict,
 }: Step2Props) {
 
   const cat = venueCategories.find(c => c.value === venueCategory);
@@ -147,6 +170,34 @@ export function Step2VenueAttendees({
     loadFacilities();
   }, []);
 
+  const activeFacilities = facilities.filter(f => f.isAvailable !== false);
+
+  const getFacilitiesByType = (type: string) =>
+    activeFacilities.filter(f => (f.type || '').toLowerCase() === type.toLowerCase()).map(f => f.name);
+
+  const getVenueMaxPax = (name: string, fallback?: number) => {
+    const match = activeFacilities.find(f => f.name.toLowerCase() === name.toLowerCase());
+    if (match && match.capacity > 0) return match.capacity;
+    if (VENUE_MAX_PAX[name] !== undefined) return VENUE_MAX_PAX[name];
+    return fallback;
+  };
+
+  const singleSelectVenueOptions =
+    venueCategory === 'sports'
+      ? activeFacilities
+          .filter(f => (f.type || '').toLowerCase() === 'sports' && !f.name.toLowerCase().includes('covered court'))
+          .map(f => f.name)
+      : getFacilitiesByType(venueCategory);
+  const courtOptions = activeFacilities
+    .filter(f => {
+      const t = (f.type || '').toLowerCase();
+      return t === 'court' || (t === 'sports' && f.name.toLowerCase().includes('covered court'));
+    })
+    .map(f => f.name);
+  const classroomBuildingOptions = getFacilitiesByType('classroom');
+  const lobbyBuildingOptions = getFacilitiesByType('lobby');
+  const groundsBuildingOptions = getFacilitiesByType('grounds');
+
   // Classroom helpers
   const addClassroom = () => setClassrooms([...classrooms, { id: crypto.randomUUID(), building: '', room: '' }]);
   const removeClassroom = (id: string) => setClassrooms(classrooms.filter(c => c.id !== id));
@@ -164,7 +215,7 @@ export function Step2VenueAttendees({
   let venueNameForWarning = '';
 
   if (venueCategory === 'court' && selectedCourts.length > 0) {
-    maxPax = selectedCourts.reduce((sum, court) => sum + (VENUE_MAX_PAX[court] || 0), 0);
+    maxPax = selectedCourts.reduce((sum, court) => sum + (getVenueMaxPax(court, 0) || 0), 0);
     venueNameForWarning = selectedCourts.join(' & ');
   } else if (venueCategory === 'classroom' && classrooms.length > 0) {
     const validClassrooms = classrooms.filter(c => c.building && c.room).length;
@@ -173,13 +224,13 @@ export function Step2VenueAttendees({
       venueNameForWarning = `${validClassrooms} Classroom(s)`;
     }
   } else if (venueCategory === 'lobby' && lobbyBldg) {
-    maxPax = 200; // Generic lobby limit
-    venueNameForWarning = `${lobbyBldg} Lobby`;
+    maxPax = getVenueMaxPax(lobbyBldg, 200); // Dynamic or generic lobby limit
+    venueNameForWarning = lobbyBldg.toLowerCase().includes('lobby') ? lobbyBldg : `${lobbyBldg} Lobby`;
   } else if (venueCategory === 'grounds' && frontBldg) {
-    maxPax = 1000; // Generic grounds limit
-    venueNameForWarning = `Grounds fronting ${frontBldg}`;
+    maxPax = getVenueMaxPax(frontBldg, 1000); // Dynamic or generic grounds limit
+    venueNameForWarning = frontBldg.toLowerCase().includes('grounds') ? frontBldg : `Grounds fronting ${frontBldg}`;
   } else if (selectedVenue) {
-    maxPax = VENUE_MAX_PAX[selectedVenue];
+    maxPax = getVenueMaxPax(selectedVenue);
     venueNameForWarning = selectedVenue;
   }
 
@@ -227,19 +278,20 @@ export function Step2VenueAttendees({
       </div>
 
       {/* ── Sports / Events / Academic — single searchable dropdown ── */}
-      {cat && cat.singleSelect && cat.venues.length > 0 && (
+      {cat && cat.singleSelect && !['classroom', 'lobby', 'grounds', 'court'].includes(venueCategory) && (
         <div className="space-y-2">
           <Label>Specific Venue <span className="text-red-600">*</span></Label>
           <SearchableSelect
             value={selectedVenue}
             onChange={setSelectedVenue}
-            options={cat.venues}
+            options={singleSelectVenueOptions}
             placeholder="Search venue…"
+            checkConflict={checkVenueConflict}
           />
           {selectedVenue && (
             <p className="text-xs text-gray-500 flex items-center gap-1">
               Max capacity:&nbsp;
-              <strong>{VENUE_MAX_PAX[selectedVenue]?.toLocaleString() ?? 'N/A'} pax</strong>
+              <strong>{getVenueMaxPax(selectedVenue)?.toLocaleString() ?? 'N/A'} pax</strong>
             </p>
           )}
           {/* Venue Profile Display */}
@@ -285,21 +337,33 @@ export function Step2VenueAttendees({
           <Label>Select Covered Court(s) <span className="text-red-600">*</span></Label>
           <p className="text-xs text-gray-500">You may select both courts if needed.</p>
           <div className="space-y-2">
-            {['Covered Court A', 'Covered Court B'].map(court => (
-              <div key={court} className="flex items-center space-x-3">
-                <Checkbox
-                  id={`court-${court}`}
-                  checked={selectedCourts.includes(court)}
-                  onCheckedChange={() => toggleCourt(court)}
-                />
-                <label htmlFor={`court-${court}`} className="text-sm cursor-pointer flex-1">
-                  {court}
-                  <span className="text-gray-400 ml-2">
-                    (max {VENUE_MAX_PAX[court]?.toLocaleString()} pax)
-                  </span>
-                </label>
-              </div>
-            ))}
+            {courtOptions.map(court => {
+              const courtConflict = checkVenueConflict ? checkVenueConflict(court) : null;
+              return (
+                <div key={court} className="flex items-center space-x-3">
+                  <Checkbox
+                    id={`court-${court}`}
+                    checked={selectedCourts.includes(court)}
+                    onCheckedChange={() => toggleCourt(court)}
+                  />
+                  <label htmlFor={`court-${court}`} className="text-sm cursor-pointer flex-1 flex items-center justify-between">
+                    <span>
+                      {court}
+                      {getVenueMaxPax(court) !== undefined && (
+                        <span className="text-gray-400 ml-2">
+                          (max {getVenueMaxPax(court)?.toLocaleString()} pax)
+                        </span>
+                      )}
+                    </span>
+                    {courtConflict && (
+                      <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-red-100 text-red-700">
+                        Booked ({courtConflict.existingStart}–{courtConflict.existingEnd})
+                      </span>
+                    )}
+                  </label>
+                </div>
+              );
+            })}
           </div>
           {selectedCourts.length > 0 && (
             <div className="flex gap-2 flex-wrap pt-1">
@@ -338,7 +402,7 @@ export function Step2VenueAttendees({
                     <SearchableSelect
                       value={cr.building}
                       onChange={v => updateClassroom(cr.id, 'building', v)}
-                      options={CLASSROOM_BUILDINGS}
+                      options={classroomBuildingOptions}
                       placeholder="Select building…"
                     />
                   </div>
@@ -376,8 +440,9 @@ export function Step2VenueAttendees({
           <SearchableSelect
             value={lobbyBldg}
             onChange={setLobbyBldg}
-            options={CLASSROOM_BUILDINGS}
+            options={lobbyBuildingOptions}
             placeholder="Search building…"
+            checkConflict={checkVenueConflict}
           />
         </div>
       )}
@@ -389,9 +454,21 @@ export function Step2VenueAttendees({
           <SearchableSelect
             value={frontBldg}
             onChange={setFrontBldg}
-            options={CLASSROOM_BUILDINGS}
+            options={groundsBuildingOptions}
             placeholder="Search building…"
+            checkConflict={checkVenueConflict}
           />
+        </div>
+      )}
+
+      {/* Schedule Conflict Warning Banner */}
+      {conflict && (
+        <div className="flex items-start gap-2.5 p-3.5 bg-red-50 border border-red-200 rounded-lg text-sm text-red-800">
+          <AlertTriangle className="w-4 h-4 text-red-600 flex-shrink-0 mt-0.5" />
+          <div>
+            <p className="font-semibold text-red-900">Venue Unavailable (Schedule Conflict)</p>
+            <p className="mt-0.5">{formatConflictMessage(conflict)}</p>
+          </div>
         </div>
       )}
 

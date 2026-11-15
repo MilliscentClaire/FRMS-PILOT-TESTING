@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { signToken } from '../lib/auth.js';
 import { loginSchema } from '../lib/schemas.js';
+import { authenticatePasswordUser } from '../lib/authUtils.js';
 
 const prisma = new PrismaClient();
 
@@ -18,30 +19,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     const { email, password, role: selectedRole } = parsed.data;
 
-    const user = await prisma.user.findUnique({ where: { email } });
-    if (!user) {
-      return res.status(401).json({ error: 'Invalid credentials' });
-    }
+    const authResult = await authenticatePasswordUser({
+      prisma,
+      bcrypt,
+      email,
+      password,
+      role: selectedRole,
+    });
 
-    const validPassword = await bcrypt.compare(password, user.passwordHash);
-    if (!validPassword) {
-      return res.status(401).json({ error: 'Invalid credentials' });
+    if (!authResult.ok) {
+      return res.status(authResult.status).json({ error: authResult.error });
     }
-
-    if (!user.isVerified) {
-      return res.status(403).json({ error: 'Account pending Admin approval. Please contact the GBMO.' });
-    }
-
-    // ── Role enforcement: selectedRole from frontend must match DB role ────────
-    if (selectedRole) {
-      const normalised = selectedRole === 'administrator' ? 'admin' : selectedRole;
-      if (user.role !== normalised) {
-        return res.status(401).json({
-          error: `Incorrect role selected. This account is registered as "${user.role}". Please select the correct role.`
-        });
-      }
-    }
-    // ─────────────────────────────────────────────────────────────────────────
+    const { user } = authResult;
 
     // ── JWT: Sign a token containing the user identity ──────────────────────
     const token = signToken({

@@ -156,7 +156,7 @@ Open `http://localhost:5173` in your browser.
 | **Faculty / Adviser** | `faculty.advisor@unc.edu.ph` | `faculty123` |
 | **Academic Dean (EA)** | `dean.ea@unc.edu.ph` | `faculty123` |
 | **GBMO Admin** | `admin.gbmo@unc.edu.ph` | `admin123` |
-| **Sports Development Office Admin** | `admin.sportsdev@unc.edu.ph` | `sports123` |
+| **Sports Development Office (Staff)** | `sportsdev@unc.edu.ph` | `sports123` |
 | **Safety Officer** | `safety.officer@unc.edu.ph` | `safety123` |
 | **University Accountant** | `accountant@unc.edu.ph` | `accountant123` |
 | **VP Administration** | `admin.vp@unc.edu.ph` | `admin123` |

@@ -89,3 +89,26 @@ export function createFinalApprovalNotification(
     read: false,
   };
 }
+
+export function createCancelledNotification(
+  requestId: string,
+  requestName: string,
+  requesterName: string,
+  requesterRole?: string,
+  reason?: string,
+): Notification {
+  const actorLabel = requesterRole
+    ? `${requesterName} (${requesterRole})`
+    : requesterName;
+  const reasonSuffix = reason ? ` Reason: ${reason}` : "";
+  return {
+    id: `notif-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+    type: "cancelled",
+    title: "Reservation Cancelled by User",
+    message: `${actorLabel} cancelled the reservation request for ${requestName}.${reasonSuffix}`,
+    requestId,
+    requestName,
+    timestamp: new Date(),
+    read: false,
+  };
+}

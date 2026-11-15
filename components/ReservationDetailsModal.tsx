@@ -73,6 +73,10 @@ export function ReservationDetailsModal({
         return "bg-yellow-100 text-yellow-800 border-yellow-200";
       case "rejected":
         return "bg-red-100 text-red-800 border-red-200";
+      case "expired":
+        return "bg-zinc-100 text-zinc-800 border-zinc-200";
+      case "cancelled":
+        return "bg-slate-100 text-slate-800 border-slate-200";
       case "completed":
         return "bg-violet-100 text-violet-800 border-violet-200";
       default:
@@ -120,7 +124,9 @@ export function ReservationDetailsModal({
                 event.status,
               )}`}
             >
-              {event.status.charAt(0).toUpperCase() + event.status.slice(1)}
+              {event.status === "cancelled"
+                ? "Cancelled by User"
+                : event.status.charAt(0).toUpperCase() + event.status.slice(1)}
             </span>
           </div>
         </div>

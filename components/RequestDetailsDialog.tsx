@@ -71,6 +71,18 @@ const getStatusBadge = (status: string) => {
       );
     case "rejected":
       return <Badge variant="destructive">Rejected</Badge>;
+    case "expired":
+      return (
+        <Badge className="bg-zinc-600 text-white hover:bg-zinc-600 border-none">
+          Expired
+        </Badge>
+      );
+    case "cancelled":
+      return (
+        <Badge className="bg-slate-600 text-white hover:bg-slate-600 border-none">
+          Cancelled by User
+        </Badge>
+      );
     default:
       return (
         <Badge

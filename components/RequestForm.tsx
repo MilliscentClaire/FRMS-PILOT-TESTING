@@ -1,4 +1,5 @@
 import { fetchWithAuth } from '../lib/apiClient';
+import { PageHeader } from './PageHeader';
 import { useState, useEffect, useRef } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Button } from './ui/button';
@@ -22,7 +23,14 @@ import { Step3ResourcesEquipment } from './request-form/Step3ResourcesEquipment'
 import { Step4PersonnelServices } from './request-form/Step4PersonnelServices';
 import { Step5ReviewSubmit } from './request-form/Step5ReviewSubmit';
 import { StepProgressBar } from './request-form/StepProgressBar';
-import { venueCategories, physicalResources, quantityResources, ictResources, ictQuantityResources, personnelServices } from './request-form/constants';
+import { venueCategories, physicalResources, quantityResources, ictResources, ictQuantityResources, personnelServices, type CatalogResourceItem } from './request-form/constants';
+import { findBookingConflict, formatConflictMessage, type ConflictDetail } from '../lib/conflictUtils';
+import {
+  FRONTEND_TO_DB_NAME_ALIASES,
+  RESOURCE_ID_TO_DB_NAME,
+  normalizeResourceKey,
+  resolveResourceRecord,
+} from '../lib/resourceAvailabilityUtils';
 
 interface RequestFormProps {
   currentUser: User;
@@ -160,28 +168,192 @@ export function RequestForm({ currentUser }: RequestFormProps) {
 
   // Availability State
   const [availableQuantities, setAvailableQuantities] = useState<Record<string, number>>({});
+  const [catalogResources, setCatalogResources] = useState<CatalogResourceItem[]>([]);
+  const [existingBookings, setExistingBookings] = useState<any[]>([]);
 
-  // Fetch availability when dates/times change
+  // Refs for reading current Step 3 selections inside schedule availability fetches without retriggering effects
+  const selectedResourcesRef = useRef(selectedResources);
+  const resourceQuantitiesRef = useRef(resourceQuantities);
+  const selectedICTRef = useRef(selectedICT);
+  const ictQuantitiesRef = useRef(ictQuantities);
+  selectedResourcesRef.current = selectedResources;
+  resourceQuantitiesRef.current = resourceQuantities;
+  selectedICTRef.current = selectedICT;
+  ictQuantitiesRef.current = ictQuantities;
+
+  const getHardcodedLabelForKey = (key: string): string => {
+    const found =
+      [...physicalResources, ...quantityResources, ...ictResources, ...ictQuantityResources].find(
+        (r) => r.id === key
+      );
+    return found?.label || key;
+  };
+
+  const resolveAvailableForKey = (
+    key: string,
+    availMap: Record<string, number>,
+    resList: CatalogResourceItem[]
+  ): number | undefined => {
+    if (key === 'other') return undefined;
+    if (availMap[key] !== undefined) return availMap[key];
+    const labelHint = getHardcodedLabelForKey(key);
+    const cat =
+      resolveResourceRecord(key, resList) ||
+      (labelHint ? resolveResourceRecord(labelHint, resList) : null);
+    if (cat) {
+      if (availMap[`db:${cat.id}`] !== undefined) return availMap[`db:${cat.id}`];
+      if (availMap[cat.name] !== undefined) return availMap[cat.name];
+    }
+    const mappedName = RESOURCE_ID_TO_DB_NAME[key];
+    if (mappedName && availMap[mappedName] !== undefined) return availMap[mappedName];
+    const aliasNorm =
+      FRONTEND_TO_DB_NAME_ALIASES[normalizeResourceKey(labelHint)] ||
+      FRONTEND_TO_DB_NAME_ALIASES[normalizeResourceKey(key)];
+    if (aliasNorm) {
+      const matchedKey = Object.keys(availMap).find((k) => normalizeResourceKey(k) === aliasNorm);
+      if (matchedKey !== undefined) return availMap[matchedKey];
+    }
+    return undefined;
+  };
+
+  // Load full resource catalog on mount (captures all current & future admin-added resources)
+  useEffect(() => {
+    fetchWithAuth('/api/resources')
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (Array.isArray(data)) {
+          setCatalogResources(data);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Fetch existing bookings for venue conflict checking
+  useEffect(() => {
+    fetchWithAuth('/api/bookings')
+      .then(res => (res.ok ? res.json() : []))
+      .then(data => {
+        if (Array.isArray(data)) {
+          setExistingBookings(data);
+        }
+      })
+      .catch(() => {});
+  }, [currentStep, selectedDates, timeStart, timeEnd, dateTimes]);
+
+  // Fetch schedule-accurate availability whenever dates/times change and reconcile stale selections
   useEffect(() => {
     if (selectedDates.length > 0 && timeStart && timeEnd) {
       const start = new Date(selectedDates[0].getTime());
-      start.setHours(parseInt(timeStart.split(':')[0] || '0'), parseInt(timeStart.split(':')[1] || '0'));
-      
-      const end = new Date(selectedDates[selectedDates.length - 1].getTime());
-      end.setHours(parseInt(timeEnd.split(':')[0] || '0'), parseInt(timeEnd.split(':')[1] || '0'));
+      const firstKey = selectedDates[0].toDateString();
+      const startStr = dateTimes[firstKey]?.start || timeStart;
+      start.setHours(parseInt(startStr.split(':')[0] || '0', 10), parseInt(startStr.split(':')[1] || '0', 10), 0, 0);
 
-      fetch(`/api/inventory/availability?startDate=${start.toISOString()}&endDate=${end.toISOString()}`, {
-        headers: { 'Authorization': `Bearer ${localStorage.getItem('freas_token')}` }
-      })
-      .then(res => res.json())
-      .then(data => {
-        if (data.availability) {
-          setAvailableQuantities(data.availability);
-        }
-      })
-      .catch(err => console.error("Failed to fetch availability:", err));
+      const lastDate = selectedDates[selectedDates.length - 1];
+      const end = new Date(lastDate.getTime());
+      const lastKey = lastDate.toDateString();
+      const endStr = dateTimes[lastKey]?.end || timeEnd;
+      end.setHours(parseInt(endStr.split(':')[0] || '0', 10), parseInt(endStr.split(':')[1] || '0', 10), 0, 0);
+
+      const formattedDates = selectedDates.map(
+        (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      );
+      const scheduleDateTimes: Record<string, { timeStart: string; timeEnd: string }> = {};
+      selectedDates.forEach((d, idx) => {
+        const dt = dateTimes[d.toDateString()];
+        scheduleDateTimes[formattedDates[idx]] = {
+          timeStart: dt?.start || timeStart,
+          timeEnd: dt?.end || timeEnd,
+        };
+      });
+
+      const params = new URLSearchParams({
+        startDate: start.toISOString(),
+        endDate: end.toISOString(),
+        dates: JSON.stringify(formattedDates),
+        dateTimes: JSON.stringify(scheduleDateTimes),
+      });
+
+      fetchWithAuth(`/api/inventory/availability?${params.toString()}`)
+        .then((res) => res.json())
+        .then((data) => {
+          const availMap: Record<string, number> = data.availability || {};
+          const resList: CatalogResourceItem[] = Array.isArray(data.resources)
+            ? data.resources
+            : catalogResources;
+
+          if (data.availability) {
+            setAvailableQuantities(availMap);
+          }
+          if (Array.isArray(data.resources)) {
+            setCatalogResources(data.resources);
+          }
+
+          // Auto-deselect / clamp Step 3 selections if schedule change lowered availability
+          const adjustedMessages: string[] = [];
+          const nextResSel = { ...selectedResourcesRef.current };
+          const nextResQty = { ...resourceQuantitiesRef.current };
+          let resChanged = false;
+          let resQtyChanged = false;
+
+          Object.entries(nextResSel).forEach(([k, checked]) => {
+            if (!checked || k === 'other') return;
+            const avail = resolveAvailableForKey(k, availMap, resList);
+            if (avail === undefined) return;
+            const label =
+              k.startsWith('db:')
+                ? resList.find((r) => String(r.id) === k.slice(3))?.name || k
+                : getHardcodedLabelForKey(k);
+            const curQty = parseInt(nextResQty[k] || '1', 10) || 1;
+            if (avail <= 0) {
+              nextResSel[k] = false;
+              resChanged = true;
+              adjustedMessages.push(`${label} (unavailable)`);
+            } else if (curQty > avail) {
+              nextResQty[k] = String(avail);
+              resQtyChanged = true;
+              adjustedMessages.push(`${label} (adjusted to ${avail})`);
+            }
+          });
+
+          const nextIctSel = { ...selectedICTRef.current };
+          const nextIctQty = { ...ictQuantitiesRef.current };
+          let ictChanged = false;
+          let ictQtyChanged = false;
+
+          Object.entries(nextIctSel).forEach(([k, checked]) => {
+            if (!checked || k === 'other') return;
+            const avail = resolveAvailableForKey(k, availMap, resList);
+            if (avail === undefined) return;
+            const label =
+              k.startsWith('db:')
+                ? resList.find((r) => String(r.id) === k.slice(3))?.name || k
+                : getHardcodedLabelForKey(k);
+            const curQty = parseInt(nextIctQty[k] || '1', 10) || 1;
+            if (avail <= 0) {
+              nextIctSel[k] = false;
+              ictChanged = true;
+              adjustedMessages.push(`${label} (unavailable)`);
+            } else if (curQty > avail) {
+              nextIctQty[k] = String(avail);
+              ictQtyChanged = true;
+              adjustedMessages.push(`${label} (adjusted to ${avail})`);
+            }
+          });
+
+          if (resChanged) setSelectedResources(nextResSel);
+          if (resQtyChanged) setResourceQuantities(nextResQty);
+          if (ictChanged) setSelectedICT(nextIctSel);
+          if (ictQtyChanged) setICTQuantities(nextIctQty);
+
+          if (adjustedMessages.length > 0) {
+            toast.warning('Selected equipment updated for new schedule', {
+              description: adjustedMessages.join(', '),
+            });
+          }
+        })
+        .catch((err) => console.error('Failed to fetch availability:', err));
     }
-  }, [selectedDates, timeStart, timeEnd]);
+  }, [selectedDates, timeStart, timeEnd, dateTimes]);
 
   const handleDateSelect = (date: Date | undefined) => {
     if (!date) return;
@@ -267,17 +439,25 @@ export function RequestForm({ currentUser }: RequestFormProps) {
   };
 
   const handleResourceToggle = (id: string) => {
+    const willCheck = !selectedResources[id];
     setSelectedResources(prev => ({
       ...prev,
-      [id]: !prev[id]
+      [id]: willCheck
     }));
+    if (willCheck && id !== 'other' && !resourceQuantities[id]) {
+      setResourceQuantities(prev => ({ ...prev, [id]: '1' }));
+    }
   };
 
   const handleICTToggle = (id: string) => {
+    const willCheck = !selectedICT[id];
     setSelectedICT(prev => ({
       ...prev,
-      [id]: !prev[id]
+      [id]: willCheck
     }));
+    if (willCheck && id !== 'other' && !ictQuantities[id]) {
+      setICTQuantities(prev => ({ ...prev, [id]: '1' }));
+    }
   };
 
 
@@ -294,12 +474,62 @@ export function RequestForm({ currentUser }: RequestFormProps) {
     } else if (venueCategory === 'classroom') {
       return classrooms.map(c => `Room ${c.room}, ${c.building}`).join(' | ');
     } else if (venueCategory === 'lobby') {
-      return `Lobby - ${lobbyBldg}`;
+      return lobbyBldg.toLowerCase().includes('lobby') ? lobbyBldg : `Lobby - ${lobbyBldg}`;
     } else if (venueCategory === 'grounds') {
-      return `Grounds in front of ${frontBldg}`;
+      return frontBldg.toLowerCase().includes('grounds') ? frontBldg : `Grounds in front of ${frontBldg}`;
     } else {
       return selectedVenue;
     }
+  };
+
+  const getConflictForVenue = (venueNameOverride?: string): ConflictDetail | null => {
+    if (selectedDates.length === 0) return null;
+    if (!timeStart && Object.keys(dateTimes).length === 0) return null;
+
+    let venueName = venueNameOverride;
+    if (venueName === undefined) {
+      if (!venueCategory) return null;
+      if (venueCategory === 'court' && selectedCourts.length === 0) return null;
+      if (venueCategory === 'classroom' && classrooms.some(c => !c.building || !c.room)) return null;
+      if (venueCategory === 'lobby' && !lobbyBldg) return null;
+      if (venueCategory === 'grounds' && !frontBldg) return null;
+      if (!['classroom', 'lobby', 'grounds', 'court'].includes(venueCategory) && !selectedVenue) return null;
+      venueName = getVenueDisplay();
+    }
+    if (!venueName) return null;
+
+    const firstDate = selectedDates[0];
+    const lastDate = selectedDates[selectedDates.length - 1];
+    const firstKey = firstDate.toDateString();
+    const lastKey = lastDate.toDateString();
+    const startStr = dateTimes[firstKey]?.start || timeStart || '00:00';
+    const endStr = dateTimes[lastKey]?.end || timeEnd || '23:59';
+
+    const startDateObj = new Date(firstDate.getTime());
+    startDateObj.setHours(
+      parseInt(startStr.split(':')[0] || '0', 10),
+      parseInt(startStr.split(':')[1] || '0', 10),
+      0,
+      0,
+    );
+    const endDateObj = new Date(lastDate.getTime());
+    endDateObj.setHours(
+      parseInt(endStr.split(':')[0] || '0', 10),
+      parseInt(endStr.split(':')[1] || '0', 10),
+      0,
+      0,
+    );
+
+    return findBookingConflict(
+      {
+        facilityName: venueName,
+        timeStart: startDateObj,
+        timeEnd: endDateObj,
+        dates: JSON.stringify(selectedDates.map(d => d.toISOString())),
+        dateTimes: JSON.stringify(dateTimes),
+      },
+      existingBookings,
+    );
   };
 
   const validateStep = (step: number): boolean => {
@@ -336,6 +566,27 @@ export function RequestForm({ currentUser }: RequestFormProps) {
         if (!timeStart || !timeEnd) {
           toast.error('Please enter time duration');
           return false;
+        }
+        {
+          const sortedDates = [...selectedDates].sort((a, b) => a.getTime() - b.getTime());
+          const latestEndMs = Math.max(
+            ...sortedDates.map((d) => {
+              const endStr = dateTimes[d.toDateString()]?.end || timeEnd;
+              const [endHour, endMinute] = endStr.split(':').map((part) => parseInt(part || '0', 10));
+              const endDateTime = new Date(d.getTime());
+              endDateTime.setHours(
+                Number.isNaN(endHour) ? 0 : endHour,
+                Number.isNaN(endMinute) ? 0 : endMinute,
+                0,
+                0,
+              );
+              return endDateTime.getTime();
+            }),
+          );
+          if (latestEndMs <= Date.now()) {
+            toast.error('Cannot submit a reservation request for an event date that has already passed.');
+            return false;
+          }
         }
         if (!requestingDept.trim()) {
           toast.error('Please enter your requesting department or organization');
@@ -375,7 +626,51 @@ export function RequestForm({ currentUser }: RequestFormProps) {
           toast.error('Please enter expected number of participants');
           return false;
         }
+        {
+          const conflict = getConflictForVenue();
+          if (conflict) {
+            toast.error('Venue Schedule Conflict', {
+              description: formatConflictMessage(conflict),
+            });
+            return false;
+          }
+        }
         return true;
+      case 3: {
+        for (const [key, checked] of Object.entries(selectedResources)) {
+          if (!checked || key === 'other') continue;
+          const avail = resolveAvailableForKey(key, availableQuantities, catalogResources);
+          const qty = parseInt(resourceQuantities[key] || '1', 10);
+          const label = key.startsWith('db:')
+            ? catalogResources.find((r) => String(r.id) === key.slice(3))?.name || key
+            : getHardcodedLabelForKey(key);
+          if (Number.isNaN(qty) || qty < 1) {
+            toast.error(`Please enter a valid quantity (at least 1) for ${label}`);
+            return false;
+          }
+          if (avail !== undefined && qty > avail) {
+            toast.error(`Insufficient stock for ${label}: only ${avail} available for the selected schedule`);
+            return false;
+          }
+        }
+        for (const [key, checked] of Object.entries(selectedICT)) {
+          if (!checked || key === 'other') continue;
+          const avail = resolveAvailableForKey(key, availableQuantities, catalogResources);
+          const qty = parseInt(ictQuantities[key] || '1', 10);
+          const label = key.startsWith('db:')
+            ? catalogResources.find((r) => String(r.id) === key.slice(3))?.name || key
+            : getHardcodedLabelForKey(key);
+          if (Number.isNaN(qty) || qty < 1) {
+            toast.error(`Please enter a valid quantity (at least 1) for ${label}`);
+            return false;
+          }
+          if (avail !== undefined && qty > avail) {
+            toast.error(`Insufficient stock for ${label}: only ${avail} available for the selected schedule`);
+            return false;
+          }
+        }
+        return true;
+      }
       default:
         return true;
     }
@@ -441,6 +736,14 @@ const confirmSubmit = async () => {
   };
 
   const handleSubmit = async (): Promise<boolean> => {
+    const conflict = getConflictForVenue();
+    if (conflict) {
+      toast.error('Venue Schedule Conflict', {
+        description: formatConflictMessage(conflict),
+      });
+      return false;
+    }
+
     const facilityValue = getVenueDisplay();
     const finalOrganization = (requestingDept === 'Others' || requestingDept === 'External Organization') ? customOrganization : requestingDept;
     
@@ -506,18 +809,38 @@ const confirmSubmit = async () => {
             .map(([value]) => value),
           equipmentRequests: (() => {
             const reqs: Record<string, number> = {};
-            // Physical resources: qty comes from resourceQuantities (user-entered)
-            physicalResources.forEach(r => {
-              if (selectedResources[r.id] && resourceQuantities[r.id]) {
-                reqs[r.label] = parseInt(resourceQuantities[r.id]) || 0;
+            physicalResources.forEach((r) => {
+              if (selectedResources[r.id]) {
+                reqs[r.label] = parseInt(resourceQuantities[r.id] || '1', 10) || 1;
               }
             });
-            // Quantity-based resources
-            quantityResources.forEach(r => { if (selectedResources[r.id] && resourceQuantities[r.id]) reqs[r.label] = parseInt(resourceQuantities[r.id]) || 0; });
-            // ICT single-count (no quantity input, stays at 1)
-            ictResources.forEach(r => { if (selectedICT[r.id]) reqs[r.label] = 1; });
-            // ICT quantity-based
-            ictQuantityResources.forEach(r => { if (selectedICT[r.id] && ictQuantities[r.id]) reqs[r.label] = parseInt(ictQuantities[r.id]) || 0; });
+            quantityResources.forEach((r) => {
+              if (selectedResources[r.id]) {
+                reqs[r.label] = parseInt(resourceQuantities[r.id] || '1', 10) || 1;
+              }
+            });
+            ictResources.forEach((r) => {
+              if (selectedICT[r.id]) {
+                reqs[r.label] = parseInt(ictQuantities[r.id] || '1', 10) || 1;
+              }
+            });
+            ictQuantityResources.forEach((r) => {
+              if (selectedICT[r.id]) {
+                reqs[r.label] = parseInt(ictQuantities[r.id] || '1', 10) || 1;
+              }
+            });
+            Object.entries(selectedResources).forEach(([k, checked]) => {
+              if (!checked || !k.startsWith('db:')) return;
+              const matched = catalogResources.find((c) => `db:${c.id}` === k);
+              const reqKey = matched?.name || k;
+              reqs[reqKey] = parseInt(resourceQuantities[k] || '1', 10) || 1;
+            });
+            Object.entries(selectedICT).forEach(([k, checked]) => {
+              if (!checked || !k.startsWith('db:')) return;
+              const matched = catalogResources.find((c) => `db:${c.id}` === k);
+              const reqKey = matched?.name || k;
+              reqs[reqKey] = parseInt(ictQuantities[k] || '1', 10) || 1;
+            });
             return reqs;
           })(),
           adviserName,
@@ -573,12 +896,11 @@ const confirmSubmit = async () => {
         <div className="max-w-5xl mx-auto">
           {/* Title + Guidelines */}
           <div className="flex items-center justify-between mb-4 sm:mb-6">
-            <div>
-              <h2 className="text-xl sm:text-2xl font-serif text-[#1e1b1e]">New Facility Request</h2>
-              <p className="text-gray-500 mt-1 text-xs sm:text-sm hidden sm:block">
-                Submit a request to reserve a university facility
-              </p>
-            </div>
+            <PageHeader
+              title="New Facility Request"
+              subtitle="Submit a request to reserve a university facility"
+              subtitleClassName="hidden sm:block"
+            />
             <Button onClick={() => setGuidelinesOpen(true)} variant="outline" className="text-[#C41E3A] border-[#C41E3A]/30 hover:bg-rose-50 hover:text-[#A01830] transition-colors rounded-full shadow-sm pr-3 sm:pr-5">
               <InfoIcon className="w-4 h-4 sm:mr-2" />
               <span className="hidden sm:inline">Guidelines</span>
@@ -700,7 +1022,7 @@ const confirmSubmit = async () => {
           {/* Step 1: Activity Details */}
           {currentStep === 1 && (
             <Step1ActivityDetails 
-              isGuestUser={isGuestUser} currentUser={currentUser} activityType={activityType} setActivityType={setActivityType}
+              isGuestUser={isGuestUser} currentUser={currentUser} activityType={activityType} setActivityType={(val) => setActivityType(val as "" | "university" | "student")}
               eventName={eventName} setEventName={setEventName} programDetails={programDetails} setProgramDetails={setProgramDetails}
               dates={dates} setDates={setDates} selectedDates={selectedDates} handleDateSelect={handleDateSelect} removeDate={removeDate}
               isDateDisabled={getLeadTimeDisabled}
@@ -728,6 +1050,8 @@ const confirmSubmit = async () => {
               lobbyBldg={lobbyBldg} setLobbyBldg={setLobbyBldg}
               frontBldg={frontBldg} setFrontBldg={setFrontBldg}
               expectedNumber={expectedNumber} setExpectedNumber={setExpectedNumber}
+              conflict={getConflictForVenue()}
+              checkVenueConflict={(v) => getConflictForVenue(v)}
             />
           )}
 
@@ -743,6 +1067,16 @@ const confirmSubmit = async () => {
               layoutFileUrl={layoutFileUrl} setLayoutFileUrl={setLayoutFileUrl}
               layoutDescription={layoutDescription} setLayoutDescription={setLayoutDescription}
               availableQuantities={availableQuantities}
+              catalogResources={catalogResources}
+              resourceFees={Object.fromEntries(
+                catalogResources
+                  .filter((r) => Number(r.rentalFee) > 0)
+                  .flatMap((r) => [
+                    [r.name, Number(r.rentalFee)],
+                    [`db:${r.id}`, Number(r.rentalFee)],
+                  ])
+              )}
+              currentUserRole={currentUser.role}
             />
           )}
 
@@ -764,6 +1098,7 @@ const confirmSubmit = async () => {
               selectedResources={selectedResources} resourceQuantities={resourceQuantities}
               otherResource={otherResource} selectedICT={selectedICT} ictQuantities={ictQuantities}
               otherICT={otherICT} selectedPersonnel={selectedPersonnel}
+              catalogResources={catalogResources}
               agreedToGuidelines={agreedToGuidelines} setAgreedToGuidelines={setAgreedToGuidelines}
             />
           )}

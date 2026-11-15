@@ -25,7 +25,7 @@
  */
 
 import { useState } from "react";
-import { Bell, Check, X, Clock, DollarSign } from "lucide-react";
+import { Bell, Check, X, Clock, DollarSign, Ban } from "lucide-react";
 import { Button } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Badge } from "./ui/badge";
@@ -34,7 +34,7 @@ import { Separator } from "./ui/separator";
 
 export interface Notification {
   id: string;
-  type: "approval" | "rejection" | "pending" | "payment";
+  type: "approval" | "rejection" | "pending" | "submission" | "payment" | "payment_required" | "expired" | "cancelled";
   title: string;
   message: string;
   requestId: string;
@@ -68,6 +68,10 @@ export function NotificationCenter({
         return <X className="w-5 h-5 text-red-600" />;
       case "payment":
         return <DollarSign className="w-5 h-5 text-blue-600" />;
+      case "cancelled":
+        return <Ban className="w-5 h-5 text-slate-600" />;
+      case "expired":
+        return <Clock className="w-5 h-5 text-zinc-600" />;
       default:
         return <Clock className="w-5 h-5 text-yellow-600" />;
     }
@@ -85,6 +89,10 @@ export function NotificationCenter({
         return "bg-red-50 border-red-100";
       case "payment":
         return "bg-blue-50 border-blue-100";
+      case "cancelled":
+        return "bg-slate-100 border-slate-200";
+      case "expired":
+        return "bg-zinc-100 border-zinc-200";
       default:
         return "bg-yellow-50 border-yellow-100";
     }

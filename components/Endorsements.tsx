@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { PageHeader } from './PageHeader';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
@@ -151,18 +152,20 @@ export function Endorsements({ currentUser }: { currentUser: User }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
-        <div>
-          <h2 className="text-2xl font-bold text-[#C41E3A] flex items-center gap-2">
-            <UserCheck className="w-7 h-7" />
+      <PageHeader
+        title={
+          <span className="inline-flex items-center gap-2">
+            <UserCheck className="w-5 h-5 sm:w-6 sm:h-6 text-[#C41E3A] shrink-0" />
             Approver Endorsement & Delegation Portal
-          </h2>
-          <p className="text-gray-600 text-sm mt-1">
+          </span>
+        }
+        subtitle={
+          <>
             Assign a specific Faculty or Staff member from your unit to temporarily review and approve requests on your behalf (
             <strong>{currentUser.name}</strong> — {currentUser.department || currentUser.subtype || currentUser.role}).
-          </p>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* Security & Exclusivity Notice */}
       <div className="flex items-start gap-3 bg-blue-50 border border-blue-200 p-4 rounded-xl">

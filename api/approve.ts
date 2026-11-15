@@ -2,6 +2,12 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { PrismaClient } from '@prisma/client';
 import { verifyToken } from '../lib/auth.js';
 import { isSameDepartment } from '../lib/departmentUtils.js';
+import { findBookingConflict, formatConflictMessage } from '../lib/conflictUtils.js';
+import { expireOverduePendingReservations, isReservationExpired } from '../lib/expirationUtils.js';
+import {
+  formatResourceConflictMessage,
+  validateResourceAvailability,
+} from '../lib/resourceAvailabilityUtils.js';
 
 const prisma = new PrismaClient();
 
@@ -16,6 +22,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!['approve', 'reject'].includes(action)) return res.status(400).json({ error: 'action must be "approve" or "reject"' });
 
   try {
+    await expireOverduePendingReservations(prisma);
+
     const stage = await prisma.workflowStage.findUnique({
       where: { id: stageId },
       include: {
@@ -24,7 +32,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             user: true,
             facility: true,
             workflowStages: { orderBy: { stageOrder: 'asc' } },
-            resourceRequests: true,
+            resourceRequests: { include: { resource: true } },
             personnel: true
           }
         }
@@ -33,6 +41,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (!stage) {
       return res.status(404).json({ error: 'Workflow stage not found' });
+    }
+
+    if (stage.reservation.status === 'cancelled' || stage.status === 'cancelled') {
+      return res.status(400).json({
+        error: 'This reservation request was cancelled by the requester.',
+      });
+    }
+
+    if (
+      stage.reservation.status === 'expired' ||
+      stage.status === 'expired' ||
+      isReservationExpired(stage.reservation)
+    ) {
+      return res.status(400).json({
+        error: 'This reservation request has expired because its scheduled event date has already passed without approval.',
+      });
     }
 
     // Only allow action on "pending" stages
@@ -76,6 +100,52 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (action === 'approve') {
+      // Prevent approving if another reservation for the same venue and overlapping schedule is already approved/confirmed
+      const existingApproved = await prisma.reservation.findMany({
+        where: {
+          id: { not: reservation.id },
+          status: { in: ['approved', 'confirmed'] },
+        },
+        include: { facility: true },
+      });
+      const existingConflict = findBookingConflict(
+        {
+          id: reservation.id,
+          facilityName: reservation.facility?.name || '',
+          timeStart: reservation.timeStart,
+          timeEnd: reservation.timeEnd,
+          dates: reservation.dates,
+          dateTimes: reservation.dateTimes,
+        },
+        existingApproved,
+      );
+      if (existingConflict) {
+        return res.status(409).json({
+          error: `Cannot approve: ${formatConflictMessage(existingConflict)}`,
+          conflict: existingConflict,
+        });
+      }
+
+      // Verify requested equipment/resources still have usable stock for this schedule
+      if ((reservation as any).resourceRequests && (reservation as any).resourceRequests.length > 0) {
+        const resourceValidation = await validateResourceAvailability(prisma, {
+          requestedItems: (reservation as any).resourceRequests,
+          schedule: {
+            dates: reservation.dates,
+            dateTimes: reservation.dateTimes,
+            timeStart: reservation.timeStart,
+            timeEnd: reservation.timeEnd,
+          },
+          excludeReservationId: reservation.id,
+        });
+        if (!resourceValidation.ok) {
+          return res.status(409).json({
+            error: `Cannot approve: ${formatResourceConflictMessage(resourceValidation.conflicts)}`,
+            conflicts: resourceValidation.conflicts,
+          });
+        }
+      }
+
       // Mark this stage as approved
       await prisma.workflowStage.update({
         where: { id: stageId },
@@ -178,6 +248,67 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           data: { status: 'approved' }
         });
 
+        // Advance pending ResourceRequests to 'approved' so dispatch dashboard shows ready status
+        await prisma.resourceRequest.updateMany({
+          where: { reservationId: reservation.id, status: 'pending' },
+          data: { status: 'approved' },
+        });
+
+        // Automatically reject any competing pending reservations that overlap with this newly approved booking
+        const otherPending = await prisma.reservation.findMany({
+          where: {
+            id: { not: reservation.id },
+            status: 'pending',
+          },
+          include: { facility: true },
+        });
+        for (const pendingRes of otherPending) {
+          const conflictWithApproved = findBookingConflict(
+            {
+              id: pendingRes.id,
+              facilityName: pendingRes.facility?.name || '',
+              timeStart: pendingRes.timeStart,
+              timeEnd: pendingRes.timeEnd,
+              dates: pendingRes.dates,
+              dateTimes: pendingRes.dateTimes,
+            },
+            [{ ...reservation, status: 'approved' }],
+          );
+          if (conflictWithApproved) {
+            await prisma.reservation.update({
+              where: { id: pendingRes.id },
+              data: { status: 'rejected' },
+            });
+            await prisma.resourceRequest.updateMany({
+              where: {
+                reservationId: pendingRes.id,
+                status: { in: ['pending', 'approved', 'prepared'] },
+              },
+              data: { status: 'rejected' },
+            });
+            await prisma.workflowStage.updateMany({
+              where: {
+                reservationId: pendingRes.id,
+                status: { in: ['pending', 'waiting'] },
+              },
+              data: {
+                status: 'rejected',
+                comments: 'Automatically rejected due to schedule conflict with a confirmed booking.',
+                approvedAt: new Date(),
+              },
+            });
+            await prisma.notification.create({
+              data: {
+                type: 'rejection',
+                title: 'Request Unavailable (Venue Conflict)',
+                message: `Your pending reservation for "${pendingRes.facility?.name || reservation.facility.name}" was automatically declined because another request for the same venue and schedule (${conflictWithApproved.dateLabel}) received final approval.`,
+                userId: pendingRes.userId,
+                reservationId: pendingRes.id,
+              },
+            });
+          }
+        }
+
         // Resource availability is tracked per-date (via date-range overlap queries in /api/resources)
         // No permanent stock decrement needed
 
@@ -223,6 +354,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         data: { status: 'rejected' }
       });
 
+      await prisma.resourceRequest.updateMany({
+        where: {
+          reservationId: reservation.id,
+          status: { in: ['pending', 'approved', 'prepared'] },
+        },
+        data: { status: 'rejected' },
+      });
+
       await prisma.notification.create({
         data: {
           type: 'rejection',
@@ -266,9 +405,16 @@ async function findApproversByStage(stage: any, requesterDept = '') {
     return prisma.user.findMany({ where: { role: 'staff', subtype: 'venue_coordinator' } });
   }
 
-  // Stage 4: GBMO + Sports Development Office co-approval for Sports Palace only
+  // Stage 4: Sports Development Office (Staff) + optional GBMO co-approval for Sports Palace only
   if (roleType === 'sports-development-office' || name.includes('sports development office') || name.includes('sports palace co-approval')) {
-    return prisma.user.findMany({ where: { role: 'admin', subtype: { in: ['gbmo', 'sports_development_office'] } } });
+    return prisma.user.findMany({
+      where: {
+        OR: [
+          { role: 'staff', subtype: 'sports_development_office' },
+          ...(name.includes('gbmo') ? [{ role: 'admin', subtype: 'gbmo' }] : []),
+        ],
+      },
+    });
   }
 
   // Stage 4: Grounds and Buildings Superintendent (GBMO Admin)

@@ -1,4 +1,5 @@
 import { fetchWithAuth } from "../lib/apiClient";
+import { PageHeader } from "./PageHeader";
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
@@ -57,6 +58,29 @@ interface UserManagementProps {
 }
 
 const ROLE_OPTIONS = ["student", "faculty", "staff", "admin", "guest"];
+const DEPARTMENT_OPTIONS = [
+  "School of Computer and Information Sciences (SCIS)",
+  "School of Law",
+  "School of Social and Natural Sciences (SSNS)",
+  "School of Business and Accountancy (SBA)",
+  "School of Teacher Education (STED)",
+  "School of Nursing and Allied Health Sciences (SNAHS)",
+  "College of Criminal Justice Education (CCJE)",
+  "College of Engineering and Architecture (CEA)",
+  "Elementary",
+  "Junior High School",
+  "Senior High School",
+  "Office of Student Affairs",
+  "Grounds & Buildings Management Office",
+  "Sports Development Office",
+  "Office of the VP for Administration & Auxiliary Services",
+  "Safety & Security Office",
+  "Accounting Office",
+  "Information and Communications Technology Office",
+  "External Organization",
+  "Unassigned",
+  "Others",
+];
 const SUBTYPE_MAP: Record<string, { label: string; value: string }[]> = {
   admin: [
     { value: "gbmo", label: "GBMO (General Business & Management Office)" },
@@ -66,6 +90,7 @@ const SUBTYPE_MAP: Record<string, { label: string; value: string }[]> = {
     { value: "head_of_staff", label: "Head/Supervisor of Staff" },
     { value: "accountant", label: "Chief Financial Officer" },
     { value: "venue_coordinator", label: "Venue Coordinator" },
+    { value: "sports_development_office", label: "Sports Development Office (Sports Palace)" },
     { value: "safety_officer", label: "Safety Officer" },
     { value: "technical", label: "Technical Staff" },
     { value: "ict_head", label: "ICT Head (Resource Manager)" },
@@ -507,13 +532,32 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
             </div>
             <div>
               <Label>Department</Label>
-              <Input
-                value={formData.department}
-                onChange={(e) =>
-                  setFormData((p) => ({ ...p, department: e.target.value }))
+              <Select
+                value={formData.department || "_none"}
+                onValueChange={(v) =>
+                  setFormData((p) => ({
+                    ...p,
+                    department: v === "_none" ? "" : v,
+                  }))
                 }
-                placeholder="e.g. Engineering"
-              />
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select department..." />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="_none">— Select Department —</SelectItem>
+                  {Array.from(
+                    new Set([
+                      ...DEPARTMENT_OPTIONS,
+                      ...(formData.department ? [formData.department] : []),
+                    ]),
+                  ).map((dept) => (
+                    <SelectItem key={dept} value={dept}>
+                      {dept}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             {formData.role === "student" && (
               <div>
@@ -595,15 +639,15 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
     <div className="space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-4">
-        <div>
-          <h2 className="text-2xl text-[#C41E3A] flex items-center gap-2">
-            <Users className="w-6 h-6" /> User Management
-          </h2>
-          <p className="text-gray-500 mt-1 text-sm">
-            {allUsers.length} total accounts · Click a category to view filtered
-            list
-          </p>
-        </div>
+        <PageHeader
+          title={
+            <span className="inline-flex items-center gap-2">
+              <Users className="w-5 h-5 sm:w-6 sm:h-6 text-[#C41E3A] shrink-0" />
+              User Management
+            </span>
+          }
+          subtitle={`${allUsers.length} total accounts · Click a category to view filtered list`}
+        />
         <Button onClick={openAdd} className="bg-[#C41E3A] hover:bg-[#A01830]">
           <Plus className="w-4 h-4 mr-2" /> Add User
         </Button>

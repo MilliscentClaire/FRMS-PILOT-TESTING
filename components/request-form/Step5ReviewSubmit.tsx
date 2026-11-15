@@ -14,6 +14,7 @@ import {
   ictResources,
   ictQuantityResources,
   personnelServices,
+  type CatalogResourceItem,
 } from "./constants";
 
 interface Step5Props {
@@ -24,6 +25,7 @@ interface Step5Props {
   timeStart: string;
   timeEnd: string;
   requestingDept: string;
+  requestingOrg?: string;
   contactPerson: string;
   contactPhone: string;
   contactEmail: string;
@@ -38,6 +40,7 @@ interface Step5Props {
   ictQuantities: { [key: string]: string };
   otherICT: string;
   selectedPersonnel: { [key: string]: boolean };
+  catalogResources?: CatalogResourceItem[];
   agreedToGuidelines?: boolean;
   setAgreedToGuidelines?: (val: boolean) => void;
 }
@@ -64,6 +67,7 @@ export function Step5ReviewSubmit({
   ictQuantities,
   otherICT,
   selectedPersonnel,
+  catalogResources = [],
   agreedToGuidelines,
   setAgreedToGuidelines,
 }: Step5Props) {
@@ -223,6 +227,21 @@ export function Step5ReviewSubmit({
                       {r.label}: {resourceQuantities[r.id] || "0"} {r.unit}
                     </Badge>
                   ))}
+                {Object.keys(selectedResources)
+                  .filter((k) => selectedResources[k] && k.startsWith("db:"))
+                  .map((k) => {
+                    const rawId = k.slice(3);
+                    const matched = catalogResources.find((c) => String(c.id) === rawId);
+                    return (
+                      <Badge
+                        key={k}
+                        variant="secondary"
+                        className="bg-green-100 text-green-800"
+                      >
+                        {matched?.name || k}: {resourceQuantities[k] || "1"} units
+                      </Badge>
+                    );
+                  })}
                 {selectedResources["other"] && otherResource && (
                   <Badge
                     variant="secondary"
@@ -261,6 +280,21 @@ export function Step5ReviewSubmit({
                       {r.label}: {ictQuantities[r.id] || "0"} {r.unit}
                     </Badge>
                   ))}
+                {Object.keys(selectedICT)
+                  .filter((k) => selectedICT[k] && k.startsWith("db:"))
+                  .map((k) => {
+                    const rawId = k.slice(3);
+                    const matched = catalogResources.find((c) => String(c.id) === rawId);
+                    return (
+                      <Badge
+                        key={k}
+                        variant="secondary"
+                        className="bg-blue-100 text-blue-800"
+                      >
+                        {matched?.name || k}: {ictQuantities[k] || "1"} units
+                      </Badge>
+                    );
+                  })}
                 {selectedICT["other"] && otherICT && (
                   <Badge
                     variant="secondary"

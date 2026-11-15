@@ -1,4 +1,5 @@
 import { fetchWithAuth } from "../lib/apiClient";
+import { PageHeader } from "./PageHeader";
 import { useState, useEffect } from "react";
 import {
   Card,
@@ -268,12 +269,10 @@ export function PaymentRecording({ currentUser }: PaymentRecordingProps) {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-4">
-        <div>
-          <h2>Payment Recording</h2>
-          <p className="text-gray-600 mt-1">
-            Manage payments for facility reservations
-          </p>
-        </div>
+        <PageHeader
+          title="Payment Recording"
+          subtitle="Manage payments for facility reservations"
+        />
         <Button
           className="bg-[#C41E3A] hover:bg-[#A01830]"
           onClick={() => setIsCreateOpen(true)}

@@ -1,4 +1,5 @@
 import { fetchWithAuth } from "../lib/apiClient";
+import { PageHeader } from "./PageHeader";
 import { isSameDepartment, getRequesterDepartment } from "../lib/departmentUtils";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
@@ -83,9 +84,10 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
     currentUser.role === "admin" ||
     (currentUser.role === "faculty" && currentUser.subtype !== "advisor") ||
     (currentUser.role === "staff" &&
-      ["accountant", "safety_officer", "venue_coordinator"].includes(currentUser.subtype || ""));
+      ["accountant", "safety_officer", "venue_coordinator", "sports_development_office"].includes(currentUser.subtype || ""));
 
   const canActOnStage = (stage: any, booking?: any): boolean => {
+    if (booking?.status && !["pending", "confirmed"].includes(booking.status)) return false;
     if (stage.status !== "pending") return false;
     if (currentUser.role === "faculty" && currentUser.subtype !== "advisor") {
       const approverDept = currentUser.endorsedByDepartment || currentUser.department;
@@ -96,6 +98,7 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
       const roleTypesBySubtype: Record<string, string[]> = {
         safety_officer: ["safety-officer"],
         venue_coordinator: ["venue-coordinator"],
+        sports_development_office: ["sports-development-office"],
         accountant: ["accountant", "accountant-revalidation"],
       };
       return roleTypesBySubtype[currentUser.subtype || ""]?.includes(stage.roleType) || false;
@@ -104,7 +107,7 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
       if (currentUser.subtype === "vp_administration") {
         return ["vp-admin", "final-admin-final"].includes(stage.roleType);
       }
-      if (["gbmo", "sports_development_office"].includes(currentUser.subtype || "")) {
+      if (currentUser.subtype === "gbmo") {
         return ["final-admin", "sports-development-office"].includes(stage.roleType);
       }
     }
@@ -142,7 +145,7 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
             if (b.dateTimes) {
               parsedTimes = JSON.parse(b.dateTimes);
             }
-          } catch (e) {}
+          } catch (e) { }
 
           datesToMap.forEach((date) => {
             const dateKey = date.toDateString();
@@ -257,7 +260,7 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
           }));
         setStaffNeededDates(dates);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [isStaff, currentUser.email]);
 
   const departments = Array.from(
@@ -274,6 +277,8 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
     if (statusFilter === "approved" && !["approved", "confirmed"].includes(event.status)) return false;
     if (statusFilter === "completed" && event.status !== "completed") return false;
     if (statusFilter === "rejected" && event.status !== "rejected") return false;
+    if (statusFilter === "expired" && event.status !== "expired") return false;
+    if (statusFilter === "cancelled" && event.status !== "cancelled") return false;
     return true;
   });
   const today = new Date();
@@ -288,7 +293,7 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
 
   const getEventColorClass = (event: EventDetails, isStaffNeeded = false) => {
     if (event.status === "completed") return "bg-violet-600 hover:bg-violet-700";
-    if (event.status === "rejected" || event.status === "expired") return "bg-zinc-600 hover:bg-zinc-700";
+    if (event.status === "rejected" || event.status === "expired" || event.status === "cancelled") return "bg-zinc-600 hover:bg-zinc-700";
     if (event.needsMyApproval) return "bg-rose-600 hover:bg-rose-700";
     if (isStaffNeeded) return "bg-yellow-400 hover:bg-yellow-500 !text-yellow-900 font-medium";
     if (event.status === "approved" || event.status === "confirmed") return "bg-[#4CAF50] hover:bg-[#45a049]";
@@ -453,26 +458,22 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
   return (
     <div className="space-y-3">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-serif text-[#1e1b1e]">
-            {currentUser.name ? `Welcome, ${currentUser.name}` : "Facility Calendar"}
-          </h2>
-          <p className="text-gray-500 text-xs sm:text-sm mt-0.5">
-            Your at-a-glance view of campus schedules, availability, and approval activity
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-xs py-1 px-3 shadow-2xs font-medium">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block mr-1.5" />
-            {events.filter(e => e.status === "approved").length} Confirmed
-          </Badge>
-          <Badge className="bg-blue-50 text-blue-700 border-blue-200 text-xs py-1 px-3 shadow-2xs font-medium">
-            <span className="w-2 h-2 rounded-full bg-blue-500 inline-block mr-1.5" />
-            {events.filter(e => e.status === "pending").length} Incoming for Approval
-          </Badge>
-        </div>
-      </div>
+      <PageHeader
+        title={currentUser.name ? `Welcome, ${currentUser.name}` : "Facility Calendar"}
+        subtitle="Your overall view of campus schedules, availability, and approval activity"
+        actions={
+          <div className="flex items-center gap-2">
+            <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-xs py-1 px-3 shadow-2xs font-medium">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block mr-1.5" />
+              {events.filter(e => e.status === "approved").length} Confirmed
+            </Badge>
+            <Badge className="bg-blue-50 text-blue-700 border-blue-200 text-xs py-1 px-3 shadow-2xs font-medium">
+              <span className="w-2 h-2 rounded-full bg-blue-500 inline-block mr-1.5" />
+              {events.filter(e => e.status === "pending").length} Incoming for Approval
+            </Badge>
+          </div>
+        }
+      />
 
       {/* At-a-glance schedule and approval overview */}
       <div className="grid grid-cols-2 xl:grid-cols-5 gap-3">
@@ -535,11 +536,11 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
         )}
         {(currentUser.role === "admin" ||
           (currentUser.role === "staff" && ["technical", "ict_head", "gbmo"].includes(currentUser.subtype || ""))) && (
-          <Button variant="outline" onClick={() => navigate("/resource-calendar")}>
-            <Package className="w-4 h-4 mr-2" />
-            Resource Tracking
-          </Button>
-        )}
+            <Button variant="outline" onClick={() => navigate("/resource-calendar")}>
+              <Package className="w-4 h-4 mr-2" />
+              Resource Tracking
+            </Button>
+          )}
       </div>
 
       {/* Calendar filters */}
@@ -592,6 +593,8 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                 <SelectItem value="approved">Approved</SelectItem>
                 <SelectItem value="completed">Completed</SelectItem>
                 <SelectItem value="rejected">Rejected</SelectItem>
+                <SelectItem value="expired">Expired</SelectItem>
+                <SelectItem value="cancelled">Cancelled by User</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -606,9 +609,9 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
               {viewMode === "week"
                 ? `${weekStart.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${weekEnd.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`
                 : currentMonth.toLocaleDateString("en-US", {
-                    month: "long",
-                    year: "numeric",
-                  })}
+                  month: "long",
+                  year: "numeric",
+                })}
             </h2>
           </div>
 
@@ -727,13 +730,12 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                         return (
                           <div
                             key={dayIndex}
-                            className={`h-full relative ${
-                              event
-                                ? "bg-white"
-                                : isToday
-                                  ? "bg-red-50/30"
-                                  : "bg-white"
-                            } hover:bg-gray-50 transition-colors`}
+                            className={`h-full relative ${event
+                              ? "bg-white"
+                              : isToday
+                                ? "bg-red-50/30"
+                                : "bg-white"
+                              } hover:bg-gray-50 transition-colors`}
                           >
                             {event &&
                               isEventStart(event, timeSlot) &&
@@ -844,15 +846,14 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                       key={index}
                       role="button"
                       tabIndex={0}
-                      className={`min-h-[75px] md:min-h-[85px] lg:min-h-[95px] xl:min-h-[105px] flex flex-col ${
-                        isToday
-                          ? "bg-rose-50/50"
-                          : isStaffNeeded
-                            ? "bg-yellow-50"
-                            : isCurrentMonth
-                              ? "bg-white"
-                              : "bg-gray-50/80"
-                      } hover:bg-gray-100 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#C41E3A] focus:ring-inset`}
+                      className={`min-h-[75px] md:min-h-[85px] lg:min-h-[95px] xl:min-h-[105px] flex flex-col ${isToday
+                        ? "bg-rose-50/50"
+                        : isStaffNeeded
+                          ? "bg-yellow-50"
+                          : isCurrentMonth
+                            ? "bg-white"
+                            : "bg-gray-50/80"
+                        } hover:bg-gray-100 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#C41E3A] focus:ring-inset`}
                       onClick={() => {
                         setSelectedDate(day);
                         setViewMode("week");
@@ -869,13 +870,12 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                       {/* Day Number Header */}
                       <div className="flex justify-between items-center px-1.5 py-0.5">
                         <div
-                          className={`text-xs font-semibold ${
-                            isToday
-                              ? "text-white bg-[#C41E3A] w-5 h-5 rounded-full flex items-center justify-center"
-                              : isCurrentMonth
-                                ? "text-gray-700"
-                                : "text-gray-400"
-                          }`}
+                          className={`text-xs font-semibold ${isToday
+                            ? "text-white bg-[#C41E3A] w-5 h-5 rounded-full flex items-center justify-center"
+                            : isCurrentMonth
+                              ? "text-gray-700"
+                              : "text-gray-400"
+                            }`}
                         >
                           {day.getDate()}
                         </div>
@@ -940,7 +940,7 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                 </div>
                 <div className="flex items-center gap-2">
                   <div className="w-5 h-5 bg-zinc-600 rounded"></div>
-                  <span className="text-sm text-gray-600">Rejected / expired</span>
+                  <span className="text-sm text-gray-600">Rejected / Expired / Cancelled</span>
                 </div>
                 {isStaff && (
                   <div className="flex items-center gap-2">
@@ -991,7 +991,7 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                             ? "bg-green-100 text-green-800 hover:bg-green-100"
                             : event.status === "completed"
                               ? "bg-violet-100 text-violet-800 hover:bg-violet-100"
-                              : event.status === "rejected" || event.status === "expired"
+                              : event.status === "rejected" || event.status === "expired" || event.status === "cancelled"
                                 ? "bg-zinc-100 text-zinc-800 hover:bg-zinc-100"
                                 : event.needsMyApproval
                                   ? "bg-rose-100 text-rose-800 hover:bg-rose-100"
@@ -999,8 +999,10 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                         }
                       >
                         {event.needsMyApproval && <AlertTriangle className="w-3 h-3 mr-1" />}
-                        {event.status.charAt(0).toUpperCase() +
-                          event.status.slice(1)}
+                        {event.status === "cancelled"
+                          ? "Cancelled by User"
+                          : event.status.charAt(0).toUpperCase() +
+                            event.status.slice(1)}
                       </Badge>
                     </div>
                     <div className="flex flex-wrap items-center gap-4 text-sm text-gray-600">

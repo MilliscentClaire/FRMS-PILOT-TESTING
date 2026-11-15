@@ -30,7 +30,7 @@ export function Layout({
   const location = useLocation();
   const navigate = useNavigate();
   
-  const currentPage = location.pathname.substring(1) || 'dashboard';
+  const currentPage = location.pathname.replace(/^\/+|\/+$/g, '') || 'calendar';
 
   // Count unread notifications that require action (for Approvals badge)
   const pendingApprovalCount = notifications.filter(
@@ -46,7 +46,7 @@ export function Layout({
   const isTechnicalStaff = currentUser.role === 'staff' && currentUser.subtype === 'technical';
   const isAccountant = currentUser.role === 'staff' && currentUser.subtype === 'accountant';
   const isSafetyOfficer = currentUser.role === 'staff' && currentUser.subtype === 'safety_officer';
-  const isSupportOnlyStaff = currentUser.role === 'staff' && !['venue_coordinator', 'technical', 'accountant', 'safety_officer'].includes(currentUser.subtype || '');
+  const isSupportOnlyStaff = currentUser.role === 'staff' && !['venue_coordinator', 'technical', 'accountant', 'safety_officer', 'sports_development_office', 'ict_head'].includes(currentUser.subtype || '');
 
   const isGBMO = currentUser.role === 'admin' && currentUser.subtype === 'gbmo';
 
@@ -88,6 +88,10 @@ export function Layout({
       // ── VENUE COORDINATOR (Stage 3 Approver) ────────────────────────────
       if (sub === 'venue_coordinator') {
         return ['dashboard', 'request', 'tracking', 'calendar', 'approvals', 'endorsements', 'profile'].includes(item.id);
+      }
+      // ── SPORTS DEVELOPMENT OFFICE (Sports Palace Approver) ──────────────
+      if (sub === 'sports_development_office') {
+        return ['dashboard', 'calendar', 'approvals', 'endorsements', 'profile'].includes(item.id);
       }
       // ── ACCOUNTANT (Guest payment verifier) ─────────────────────────────
       if (sub === 'accountant') {

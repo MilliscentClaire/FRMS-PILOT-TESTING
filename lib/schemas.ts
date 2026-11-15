@@ -49,6 +49,9 @@ export const createFacilitySchema = z.object({
   name: z.string().min(1, 'Facility name is required'),
   type: z.string().min(1, 'Facility type is required'),
   capacity: z.number().int().min(0).optional().default(0),
+  description: z.string().optional(),
+  amenities: z.string().optional(),
+  imageUrl: z.string().optional(),
 });
 
 export const updateFacilitySchema = z.object({
@@ -57,6 +60,9 @@ export const updateFacilitySchema = z.object({
   type: z.string().min(1).optional(),
   capacity: z.number().int().min(0).optional(),
   isAvailable: z.boolean().optional(),
+  description: z.string().optional(),
+  amenities: z.string().optional(),
+  imageUrl: z.string().optional(),
 });
 
 // Equipment Validation

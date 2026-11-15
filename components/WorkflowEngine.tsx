@@ -17,7 +17,9 @@ export interface ApprovalStageDefinition {
     | "final-admin"
     | "sports-development-office"
     | "vp-admin"
-    | "accountant";
+    | "accountant"
+    | "client-receipt-submission"
+    | "accountant-revalidation";
   stageName: string;
   approver: ApproverInfo;
   priority: number;
@@ -68,7 +70,7 @@ export class WorkflowEngine {
             id: "admin-sports-development-office",
             name: "Sports Development Office",
             role: "Sports Development Office",
-            email: "admin.sportsdev@unc.edu.ph",
+            email: "sportsdev@unc.edu.ph",
           },
           priority: 2,
         }
@@ -183,7 +185,7 @@ export class WorkflowEngine {
               id: "admin-sports-development-office",
               name: "Sports Development Office",
               role: "Sports Development Office",
-              email: "admin.sportsdev@unc.edu.ph",
+              email: "sportsdev@unc.edu.ph",
             },
             priority: 3,
           }]

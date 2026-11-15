@@ -3,6 +3,8 @@ import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-
 import { registerUnauthorizedHandler, clearToken, decodeToken, getToken, apiFetch } from "./lib/apiClient";
 import { SignIn } from "./components/SignIn";
 import { SignUp } from "./components/SignUp";
+import { Dashboard } from "./components/Dashboard";
+import { StaffDashboard } from "./components/StaffDashboard";
 import { RequestForm } from "./components/RequestForm";
 import { CalendarView } from "./components/CalendarView";
 import { AdminApprovals } from "./components/AdminApprovals";
@@ -22,6 +24,7 @@ import { AdviserDashboard } from "./components/AdviserDashboard";
 import { Endorsements } from "./components/Endorsements";
 import { Layout } from "./components/Layout";
 import { Toaster } from "./components/ui/sonner";
+import { toast } from "sonner";
 import { ResetPassword } from "./components/ResetPassword";
 import type { Notification } from "./components/NotificationCenter";
 
@@ -44,6 +47,8 @@ export interface User {
   department?: string;
   // Organization for guests
   organization?: string;
+  // Student/Faculty organizations (JSON string array)
+  organizations?: string | null;
   // Phone number (required for guests)
   phone?: string;
   // Optional Student/Faculty ID number
@@ -64,18 +69,27 @@ export interface User {
 }
 
 export interface ApprovalStageData {
+  id?: string | number;
   stage: number; // Sequential position in the approval chain (1, 2, 3, ...)
+  stageOrder?: number;
   stageName: string; // Display name for the stage
   roleType:
     | "initial-faculty"
     | "venue-coordinator"
-    | "final-admin"; // Type of approval stage
+    | "final-admin"
+    | "safety-officer"
+    | "sports-development-office"
+    | "vp-admin"
+    | "accountant"
+    | "client-receipt-submission"
+    | "accountant-revalidation"; // Type of approval stage
   approverRole: string; // Specific role (e.g., "Dean of Engineering", "Sports Palace Coordinator")
   approverId: string;
   approverName: string;
   approverEmail: string;
-  status: "waiting" | "pending" | "approved" | "rejected";
+  status: "waiting" | "pending" | "approved" | "rejected" | "expired" | "cancelled";
   reviewedAt?: string;
+  approvedAt?: string;
   comments?: string;
   rejectionReason?: string;
 }
@@ -99,15 +113,20 @@ export interface FacilityRequest {
   requestingDepartment: string;
   facility: string;
   date: string;
+  dates?: string;
+  dateTimes?: string;
   timeStart: string;
   timeEnd: string;
   purpose: string;
   expectedAttendees?: number;
   equipmentNeeded?: string[];
-  status: "pending" | "approved" | "rejected";
+  status: "pending" | "approved" | "rejected" | "confirmed" | "completed" | "expired" | "cancelled";
   currentStage: number;
   approvalStages: ApprovalStageData[];
+  workflowStages?: ApprovalStageData[];
   submittedAt: string;
+  createdAt?: string;
+  updatedAt?: string;
   finalizedAt?: string;
   // Guest-specific fields
   isGuest?: boolean;
@@ -260,7 +279,7 @@ function App() {
   useEffect(() => {
     registerUnauthorizedHandler(() => {
       setCurrentUser(null);
-      navigate('/dashboard');
+      navigate('/calendar');
       setNotifications([]);
     });
   }, [navigate]);
@@ -319,7 +338,7 @@ function App() {
   const handleLogout = () => {
     clearToken(); // ── JWT: Remove token from localStorage on logout
     setCurrentUser(null);
-    navigate('/dashboard');
+    navigate('/calendar');
     setNotifications([]);
   };
 
@@ -405,7 +424,12 @@ function App() {
         onClearAllNotifications={handleClearAllNotifications}
       >
         <Routes>
-          <Route path="/dashboard" element={<CalendarView currentUser={currentUser} />} />
+          <Route path="/" element={<Navigate to="/calendar" replace />} />
+          <Route path="/dashboard" element={
+            currentUser.role?.toLowerCase() === 'staff'
+              ? <StaffDashboard currentUser={currentUser} />
+              : <Dashboard currentUser={currentUser} onNavigate={(p) => navigate(`/${p}`)} />
+          } />
           <Route path="/request" element={
             // Internal users + guests can submit; accountant staff cannot
             currentUser.subtype === 'accountant'
@@ -420,10 +444,10 @@ function App() {
             // Accountant staff (Guest payment stage) → AdminApprovals
             ) : (currentUser.role === 'staff' && currentUser.subtype === 'accountant') ? (
               <AdminApprovals currentUser={currentUser} />
-            // Safety Officer, Venue Coordinator, ICT Head, Faculty, or Endorsed Representative → FacultyApprovals
+            // Safety Officer, Venue Coordinator, ICT Head, Sports Development Office, Faculty, or Endorsed Representative → FacultyApprovals
             ) : (currentUser.isEndorsed ||
                 currentUser.role === 'faculty' ||
-                (currentUser.role === 'staff' && ['safety_officer', 'venue_coordinator', 'ict_head'].includes(currentUser.subtype || ''))) ? (
+                (currentUser.role === 'staff' && ['safety_officer', 'venue_coordinator', 'ict_head', 'sports_development_office'].includes(currentUser.subtype || ''))) ? (
               <FacultyApprovals currentUser={currentUser} />
             ) : <Navigate to="/dashboard" replace />
           } />
@@ -431,21 +455,37 @@ function App() {
             (!currentUser.isEndorsed && (
               currentUser.role === 'faculty' ||
               currentUser.role === 'admin' ||
-              (currentUser.role === 'staff' && ['ict_head', 'safety_officer', 'venue_coordinator', 'accountant'].includes(currentUser.subtype || ''))
+              (currentUser.role === 'staff' && ['ict_head', 'safety_officer', 'venue_coordinator', 'accountant', 'sports_development_office'].includes(currentUser.subtype || ''))
             ))
               ? <Endorsements currentUser={currentUser} />
               : <Navigate to={currentUser.isEndorsed ? "/approvals" : "/dashboard"} replace />
           } />
-          <Route path="/reports" element={<Reports currentUser={currentUser} />} />
-          <Route path="/users" element={<UserManagement currentUser={currentUser} />} />
+          <Route path="/reports" element={
+            currentUser.role === 'admin'
+              ? <Reports currentUser={currentUser} />
+              : <Navigate to="/dashboard" replace />
+          } />
+          <Route path="/users" element={
+            currentUser.role === 'admin'
+              ? <UserManagement currentUser={currentUser} />
+              : <Navigate to="/dashboard" replace />
+          } />
           <Route path="/facilities" element={
             (currentUser.role === 'admin' && currentUser.subtype === 'gbmo')
               ? <FacilityManagement currentUser={currentUser} />
               : <Navigate to="/dashboard" replace />
           } />
-          <Route path="/blocking" element={<FacilityBlocking currentUser={currentUser} />} />
+          <Route path="/blocking" element={
+            currentUser.role === 'admin'
+              ? <FacilityBlocking currentUser={currentUser} />
+              : <Navigate to="/dashboard" replace />
+          } />
           <Route path="/tracking" element={<RequestTracking currentUser={currentUser} />} />
-          <Route path="/bookings" element={<AllBookings currentUser={currentUser} />} />
+          <Route path="/bookings" element={
+            currentUser.role === 'admin'
+              ? <AllBookings currentUser={currentUser} />
+              : <Navigate to="/dashboard" replace />
+          } />
           <Route path="/payments" element={
             // SRS: Guest submits proof; Accountant verifies; GBMO admin oversees
             (

@@ -1,16 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { Step2VenueAttendees } from '../components/request-form/Step2VenueAttendees';
+import * as apiClient from '../lib/apiClient';
 
 vi.mock('../lib/apiClient', () => ({
   fetchWithAuth: vi.fn().mockResolvedValue({
     ok: true,
-    json: async () => [],
+    json: async () => [
+      { id: 'fac-1', name: 'JH lobby', type: 'lobby', capacity: 150, isAvailable: true },
+    ],
   }),
 }));
 
 describe('Step2VenueAttendees', () => {
-  it('shows only the lobby building selector for the Lobby category', () => {
+  it('shows only the lobby building selector for the Lobby category and includes admin-created lobby facilities', async () => {
     render(
       <Step2VenueAttendees
         venueCategory="lobby"
@@ -31,7 +34,15 @@ describe('Step2VenueAttendees', () => {
     );
 
     expect(screen.getByText('Lobby Building')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /search building/i })).toBeInTheDocument();
+    const dropdownBtn = screen.getByRole('button', { name: /search building/i });
+    expect(dropdownBtn).toBeInTheDocument();
     expect(screen.queryByText('Specific Venue')).not.toBeInTheDocument();
+
+    fireEvent.click(dropdownBtn);
+    await waitFor(() => {
+      expect(screen.getByText('JH lobby')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Main Building')).not.toBeInTheDocument();
+    expect(screen.queryByText('Engineering Building')).not.toBeInTheDocument();
   });
 });

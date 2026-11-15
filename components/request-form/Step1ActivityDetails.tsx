@@ -181,7 +181,7 @@ export function Step1ActivityDetails({
           );
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   // Close adviser dropdown on outside click
@@ -285,15 +285,15 @@ export function Step1ActivityDetails({
           <SelectContent>
             {isGuestUser
               ? guestActivityTypes.map((t) => (
-                  <SelectItem key={t.value} value={t.value}>
-                    {t.label}
-                  </SelectItem>
-                ))
+                <SelectItem key={t.value} value={t.value}>
+                  {t.label}
+                </SelectItem>
+              ))
               : internalActivityTypes.map((t) => (
-                  <SelectItem key={t.value} value={t.value}>
-                    {t.label}
-                  </SelectItem>
-                ))}
+                <SelectItem key={t.value} value={t.value}>
+                  {t.label}
+                </SelectItem>
+              ))}
           </SelectContent>
         </Select>
       </div>
@@ -571,7 +571,7 @@ export function Step1ActivityDetails({
             </PopoverContent>
           </Popover>
           <p className="text-xs text-gray-500 mt-1">
-            Requests must be submitted at least 5 days before the event.
+            Requests must be submitted at least 3 days before the event.
           </p>
 
           {selectedDates.length > 0 && (
@@ -921,14 +921,14 @@ export function Step1ActivityDetails({
 
               {(requestingDept === "Others" ||
                 requestingDept === "External Organization") && (
-                <Input
-                  id="customOrganization"
-                  value={customOrganization}
-                  onChange={(e) => setCustomOrganization(e.target.value)}
-                  placeholder="Specify the organization name (e.g. Glee Club)"
-                  className="mt-2"
-                />
-              )}
+                  <Input
+                    id="customOrganization"
+                    value={customOrganization}
+                    onChange={(e) => setCustomOrganization(e.target.value)}
+                    placeholder="Specify the organization name (e.g. Glee Club)"
+                    className="mt-2"
+                  />
+                )}
             </div>
           )}
         </div>

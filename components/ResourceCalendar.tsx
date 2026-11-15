@@ -1,4 +1,5 @@
 import { fetchWithAuth } from "../lib/apiClient";
+import { PageHeader } from "./PageHeader";
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
@@ -35,6 +36,8 @@ interface EquipmentReq {
   equipment?: { name: string };
   resource?: { name: string };
   reservation: {
+    status?: string;
+    dates?: string;
     purpose: string;
     timeStart: string;
     timeEnd: string;
@@ -148,7 +151,7 @@ export function ResourceCalendar({ currentUser }: ResourceCalendarProps) {
       if (r.reservation.dates) {
         parsedDates = JSON.parse(r.reservation.dates);
       }
-    } catch (e) {}
+    } catch (e) { }
 
     if (parsedDates.length > 0) {
       return parsedDates.some((d) => isSameDay(new Date(d), targetDate));
@@ -165,14 +168,10 @@ export function ResourceCalendar({ currentUser }: ResourceCalendarProps) {
   return (
     <div className="max-w-6xl mx-auto space-y-6">
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-serif text-[#1e1b1e]">
-            Resource Return Tracker
-          </h1>
-          <p className="text-gray-500 mt-1">
-            Track and manage resources used on specific dates
-          </p>
-        </div>
+        <PageHeader
+          title="Resource Return Tracker"
+          subtitle="Track and manage resources used on specific dates"
+        />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -210,14 +209,17 @@ export function ResourceCalendar({ currentUser }: ResourceCalendarProps) {
                     />
                   );
 
-                const dayRequests = visibleRequests.filter((r) =>
-                  isDateInReservation(r as any, date),
+                const dayRequests = visibleRequests.filter(
+                  (r) =>
+                    !["rejected", "cancelled", "expired"].includes(
+                      (r.reservation as any).status,
+                    ) && isDateInReservation(r as any, date),
                 );
                 const pendingReturns = dayRequests.filter(
                   (r) =>
                     ACTIVE_RESERVATION_STATUSES.includes(
-                      r.reservation.status,
-                    ) && !r.status.startsWith("returned"),
+                      (r.reservation as any).status,
+                    ) && !r.status.startsWith("returned") && r.status !== "missing",
                 );
                 const pendingApprovals = dayRequests.filter(
                   (r) => r.reservation.status === "pending",
@@ -232,11 +234,10 @@ export function ResourceCalendar({ currentUser }: ResourceCalendarProps) {
                   <div
                     key={date.toISOString()}
                     onClick={() => setSelectedDate(date)}
-                    className={`min-h-[80px] p-2 border rounded-md cursor-pointer transition-colors ${
-                      isSelected
-                        ? "border-rose-500 ring-1 ring-rose-500 bg-rose-50"
-                        : "border-gray-200 hover:bg-gray-50"
-                    } ${isToday ? "bg-blue-50" : ""}`}
+                    className={`min-h-[80px] p-2 border rounded-md cursor-pointer transition-colors ${isSelected
+                      ? "border-rose-500 ring-1 ring-rose-500 bg-rose-50"
+                      : "border-gray-200 hover:bg-gray-50"
+                      } ${isToday ? "bg-blue-50" : ""}`}
                   >
                     <div className="flex justify-between items-start">
                       <span
@@ -327,7 +328,8 @@ export function ResourceCalendar({ currentUser }: ResourceCalendarProps) {
 
                           if (
                             resStatus === "rejected" ||
-                            resStatus === "cancelled"
+                            resStatus === "cancelled" ||
+                            resStatus === "expired"
                           ) {
                             return (
                               <Badge className="bg-gray-100 text-gray-500">
@@ -406,7 +408,7 @@ export function ResourceCalendar({ currentUser }: ResourceCalendarProps) {
 
                       {!isReturned &&
                         ACTIVE_RESERVATION_STATUSES.includes(
-                          req.reservation.status,
+                          req.reservation.status || "",
                         ) && (
                           <div className="mt-2 pt-3 border-t space-y-1">
                             <p className="text-[10px] text-gray-400 font-medium uppercase tracking-wide">

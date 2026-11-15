@@ -88,7 +88,8 @@
 ═══════════════════════════════════════════════ */
 @layer base {
   * {
-    @apply border-border outline-none;
+    border-color: var(--border);
+    outline: none;
     box-sizing: border-box;
   }
 

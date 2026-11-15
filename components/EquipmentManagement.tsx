@@ -1,4 +1,5 @@
 import { fetchWithAuth } from '../lib/apiClient';
+import { PageHeader } from './PageHeader';
 import { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Button } from './ui/button';
@@ -51,6 +52,14 @@ const CATEGORIES = [
   { value: 'quantity', label: 'Physical (Quantity-based)' },
   { value: 'ict', label: 'ICT Resources' },
 ];
+
+const isOverdueEquipmentRequest = (req: any) =>
+  Boolean(
+    req.reservation?.timeEnd &&
+      !['rejected', 'expired', 'cancelled'].includes(req.reservation?.status || '') &&
+      new Date(req.reservation.timeEnd) < new Date() &&
+      req.status === 'issued'
+  );
 
 const CONDITIONS = [
   { value: 'good', label: 'Good', color: 'bg-green-500' },
@@ -173,7 +182,7 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
       if (res.ok) {
         toast.success(`"${newItem.name}" added to inventory`);
         setNewItem({ 
-          name: '', category: 'other', quantity: 1, available: 1, condition: 'good', location: '', notes: '',
+          name: '', category: categoryFilter && categoryFilter !== 'all' ? categoryFilter : 'physical', quantity: 1, available: 1, condition: 'good', location: '', notes: '',
           breakdown: { good: 1, fair: 0, needs_repair: 0, damaged: 0, missing: 0 }
         });
         setIsAddOpen(false);
@@ -355,18 +364,22 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-4">
-        <div>
-          <h2 className="text-2xl text-[#C41E3A] uppercase tracking-wider">
-            {isICTHead ? 'ICT Resource Inventory' : isTechnicalStaff ? 'Technical Resource Inventory' : 'Resource Inventory Management'}
-          </h2>
-          <p className="text-gray-600 mt-1">
-            {isICTHead
+        <PageHeader
+          title={
+            isICTHead
+              ? 'ICT Resource Inventory'
+              : isTechnicalStaff
+              ? 'Technical Resource Inventory'
+              : 'Resource Inventory Management'
+          }
+          subtitle={
+            isICTHead
               ? 'Manage ICT equipment availability. Physical resources are managed by GBMO.'
               : isTechnicalStaff
               ? 'Manage and update availability of resources in real-time.'
-              : 'Track and manage resource availability for facility reservations'}
-          </p>
-        </div>
+              : 'Track and manage resource availability for facility reservations'
+          }
+        />
         {canAdd && (
           <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
             <DialogTrigger asChild>
@@ -680,9 +693,7 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                     {(() => {
                       const itemRequests = equipmentRequests.filter(req => req.resourceId === item.id);
                       const damagedCount = itemRequests.filter(req => req.status === 'returned_damaged').length;
-                      const overdueRequests = itemRequests.filter(req => {
-                        return req.reservation?.timeEnd && new Date(req.reservation.timeEnd) < new Date() && !req.status.startsWith('returned') && req.status !== 'pending';
-                      });
+                      const overdueRequests = itemRequests.filter(isOverdueEquipmentRequest);
                       const overdueCount = overdueRequests.reduce((sum, req) => sum + req.quantityRequested, 0);
                       
                       if (damagedCount === 0 && overdueCount === 0) return null;
@@ -713,9 +724,7 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                     {(() => {
                       const itemReqs = equipmentRequests.filter(req => req.resourceId === item.id);
                       const damagedCount = itemReqs.filter(req => req.status === 'returned_damaged').reduce((s, r) => s + r.quantityRequested, 0);
-                      const overdueCount = itemReqs.filter(req => {
-                        return req.reservation?.timeEnd && new Date(req.reservation.timeEnd) < new Date() && !req.status.startsWith('returned') && req.status !== 'pending';
-                      }).reduce((s, r) => s + r.quantityRequested, 0);
+                      const overdueCount = itemReqs.filter(isOverdueEquipmentRequest).reduce((s, r) => s + r.quantityRequested, 0);
                       const problemCount = damagedCount + overdueCount;
                       const goodCount = Math.max(0, item.quantity - problemCount);
 
@@ -800,7 +809,7 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                   if (traceType === 'damaged') {
                     return req.status === 'returned_damaged';
                   } else {
-                    return req.reservation?.timeEnd && new Date(req.reservation.timeEnd) < new Date() && !req.status.startsWith('returned') && req.status !== 'pending';
+                    return isOverdueEquipmentRequest(req);
                   }
                 });
 

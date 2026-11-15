@@ -16,9 +16,16 @@ export const departmentHeads: Record<string, ApproverInfo> = {
     role: "Department Head",
     email: "dean.studentaffairs@unc.edu.ph",
   },
+
+  "School of Computer and Information Sciences": {
+    id: "dean-cs",
+    name: "Dean of School of Computer and Information Sciences",
+    role: "Department Head",
+    email: "dean.cs@unc.edu.ph",
+  },
   "Information Technology Department": {
     id: "dean-cs",
-    name: "Dean of Computer Studies",
+    name: "Dean of School of Computer and Information Sciences",
     role: "Department Head",
     email: "dean.cs@unc.edu.ph",
   },
@@ -124,7 +131,7 @@ export const sportsDevelopmentOffice: ApproverInfo = {
   id: "admin-sports-development-office",
   name: "Sports Development Office",
   role: "Co-Approver",
-  email: "admin.sportsdev@unc.edu.ph",
+  email: "sportsdev@unc.edu.ph",
 };
 
 // Get approver for Stage 1 based on requesting department

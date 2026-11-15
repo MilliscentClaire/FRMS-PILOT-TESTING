@@ -10,7 +10,14 @@ import {
   quantityResources,
   ictResources,
   ictQuantityResources,
+  type CatalogResourceItem,
 } from "./constants";
+import {
+  FRONTEND_TO_DB_NAME_ALIASES,
+  RESOURCE_ID_TO_DB_NAME,
+  normalizeResourceKey,
+  resolveResourceRecord,
+} from "../../lib/resourceAvailabilityUtils";
 
 interface Step3Props {
   selectedResources: { [key: string]: boolean };
@@ -36,6 +43,7 @@ interface Step3Props {
   layoutDescription?: string;
   setLayoutDescription?: (val: string) => void;
   availableQuantities?: Record<string, number>;
+  catalogResources?: CatalogResourceItem[];
   resourceFees?: Record<string, number>;  // rentalFee per resource name
   currentUserRole?: string;               // to conditionally show cost estimate
   bundledResourceIds?: Set<string>;       // IDs pre-checked and locked from venue
@@ -170,9 +178,8 @@ function ResourceRow({
   isLocked?: boolean;
 }) {
   return (
-    <div className={`flex items-center gap-3 py-2.5 px-3 border-b border-gray-100 last:border-0 transition-colors ${
-      isLocked ? 'bg-gray-50 opacity-75' : 'hover:bg-gray-50'
-    }`}>
+    <div className={`flex items-center gap-3 py-2.5 px-3 border-b border-gray-100 last:border-0 transition-colors ${isLocked ? 'bg-gray-50 opacity-75' : 'hover:bg-gray-50'
+      }`}>
       <Checkbox
         id={id}
         checked={checked || isLocked}
@@ -183,9 +190,8 @@ function ResourceRow({
       <div className="flex-1 min-w-0">
         <label
           htmlFor={id}
-          className={`text-sm select-none ${
-            isLocked ? 'text-gray-400 cursor-not-allowed' : 'cursor-pointer'
-          } ${availableQty === 0 && !isLocked ? 'text-gray-400' : ''}`}
+          className={`text-sm select-none ${isLocked ? 'text-gray-400 cursor-not-allowed' : 'cursor-pointer'
+            } ${availableQty === 0 && !isLocked ? 'text-gray-400' : ''}`}
         >
           {label}
         </label>
@@ -196,9 +202,8 @@ function ResourceRow({
         )}
         {!isLocked && availableQty !== undefined && (
           <span
-            className={`ml-2 text-xs font-medium px-1.5 py-0.5 rounded ${
-              availableQty > 0 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
-            }`}
+            className={`ml-2 text-xs font-medium px-1.5 py-0.5 rounded ${availableQty > 0 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
+              }`}
           >
             {availableQty > 0 ? `${availableQty} available` : 'Not available'}
           </span>
@@ -224,13 +229,15 @@ function ResourceRow({
                 placeholder={`# ${unit}`}
                 value={qty || ""}
                 onChange={(e) => {
-                  const val = parseInt(e.target.value);
-                  const max = availableQty ?? Infinity;
-                  if (!e.target.value) {
+                  const raw = e.target.value;
+                  if (!raw) {
                     onQtyChange?.("");
                     return;
                   }
-                  onQtyChange?.(String(Math.min(val, max)));
+                  const val = parseInt(raw, 10);
+                  if (Number.isNaN(val)) return;
+                  const max = availableQty !== undefined && availableQty > 0 ? availableQty : Infinity;
+                  onQtyChange?.(String(Math.min(Math.max(1, val), max)));
                 }}
                 className="h-7 text-sm"
               />
@@ -267,6 +274,7 @@ export function Step3ResourcesEquipment({
   layoutDescription,
   setLayoutDescription,
   availableQuantities,
+  catalogResources = [],
   resourceFees,
   currentUserRole,
   bundledResourceIds = new Set(),
@@ -285,24 +293,76 @@ export function Step3ResourcesEquipment({
     facilityBundled.lockedIds.forEach((id) => effectiveLockedIds.add(id));
   }
 
-  const getAvailability = (id: string, label: string) => {
-    if (!availableQuantities) return undefined;
+  // Match hardcoded rows to live DB catalog records and find any newly added/dynamic DB resources
+  const mappedCatalogIds = new Set<string>();
+  const findCatalogForHardcoded = (id: string, label: string): CatalogResourceItem | null => {
+    const match =
+      resolveResourceRecord(id, catalogResources) ||
+      resolveResourceRecord(label, catalogResources);
+    if (match) mappedCatalogIds.add(String(match.id));
+    return match;
+  };
 
-    // Database names might slightly differ from the frontend labels
-    const labelOverrides: Record<string, string> = {
-      "Cooler [CF]": "Air Cooler",
-      "Air Coolers": "Air Cooler",
-      Microphones: "Microphone (Wireless)",
-      "Computer(s)": "Computer",
-      "Printer(s)": "Printer",
-      "LED Wall (to be approved by NSTP)": "LED Wall",
-    };
-    const dbLabel = labelOverrides[label] || label;
+  // Pre-scan all hardcoded lists so dynamic lists exclude them reliably
+  [
+    ...physicalResources,
+    ...quantityResources,
+    ...ictResources,
+    ...ictQuantityResources,
+  ].forEach((r) => {
+    findCatalogForHardcoded(r.id, r.label);
+  });
 
-    if (availableQuantities[id] !== undefined) return availableQuantities[id];
-    if (availableQuantities[dbLabel] !== undefined)
-      return availableQuantities[dbLabel];
+  const dynamicPhysicalResources = catalogResources.filter(
+    (r) => !mappedCatalogIds.has(String(r.id)) && r.category !== "ict" && r.managedBy !== "ict"
+  );
+  const dynamicIctResources = catalogResources.filter(
+    (r) => !mappedCatalogIds.has(String(r.id)) && (r.category === "ict" || r.managedBy === "ict")
+  );
+
+  const getAvailability = (id: string, label: string, catalogItem?: CatalogResourceItem | null) => {
+    if (availableQuantities) {
+      if (availableQuantities[id] !== undefined) return availableQuantities[id];
+      if (catalogItem && availableQuantities[`db:${catalogItem.id}`] !== undefined) {
+        return availableQuantities[`db:${catalogItem.id}`];
+      }
+      if (catalogItem && availableQuantities[catalogItem.name] !== undefined) {
+        return availableQuantities[catalogItem.name];
+      }
+      if (availableQuantities[label] !== undefined) return availableQuantities[label];
+
+      const mappedName = RESOURCE_ID_TO_DB_NAME[id];
+      if (mappedName && availableQuantities[mappedName] !== undefined) {
+        return availableQuantities[mappedName];
+      }
+      const aliasNorm =
+        FRONTEND_TO_DB_NAME_ALIASES[normalizeResourceKey(label)] ||
+        FRONTEND_TO_DB_NAME_ALIASES[normalizeResourceKey(id)];
+      if (aliasNorm) {
+        const matchedKey = Object.keys(availableQuantities).find(
+          (k) => normalizeResourceKey(k) === aliasNorm
+        );
+        if (matchedKey !== undefined) return availableQuantities[matchedKey];
+      }
+    }
+
+    if (catalogItem) {
+      if (catalogItem.availableQuantity !== undefined) return catalogItem.availableQuantity;
+      if (catalogItem.available !== undefined) return catalogItem.available;
+      if (catalogItem.usableQuantity !== undefined) return catalogItem.usableQuantity;
+      if (catalogItem.quantity !== undefined) return catalogItem.quantity;
+    }
+
     return undefined;
+  };
+
+  const resolveFee = (id: string, label: string, catalogItem?: CatalogResourceItem | null) => {
+    return (
+      resourceFees?.[id] ??
+      resourceFees?.[label] ??
+      (catalogItem ? resourceFees?.[catalogItem.name] ?? resourceFees?.[`db:${catalogItem.id}`] : undefined) ??
+      (catalogItem?.rentalFee ?? undefined)
+    );
   };
 
   return (
@@ -310,7 +370,7 @@ export function Step3ResourcesEquipment({
       <div>
         <h3 className="text-[#C41E3A] mb-1 font-semibold text-lg">Resources &amp; Equipment Allocation</h3>
         <p className="text-sm text-gray-500">
-          Select standalone supplementary resources and ICT equipment (GBM Sheet Sections III &amp; IV).
+          Select standalone supplementary resources and ICT equipment.
         </p>
       </div>
 
@@ -355,46 +415,79 @@ export function Step3ResourcesEquipment({
 
           <div className="border rounded-lg overflow-hidden">
             {/* Physical (single-count) */}
-            {physicalResources.map((r) => (
-              <ResourceRow
-                key={r.id}
-                id={`resource-${r.id}`}
-                label={r.label}
-                checked={selectedResources[r.id] || false}
-                onToggle={() => handleResourceToggle(r.id)}
-                qty={resourceQuantities[r.id]}
-                onQtyChange={(v) =>
-                  setResourceQuantities((prev) => ({ ...prev, [r.id]: v }))
-                }
-                unit={(r as any).unit}
-                availableQty={getAvailability(r.id, r.label)}
-                rentalFee={resourceFees?.[r.label] ?? resourceFees?.[r.id]}
-                isGuest={currentUserRole === "guest"}
-                isLocked={effectiveLockedIds.has(r.id)}
-              />
-            ))}
+            {physicalResources.map((r) => {
+              const catItem = resolveResourceRecord(r.id, catalogResources) || resolveResourceRecord(r.label, catalogResources);
+              return (
+                <ResourceRow
+                  key={r.id}
+                  id={`resource-${r.id}`}
+                  label={r.label}
+                  checked={selectedResources[r.id] || false}
+                  onToggle={() => handleResourceToggle(r.id)}
+                  qty={resourceQuantities[r.id]}
+                  onQtyChange={(v) =>
+                    setResourceQuantities((prev) => ({ ...prev, [r.id]: v }))
+                  }
+                  unit={(r as any).unit}
+                  availableQty={getAvailability(r.id, r.label, catItem)}
+                  rentalFee={resolveFee(r.id, r.label, catItem)}
+                  isGuest={currentUserRole === "guest"}
+                  isLocked={effectiveLockedIds.has(r.id)}
+                />
+              );
+            })}
 
             <div className="border-t border-gray-200" />
 
             {/* Quantity-based */}
-            {quantityResources.map((r) => (
-              <ResourceRow
-                key={r.id}
-                id={`resource-${r.id}`}
-                label={r.label}
-                checked={selectedResources[r.id] || false}
-                onToggle={() => handleResourceToggle(r.id)}
-                qty={resourceQuantities[r.id]}
-                onQtyChange={(v) =>
-                  setResourceQuantities((prev) => ({ ...prev, [r.id]: v }))
-                }
-                unit={r.unit}
-                availableQty={getAvailability(r.id, r.label)}
-                rentalFee={resourceFees?.[r.label] ?? resourceFees?.[r.id]}
-                isGuest={currentUserRole === "guest"}
-                isLocked={effectiveLockedIds.has(r.id)}
-              />
-            ))}
+            {quantityResources.map((r) => {
+              const catItem = resolveResourceRecord(r.id, catalogResources) || resolveResourceRecord(r.label, catalogResources);
+              return (
+                <ResourceRow
+                  key={r.id}
+                  id={`resource-${r.id}`}
+                  label={r.label}
+                  checked={selectedResources[r.id] || false}
+                  onToggle={() => handleResourceToggle(r.id)}
+                  qty={resourceQuantities[r.id]}
+                  onQtyChange={(v) =>
+                    setResourceQuantities((prev) => ({ ...prev, [r.id]: v }))
+                  }
+                  unit={r.unit}
+                  availableQty={getAvailability(r.id, r.label, catItem)}
+                  rentalFee={resolveFee(r.id, r.label, catItem)}
+                  isGuest={currentUserRole === "guest"}
+                  isLocked={effectiveLockedIds.has(r.id)}
+                />
+              );
+            })}
+
+            {/* Dynamic catalog physical resources added in Inventory Management */}
+            {dynamicPhysicalResources.length > 0 && (
+              <>
+                <div className="border-t border-gray-200" />
+                {dynamicPhysicalResources.map((item) => {
+                  const dynKey = `db:${item.id}`;
+                  return (
+                    <ResourceRow
+                      key={dynKey}
+                      id={`resource-db-${item.id}`}
+                      label={item.name}
+                      checked={selectedResources[dynKey] || false}
+                      onToggle={() => handleResourceToggle(dynKey)}
+                      qty={resourceQuantities[dynKey]}
+                      onQtyChange={(v) =>
+                        setResourceQuantities((prev) => ({ ...prev, [dynKey]: v }))
+                      }
+                      unit="units"
+                      availableQty={getAvailability(dynKey, item.name, item)}
+                      rentalFee={resolveFee(dynKey, item.name, item)}
+                      isGuest={currentUserRole === "guest"}
+                    />
+                  );
+                })}
+              </>
+            )}
 
             <div className="border-t border-gray-200" />
 
@@ -441,46 +534,79 @@ export function Step3ResourcesEquipment({
 
           <div className="border rounded-lg overflow-hidden">
             {/* Single-count ICT */}
-            {ictResources.map((r) => (
-              <ResourceRow
-                key={r.id}
-                id={`ict-${r.id}`}
-                label={r.label}
-                checked={selectedICT[r.id] || false}
-                onToggle={() => handleICTToggle(r.id)}
-                qty={ictQuantities[r.id]}
-                onQtyChange={(v) =>
-                  setICTQuantities((prev) => ({ ...prev, [r.id]: v }))
-                }
-                unit="units"
-                availableQty={getAvailability(r.id, r.label)}
-                rentalFee={resourceFees?.[r.label] ?? resourceFees?.[r.id]}
-                isGuest={currentUserRole === "guest"}
-                isLocked={effectiveLockedIds.has(r.id)}
-              />
-            ))}
+            {ictResources.map((r) => {
+              const catItem = resolveResourceRecord(r.id, catalogResources) || resolveResourceRecord(r.label, catalogResources);
+              return (
+                <ResourceRow
+                  key={r.id}
+                  id={`ict-${r.id}`}
+                  label={r.label}
+                  checked={selectedICT[r.id] || false}
+                  onToggle={() => handleICTToggle(r.id)}
+                  qty={ictQuantities[r.id]}
+                  onQtyChange={(v) =>
+                    setICTQuantities((prev) => ({ ...prev, [r.id]: v }))
+                  }
+                  unit="units"
+                  availableQty={getAvailability(r.id, r.label, catItem)}
+                  rentalFee={resolveFee(r.id, r.label, catItem)}
+                  isGuest={currentUserRole === "guest"}
+                  isLocked={effectiveLockedIds.has(r.id)}
+                />
+              );
+            })}
 
             <div className="border-t border-gray-200" />
 
             {/* Quantity-based ICT */}
-            {ictQuantityResources.map((r) => (
-              <ResourceRow
-                key={r.id}
-                id={`ict-${r.id}`}
-                label={r.label}
-                checked={selectedICT[r.id] || false}
-                onToggle={() => handleICTToggle(r.id)}
-                qty={ictQuantities[r.id]}
-                onQtyChange={(v) =>
-                  setICTQuantities((prev) => ({ ...prev, [r.id]: v }))
-                }
-                unit={r.unit}
-                availableQty={getAvailability(r.id, r.label)}
-                rentalFee={resourceFees?.[r.label] ?? resourceFees?.[r.id]}
-                isGuest={currentUserRole === "guest"}
-                isLocked={effectiveLockedIds.has(r.id)}
-              />
-            ))}
+            {ictQuantityResources.map((r) => {
+              const catItem = resolveResourceRecord(r.id, catalogResources) || resolveResourceRecord(r.label, catalogResources);
+              return (
+                <ResourceRow
+                  key={r.id}
+                  id={`ict-${r.id}`}
+                  label={r.label}
+                  checked={selectedICT[r.id] || false}
+                  onToggle={() => handleICTToggle(r.id)}
+                  qty={ictQuantities[r.id]}
+                  onQtyChange={(v) =>
+                    setICTQuantities((prev) => ({ ...prev, [r.id]: v }))
+                  }
+                  unit={r.unit}
+                  availableQty={getAvailability(r.id, r.label, catItem)}
+                  rentalFee={resolveFee(r.id, r.label, catItem)}
+                  isGuest={currentUserRole === "guest"}
+                  isLocked={effectiveLockedIds.has(r.id)}
+                />
+              );
+            })}
+
+            {/* Dynamic catalog ICT resources added in Inventory Management */}
+            {dynamicIctResources.length > 0 && (
+              <>
+                <div className="border-t border-gray-200" />
+                {dynamicIctResources.map((item) => {
+                  const dynKey = `db:${item.id}`;
+                  return (
+                    <ResourceRow
+                      key={dynKey}
+                      id={`ict-db-${item.id}`}
+                      label={item.name}
+                      checked={selectedICT[dynKey] || false}
+                      onToggle={() => handleICTToggle(dynKey)}
+                      qty={ictQuantities[dynKey]}
+                      onQtyChange={(v) =>
+                        setICTQuantities((prev) => ({ ...prev, [dynKey]: v }))
+                      }
+                      unit="units"
+                      availableQty={getAvailability(dynKey, item.name, item)}
+                      rentalFee={resolveFee(dynKey, item.name, item)}
+                      isGuest={currentUserRole === "guest"}
+                    />
+                  );
+                })}
+              </>
+            )}
 
             <div className="border-t border-gray-200" />
 
@@ -518,21 +644,27 @@ export function Step3ResourcesEquipment({
       </div>
 
       {/* ── Estimated Fee Summary (Guests Only) ────────────────────────── */}
-      {currentUserRole === 'guest' && resourceFees && (() => {
+      {currentUserRole === 'guest' && (() => {
         const allSelected = { ...selectedResources, ...selectedICT };
         const allQtys = { ...resourceQuantities, ...ictQuantities };
-        const allResources = [
-          ...physicalResources,
-          ...quantityResources,
-          ...ictResources,
-          ...ictQuantityResources,
+        const allItems = [
+          ...physicalResources.map((r) => ({ id: r.id, label: r.label })),
+          ...quantityResources.map((r) => ({ id: r.id, label: r.label })),
+          ...dynamicPhysicalResources.map((r) => ({ id: `db:${r.id}`, label: r.name, catalog: r })),
+          ...ictResources.map((r) => ({ id: r.id, label: r.label })),
+          ...ictQuantityResources.map((r) => ({ id: r.id, label: r.label })),
+          ...dynamicIctResources.map((r) => ({ id: `db:${r.id}`, label: r.name, catalog: r })),
         ];
-        const lineItems = allResources
-          .filter(r => allSelected[r.id] && (resourceFees[r.label] ?? resourceFees[r.id]) > 0)
-          .map(r => {
-            const fee = resourceFees[r.label] ?? resourceFees[r.id] ?? 0;
-            const qty = parseInt(allQtys[r.id] || '1') || 1;
-            return { label: r.label, qty, fee, total: fee * qty };
+        const lineItems = allItems
+          .map((r) => {
+            const cat = (r as any).catalog || resolveResourceRecord(r.id, catalogResources) || resolveResourceRecord(r.label, catalogResources);
+            const fee = resolveFee(r.id, r.label, cat) ?? 0;
+            return { ...r, fee };
+          })
+          .filter((r) => allSelected[r.id] && r.fee > 0)
+          .map((r) => {
+            const qty = parseInt(allQtys[r.id] || '1', 10) || 1;
+            return { label: r.label, qty, fee: r.fee, total: r.fee * qty };
           });
         const grandTotal = lineItems.reduce((s, i) => s + i.total, 0);
         if (lineItems.length === 0) return null;

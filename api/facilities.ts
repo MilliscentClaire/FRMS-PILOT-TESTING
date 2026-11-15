@@ -25,9 +25,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!parsed.success) {
         return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
       }
-      const { name, type, capacity } = parsed.data;
+      const { name, type, capacity, description, amenities, imageUrl } = parsed.data;
       const facility = await prisma.facility.create({
-        data: { name, type, capacity },
+        data: { name, type, capacity, description, amenities, imageUrl },
       });
       return res.status(201).json(facility);
     } catch (error: any) {

@@ -1,4 +1,5 @@
 import { fetchWithAuth } from "../lib/apiClient";
+import { PageHeader } from "./PageHeader";
 import { useState, useEffect } from "react";
 import {
   Card,
@@ -29,7 +30,9 @@ interface StaffDashboardProps {
 
 const SUBTYPE_LABELS: Record<string, string> = {
   venue_coordinator: "Venue Coordinator",
+  sports_development_office: "Sports Development Office",
   safety_officer: "Safety Officer",
+  accountant: "Accountant",
   technical: "Technical Services",
   janitorial: "Janitorial Services",
   security: "Security",
@@ -61,6 +64,7 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
         if (
           isSafetyOfficer ||
           currentUser.subtype === "venue_coordinator" ||
+          currentUser.subtype === "sports_development_office" ||
           currentUser.subtype === "accountant"
         ) {
           // Determine which roleType we're looking for
@@ -69,7 +73,9 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
               ? "safety-officer"
               : currentUser.subtype === "venue_coordinator"
                 ? "venue-coordinator"
-                : "accountant";
+                : currentUser.subtype === "sports_development_office"
+                  ? "sports-development-office"
+                  : "accountant";
 
           const waiting = data.filter((b: any) => {
             if (b.status !== "pending") return false;
@@ -80,7 +86,7 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
                 (s.roleType === myRoleType ||
                   (s.stageName || "")
                     .toLowerCase()
-                    .includes(currentUser.subtype!.replace("_", " "))),
+                    .includes(currentUser.subtype!.replace(/_/g, " "))),
             );
           });
           setPendingApprovals(waiting.length);
@@ -113,6 +119,10 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
         return "bg-green-100 text-green-800";
       case "pending":
         return "bg-yellow-100 text-yellow-800";
+      case "expired":
+        return "bg-zinc-200 text-zinc-800";
+      case "cancelled":
+        return "bg-slate-200 text-slate-800";
       default:
         return "bg-gray-100 text-gray-700";
     }
@@ -122,13 +132,85 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
     return <div className="text-center py-12 text-gray-500">Loading...</div>;
 
   const isVenueCoordinator = currentUser.subtype === "venue_coordinator";
+  const isSportsDevOffice = currentUser.subtype === "sports_development_office";
   const isAccountantStaff = currentUser.subtype === "accountant";
   const isICTHead = currentUser.subtype === "ict_head";
+  const dashboardPageHeader = (subtitle: string) => (
+    <PageHeader title={`${subtypeLabel} Overview`} subtitle={subtitle} />
+  );
+
+  // ── SPORTS DEVELOPMENT OFFICE DASHBOARD ──────────────────────────────────
+  if (isSportsDevOffice) {
+    return (
+      <div className="space-y-6">
+        {dashboardPageHeader("Sports Development Office · Sports Palace Venue Approval")}
+        <div className="bg-gradient-to-r from-[#C41E3A] to-[#8B1538] rounded-2xl p-6 text-white">
+          <div className="flex items-center gap-4">
+            <div className="w-14 h-14 rounded-full bg-white/20 flex items-center justify-center text-2xl font-bold">
+              {currentUser.name.charAt(0)}
+            </div>
+            <div>
+              <h2 className="text-xl font-bold">{currentUser.name}</h2>
+              <p className="text-white/80 text-sm">
+                Sports Development Office · Sports Palace Venue Approval
+              </p>
+            </div>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-4">
+            <div className="bg-white/10 rounded-xl p-3 text-center">
+              <div className="text-2xl font-bold">{pendingApprovals}</div>
+              <div className="text-xs text-white/70 mt-0.5">
+                Sports Palace Requests Pending
+              </div>
+            </div>
+            <div className="bg-white/10 rounded-xl p-3 text-center">
+              <div className="text-2xl font-bold">Sports Palace</div>
+              <div className="text-xs text-white/70 mt-0.5">Assigned Venue Scope</div>
+            </div>
+          </div>
+        </div>
+        <Card
+          className={`border-2 ${pendingApprovals > 0 ? "border-amber-400 bg-amber-50" : "border-green-200 bg-green-50"}`}
+        >
+          <CardContent className="pt-4 pb-4">
+            <div className="flex items-start gap-3">
+              {pendingApprovals > 0 ? (
+                <AlertCircle className="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0" />
+              ) : (
+                <CheckCircle className="w-5 h-5 text-green-600 mt-0.5 flex-shrink-0" />
+              )}
+              <div className="flex-1">
+                <p className="text-sm font-semibold text-gray-900">
+                  {pendingApprovals > 0
+                    ? `${pendingApprovals} Sports Palace request${pendingApprovals > 1 ? "s" : ""} awaiting your review`
+                    : "No pending Sports Palace requests — all clear!"}
+                </p>
+                <p className="text-sm text-gray-600 mt-0.5">
+                  You review and co-approve reservation requests specifically for the Sports Palace venue.
+                </p>
+              </div>
+            </div>
+            <Button
+              onClick={() => navigate("/approvals")}
+              className={`mt-3 w-full text-white ${pendingApprovals > 0 ? "bg-amber-600 hover:bg-amber-700" : "bg-gray-500 hover:bg-gray-600"}`}
+            >
+              <Shield className="w-4 h-4 mr-2" />
+              {pendingApprovals > 0
+                ? `Review Sports Palace Requests (${pendingApprovals})`
+                : "Go to Approvals"}
+              <ChevronRight className="w-4 h-4 ml-auto" />
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   // ── VENUE COORDINATOR DASHBOARD ──────────────────────────────────────────
   if (isVenueCoordinator) {
     return (
       <div className="space-y-6">
+        {dashboardPageHeader(`Stage 3 Venue Coordinator · ${currentUser.department}`)}
         <div className="bg-gradient-to-r from-[#C41E3A] to-[#8B1538] rounded-2xl p-6 text-white">
           <div className="flex items-center gap-4">
             <div className="w-14 h-14 rounded-full bg-white/20 flex items-center justify-center text-2xl font-bold">
@@ -196,6 +278,7 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
   if (isICTHead) {
     return (
       <div className="space-y-6">
+        {dashboardPageHeader(`ICT Resource & Approval Management · ${currentUser.department}`)}
         <div className="bg-gradient-to-r from-blue-700 to-blue-900 rounded-2xl p-6 text-white">
           <div className="flex items-center gap-4">
             <div className="w-14 h-14 rounded-full bg-white/20 flex items-center justify-center text-2xl font-bold">
@@ -309,6 +392,7 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
   if (isAccountantStaff) {
     return (
       <div className="space-y-6">
+        {dashboardPageHeader(`Payment Verification · ${currentUser.department}`)}
         <div className="bg-gradient-to-r from-[#C41E3A] to-[#8B1538] rounded-2xl p-6 text-white">
           <div className="flex items-center gap-4">
             <div className="w-14 h-14 rounded-full bg-white/20 flex items-center justify-center text-2xl font-bold">
@@ -375,6 +459,7 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
   if (isSafetyOfficer) {
     return (
       <div className="space-y-6">
+        {dashboardPageHeader(`Stage 1 Safety Compliance · ${currentUser.department}`)}
         <div className="bg-gradient-to-r from-[#C41E3A] to-[#8B1538] rounded-2xl p-6 text-white">
           <div className="flex items-center gap-4">
             <div className="w-14 h-14 rounded-full bg-white/20 flex items-center justify-center">
@@ -500,6 +585,7 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
   // ── SUPPORT STAFF DASHBOARD ───────────────────────────────────────────────
   return (
     <div className="space-y-6">
+      {dashboardPageHeader(`${subtypeLabel} · Assigned Events & Schedule`)}
       <div className="bg-gradient-to-r from-[#C41E3A] to-[#8B1538] rounded-2xl p-6 text-white">
         <div className="flex items-center gap-4">
           <div className="w-14 h-14 rounded-full bg-white/20 flex items-center justify-center text-2xl font-bold">

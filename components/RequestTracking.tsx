@@ -1,4 +1,5 @@
 import { fetchWithAuth } from "../lib/apiClient";
+import { PageHeader } from "./PageHeader";
 import { useState, useEffect } from "react";
 import {
   Card,
@@ -50,6 +51,7 @@ import {
   AlertTriangle,
   Loader2,
   CalendarIcon,
+  Ban,
 } from "lucide-react";
 import { ProgressTracker } from "./ProgressTracker";
 import { Button } from "./ui/button";
@@ -81,7 +83,27 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
   const [showCancelDialog, setShowCancelDialog] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [requestToCancel, setRequestToCancel] = useState<any | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
   const [requests, setRequests] = useState<any[]>([]);
+
+  const formatTrackedBooking = (b: any) => ({
+    ...b,
+    userEmail: b.user?.email || "",
+    userName: b.user?.name || "",
+    userRole: b.user?.role || "",
+    facility: b.facility?.name || "",
+    requestingDepartment: b.user?.department || "",
+    date: b.timeStart,
+    dates: b.dates,
+    dateTimes: b.dateTimes,
+    approvalStages: b.workflowStages || [],
+    workflowStages: b.workflowStages || [],
+    currentStage:
+      b.workflowStages?.find((s: any) => s.status === "pending")?.stageOrder || 1,
+    createdAt: b.createdAt,
+    submittedAt: b.createdAt,
+    updatedAt: b.updatedAt,
+  });
 
   const loadRequests = () => {
     fetchWithAuth("/api/bookings")
@@ -91,26 +113,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
           setRequests([]);
           return;
         }
-        const formatted = data.map((b: any) => ({
-          ...b,
-          userEmail: b.user?.email || "",
-          userName: b.user?.name || "",
-          userRole: b.user?.role || "",
-          facility: b.facility?.name || "",
-          requestingDepartment: b.user?.department || "",
-          date: b.timeStart,
-          dates: b.dates,
-          dateTimes: b.dateTimes,
-          approvalStages: b.workflowStages || [],
-          workflowStages: b.workflowStages || [],
-          currentStage:
-            b.workflowStages?.find((s: any) => s.status === "pending")
-              ?.stageOrder || 1,
-          createdAt: b.createdAt,
-          submittedAt: b.createdAt,
-          updatedAt: b.updatedAt,
-        }));
-        setRequests(formatted);
+        setRequests(data.map(formatTrackedBooking));
       })
       .catch((err) => console.error(err));
   };
@@ -140,6 +143,8 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
     (r) => r.status === "approved" || r.status === "confirmed"
   );
   const rejectedRequests = userRequests.filter((r) => r.status === "rejected");
+  const expiredRequests = userRequests.filter((r) => r.status === "expired");
+  const cancelledRequests = userRequests.filter((r) => r.status === "cancelled");
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -156,6 +161,20 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
           <Badge variant="destructive">
             <XCircle className="w-3 h-3 mr-1" />
             Rejected
+          </Badge>
+        );
+      case "cancelled":
+        return (
+          <Badge className="bg-slate-600 text-white hover:bg-slate-600">
+            <Ban className="w-3 h-3 mr-1" />
+            Cancelled by User
+          </Badge>
+        );
+      case "expired":
+        return (
+          <Badge className="bg-zinc-600 text-white hover:bg-zinc-600">
+            <Clock3 className="w-3 h-3 mr-1" />
+            Expired
           </Badge>
         );
       case "pending":
@@ -177,6 +196,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
 
   const handleCancelRequest = (request: FacilityRequest) => {
     setRequestToCancel(request);
+    setCancelReason("");
     setShowCancelDialog(true);
   };
 
@@ -191,11 +211,19 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
       const res = await fetchWithAuth("/api/bookings", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: requestToCancel.id }),
+        body: JSON.stringify({ id: requestToCancel.id, reason: cancelReason }),
       });
       if (res.ok) {
-        setRequests((prev) => prev.filter((r) => r.id !== requestToCancel.id));
-        toast.success("Request cancelled successfully.");
+        const data = await res.json().catch(() => ({}));
+        if (data?.reservation) {
+          const updatedFormatted = formatTrackedBooking(data.reservation);
+          setRequests((prev) =>
+            prev.map((r) => (r.id === updatedFormatted.id ? updatedFormatted : r)),
+          );
+        } else {
+          loadRequests();
+        }
+        toast.success("Request cancelled by user.");
       } else {
         const err = await res.json().catch(() => ({}));
         toast.error(`Cancel failed: ${err.error || res.statusText}`);
@@ -206,6 +234,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
       setIsCancelling(false);
       setShowCancelDialog(false);
       setRequestToCancel(null);
+      setCancelReason("");
     }
   };
 
@@ -287,7 +316,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
           <h4 className="text-xs font-medium mb-2 text-gray-700">
             Approval Status
           </h4>
-          <ProgressTracker stages={request.workflowStages} variant="compact" />
+          <ProgressTracker stages={request.workflowStages || request.approvalStages || []} variant="compact" />
         </div>
 
         {/* Request Summary */}
@@ -396,11 +425,15 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
         {request.status === "rejected" && (
           <div className="bg-red-50 border border-red-200 p-2 rounded-lg text-sm">
             <p className="text-red-900 font-medium">Request Rejected</p>
-            {request.approvalStages.find((s) => s.status === "rejected")
-              ?.rejectionReason && (
+            {(request.approvalStages.find((s: any) => s.status === "rejected")
+              ?.comments ||
+              request.approvalStages.find((s: any) => s.status === "rejected")
+                ?.rejectionReason) && (
               <p className="text-red-700 text-xs mt-1">
                 {
-                  request.approvalStages.find((s) => s.status === "rejected")
+                  request.approvalStages.find((s: any) => s.status === "rejected")
+                    ?.comments ||
+                  request.approvalStages.find((s: any) => s.status === "rejected")
                     ?.rejectionReason
                 }
               </p>
@@ -408,9 +441,30 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
           </div>
         )}
 
+        {request.status === "cancelled" && (
+          <div className="bg-slate-100 border border-slate-300 p-2 rounded-lg text-sm">
+            <p className="text-slate-900 font-medium">Cancelled by User</p>
+            <p className="text-slate-700 text-xs mt-1">
+              {request.workflowStages?.find(
+                (s: any) => s.status === "cancelled" && s.comments,
+              )?.comments ||
+                "This request was cancelled by you and approvers have been notified."}
+            </p>
+          </div>
+        )}
+
+        {request.status === "expired" && (
+          <div className="bg-zinc-100 border border-zinc-300 p-2 rounded-lg text-sm">
+            <p className="text-zinc-900 font-medium">Request Expired</p>
+            <p className="text-zinc-700 text-xs mt-1">
+              This request was not approved after the scheduled event date passed and expired automatically.
+            </p>
+          </div>
+        )}
+
         <div className="text-xs text-gray-500 pt-2 border-t">
-          Submitted: {new Date(request.createdAt).toLocaleString()}
-          {request.updatedAt !== request.createdAt && (
+          Submitted: {new Date(request.createdAt || request.submittedAt).toLocaleString()}
+          {request.updatedAt && request.updatedAt !== request.createdAt && (
             <> • Last Updated: {new Date(request.updatedAt).toLocaleString()}</>
           )}
         </div>
@@ -420,12 +474,10 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-[#C41E3A]">My Requests</h2>
-        <p className="text-gray-600 mt-1">
-          Track the status of your facility reservation requests
-        </p>
-      </div>
+      <PageHeader
+        title="My Requests"
+        subtitle="Track the status of your facility reservation requests"
+      />
 
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -516,6 +568,22 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
           <TabsTrigger value="rejected" className="whitespace-nowrap">
             Rejected
           </TabsTrigger>
+          <TabsTrigger value="cancelled" className="whitespace-nowrap">
+            Cancelled
+            {cancelledRequests.length > 0 && (
+              <Badge variant="secondary" className="ml-2">
+                {cancelledRequests.length}
+              </Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="expired" className="whitespace-nowrap">
+            Expired
+            {expiredRequests.length > 0 && (
+              <Badge variant="secondary" className="ml-2">
+                {expiredRequests.length}
+              </Badge>
+            )}
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="all" className="space-y-4">
@@ -573,6 +641,36 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
             </Card>
           ) : (
             rejectedRequests.map((request) => (
+              <RequestCard key={request.id} request={request} />
+            ))
+          )}
+        </TabsContent>
+
+        <TabsContent value="cancelled" className="space-y-4">
+          {cancelledRequests.length === 0 ? (
+            <Card>
+              <CardContent className="py-12 text-center text-gray-500">
+                <Ban className="w-12 h-12 mx-auto mb-4 text-gray-400" />
+                <p>No cancelled requests</p>
+              </CardContent>
+            </Card>
+          ) : (
+            cancelledRequests.map((request) => (
+              <RequestCard key={request.id} request={request} />
+            ))
+          )}
+        </TabsContent>
+
+        <TabsContent value="expired" className="space-y-4">
+          {expiredRequests.length === 0 ? (
+            <Card>
+              <CardContent className="py-12 text-center text-gray-500">
+                <Clock3 className="w-12 h-12 mx-auto mb-4 text-gray-400" />
+                <p>No expired requests</p>
+              </CardContent>
+            </Card>
+          ) : (
+            expiredRequests.map((request) => (
               <RequestCard key={request.id} request={request} />
             ))
           )}
@@ -737,7 +835,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
                           Equipment Needed:
                         </span>
                         <div className="flex flex-wrap gap-2 mt-2">
-                          {selectedRequest.equipmentNeeded.map((item, idx) => (
+                          {selectedRequest.equipmentNeeded.map((item: string, idx: number) => (
                             <Badge key={idx} variant="outline">
                               {item}
                             </Badge>
@@ -753,7 +851,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
                           Personnel Needed:
                         </span>
                         <div className="flex flex-wrap gap-2 mt-2">
-                          {selectedRequest.personnelNeeded.map((item, idx) => (
+                          {selectedRequest.personnelNeeded.map((item: string, idx: number) => (
                             <Badge
                               key={idx}
                               variant="outline"
@@ -894,11 +992,26 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
                   </div>
                 </div>
 
-                <div className="bg-red-50 border border-red-200 p-3 rounded-lg">
-                  <p className="text-sm text-red-800">
-                    <strong>Warning:</strong> Canceling this request will notify
-                    all approvers and remove it from the approval workflow. You
-                    will need to submit a new request if you change your mind.
+                <div>
+                  <Label htmlFor="cancel-reason" className="text-sm text-gray-700">
+                    Reason for Cancellation (Optional)
+                  </Label>
+                  <Textarea
+                    id="cancel-reason"
+                    value={cancelReason}
+                    onChange={(e) => setCancelReason(e.target.value)}
+                    placeholder="Optional reason to display to approvers and administrators..."
+                    rows={2}
+                    className="mt-1"
+                  />
+                </div>
+
+                <div className="bg-slate-50 border border-slate-300 p-3 rounded-lg">
+                  <p className="text-sm text-slate-800">
+                    <strong>Note:</strong> Canceling this request will mark it as{" "}
+                    <strong>Cancelled by User</strong>, notify all assigned
+                    approvers and administrators, and remove it from active approval
+                    queues.
                   </p>
                 </div>
               </div>

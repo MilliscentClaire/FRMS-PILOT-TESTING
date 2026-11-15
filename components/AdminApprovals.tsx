@@ -1,4 +1,5 @@
 import { fetchWithAuth } from "../lib/apiClient";
+import { PageHeader } from "./PageHeader";
 import { useState, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -34,6 +35,7 @@ import {
   Users,
   Wrench,
   Layers,
+  Ban,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ProgressTracker } from "./ProgressTracker";
@@ -99,10 +101,9 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
 
   const isVPAdmin = currentUser.subtype === "vp_administration";
   const isSportsDevelopmentOffice =
-    currentUser.role === "admin" && currentUser.subtype === "sports_development_office";
+    currentUser.subtype === "sports_development_office";
   const isGBMO =
     currentUser.subtype === "gbmo" ||
-    isSportsDevelopmentOffice ||
     !currentUser.subtype; // fallback for unset admin
   const isAccountantStaff =
     currentUser.role === "staff" && currentUser.subtype === "accountant";
@@ -135,6 +136,12 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
   const rejectedRequests = filteredRequests.filter(
     (r) => r.status === "rejected",
   );
+  const expiredRequests = filteredRequests.filter(
+    (r) => r.status === "expired",
+  );
+  const cancelledRequests = filteredRequests.filter(
+    (r) => r.status === "cancelled",
+  );
 
   // Get the approval stage relevant to the current admin subtype
   const getMyStage = (request: any) => {
@@ -163,16 +170,27 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
         stages.find((s: any) => s.roleType === "accountant")
       );
     }
-    // GBMO and Sports Development Office co-approve the final Sports Palace gate
+    // GBMO handles final-admin stage (or combined GBMO+SDO stage only when no dedicated final-admin stage exists)
+    const hasFinalAdminStage = stages.some((s: any) => s.roleType === "final-admin");
+    if (isSportsDevelopmentOffice) {
+      return (
+        stages.find(
+          (s: any) =>
+            s.roleType === "sports-development-office" && s.status === "pending",
+        ) || stages.find((s: any) => s.roleType === "sports-development-office")
+      );
+    }
     return (
       stages.find(
         (s: any) =>
-          (s.roleType === "final-admin" || s.roleType === "sports-development-office") &&
+          (s.roleType === "final-admin" ||
+            (!hasFinalAdminStage && s.roleType === "sports-development-office")) &&
           s.status === "pending",
       ) ||
       stages.find(
         (s: any) =>
-          s.roleType === "final-admin" || s.roleType === "sports-development-office",
+          s.roleType === "final-admin" ||
+          (!hasFinalAdminStage && s.roleType === "sports-development-office"),
       )
     );
   };
@@ -197,10 +215,19 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
         (s: any) => s.roleType === "accountant" || s.roleType === "accountant-revalidation"
       );
     }
+    if (isSportsDevelopmentOffice) {
+      return pendingStages.some(
+        (s: any) => s.roleType === "sports-development-office",
+      );
+    }
     if (isGBMO) {
+      const hasFinalAdminStage = request.workflowStages?.some(
+        (s: any) => s.roleType === "final-admin",
+      );
       return pendingStages.some(
         (s: any) =>
-          s.roleType === "final-admin" || s.roleType === "sports-development-office",
+          s.roleType === "final-admin" ||
+          (!hasFinalAdminStage && s.roleType === "sports-development-office"),
       );
     }
     return false;
@@ -392,6 +419,14 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
         return <Badge className="bg-green-600">Fully Approved</Badge>;
       case "rejected":
         return <Badge variant="destructive">Rejected</Badge>;
+      case "expired":
+        return <Badge className="bg-zinc-600 text-white hover:bg-zinc-600">Expired</Badge>;
+      case "cancelled":
+        return (
+          <Badge className="bg-slate-600 text-white hover:bg-slate-600">
+            Cancelled by User
+          </Badge>
+        );
       case "pending":
         return <Badge className="bg-yellow-600">In Progress</Badge>;
       default:
@@ -806,6 +841,24 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
               </div>
             )}
 
+          {request.status === "cancelled" && (
+            <div className="bg-slate-100 border border-slate-300 p-3 rounded-lg flex items-start gap-2">
+              <Ban className="w-4 h-4 text-slate-600 mt-0.5 shrink-0" />
+              <div className="text-sm space-y-0.5">
+                <p className="font-medium text-slate-800">
+                  Cancelled by User ({request.user?.name || "Requester"}
+                  {request.user?.role ? ` - ${request.user.role}` : ""})
+                </p>
+                <p className="text-slate-600 text-xs">
+                  {(request.workflowStages || []).find(
+                    (s: any) => s.status === "cancelled" && s.comments,
+                  )?.comments ||
+                    "This request was withdrawn by the requester prior to final approval."}
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* VP Payment/Receipt Verification Display */}
           {(isVPAdmin || isGBMO || isAccountantStaff) &&
             request.payments &&
@@ -952,16 +1005,16 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-[#C41E3A]">Approval Management</h2>
-        <p className="text-gray-600 mt-1">
-          {isVPAdmin
+      <PageHeader
+        title="Approval Management"
+        subtitle={
+          isVPAdmin
             ? "️ VP for Administration — you approve Stage 2 (VP Admin) and Stage 7 (Final Confirmation) requests"
             : isAccountantStaff
               ? " Accountant — you verify payments and approve the payment verification stage"
-              : " GBMO — you approve the initial final stage of all facility requests"}
-        </p>
-      </div>
+              : " GBMO — you approve the initial final stage of all facility requests"
+        }
+      />
 
       {focusedReservationId && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3">
@@ -1028,6 +1081,22 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
           </TabsTrigger>
           <TabsTrigger value="approved">Approved</TabsTrigger>
           <TabsTrigger value="rejected">Rejected</TabsTrigger>
+          <TabsTrigger value="expired" className="gap-2">
+            Expired
+            {expiredRequests.length > 0 && (
+              <Badge variant="secondary" className="ml-1">
+                {expiredRequests.length}
+              </Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="cancelled" className="gap-2">
+            Cancelled
+            {cancelledRequests.length > 0 && (
+              <Badge variant="secondary" className="ml-1">
+                {cancelledRequests.length}
+              </Badge>
+            )}
+          </TabsTrigger>
           <TabsTrigger value="all">All Requests</TabsTrigger>
         </TabsList>
 
@@ -1068,6 +1137,34 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             </Card>
           ) : (
             rejectedRequests.map((request) => (
+              <RequestCard key={request.id} request={request} />
+            ))
+          )}
+        </TabsContent>
+
+        <TabsContent value="expired" className="space-y-4">
+          {expiredRequests.length === 0 ? (
+            <Card>
+              <CardContent className="py-8 text-center text-gray-500">
+                No expired requests
+              </CardContent>
+            </Card>
+          ) : (
+            expiredRequests.map((request) => (
+              <RequestCard key={request.id} request={request} />
+            ))
+          )}
+        </TabsContent>
+
+        <TabsContent value="cancelled" className="space-y-4">
+          {cancelledRequests.length === 0 ? (
+            <Card>
+              <CardContent className="py-8 text-center text-gray-500">
+                No cancelled requests
+              </CardContent>
+            </Card>
+          ) : (
+            cancelledRequests.map((request) => (
               <RequestCard key={request.id} request={request} />
             ))
           )}

@@ -1,4 +1,5 @@
 import { fetchWithAuth } from "../lib/apiClient";
+import { PageHeader } from "./PageHeader";
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
@@ -57,6 +58,7 @@ interface EquipmentReq {
   };
   reservation: {
     id: string;
+    status?: string;
     purpose: string;
     timeStart: string;
     timeEnd: string;
@@ -69,19 +71,27 @@ interface EquipmentReq {
 const STATUS_OPTIONS = [
   { value: "all", label: "All Requests" },
   { value: "pending", label: "Pending" },
+  { value: "approved", label: "Approved" },
   { value: "prepared", label: "Prepared" },
   { value: "issued", label: "Issued" },
   { value: "returned_good", label: "Returned – Good" },
   { value: "returned_damaged", label: "Returned – Damaged" },
+  { value: "missing", label: "Missing" },
+  { value: "cancelled", label: "Cancelled by User" },
 ];
 
 const statusBadge = (status: string) => {
   const map: Record<string, { label: string; cls: string }> = {
     pending: { label: "Pending", cls: "bg-yellow-500" },
+    approved: { label: "Approved", cls: "bg-emerald-600" },
     prepared: { label: "Prepared", cls: "bg-blue-500" },
     issued: { label: "Issued", cls: "bg-purple-500" },
     returned_good: { label: "Returned – Good", cls: "bg-green-600" },
     returned_damaged: { label: "Returned – Damaged", cls: "bg-red-600" },
+    missing: { label: "Missing", cls: "bg-rose-800" },
+    rejected: { label: "Rejected", cls: "bg-gray-500" },
+    expired: { label: "Expired", cls: "bg-gray-500" },
+    cancelled: { label: "Cancelled by User", cls: "bg-slate-600" },
   };
   const s = map[status] || { label: status, cls: "bg-gray-400" };
   return <Badge className={`${s.cls} text-white text-xs`}>{s.label}</Badge>;
@@ -122,6 +132,8 @@ export function EquipmentDashboard({ currentUser }: EquipmentDashboardProps) {
   );
 
   const filtered = sorted.filter((r) => {
+    const resStatus = r.reservation?.status;
+    if (resStatus === "rejected" || resStatus === "expired") return false;
     const matchStatus = statusFilter === "all" || r.status === statusFilter;
     const matchCategory =
       categoryFilter === "all" || r.equipment.category === categoryFilter;
@@ -286,13 +298,10 @@ export function EquipmentDashboard({ currentUser }: EquipmentDashboardProps) {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div>
-        <h2 className="text-2xl text-[#C41E3A]">Daily Equipment Dashboard</h2>
-        <p className="text-sm text-gray-600 mt-1">
-          SRS 2.1.1 — All approved equipment requests grouped by venue, sorted
-          by event start time.
-        </p>
-      </div>
+      <PageHeader
+        title="Daily Equipment Dashboard"
+        subtitle="SRS 2.1.1 — All approved equipment requests grouped by venue, sorted by event start time."
+      />
 
       {/* Summary counts */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
@@ -329,6 +338,9 @@ export function EquipmentDashboard({ currentUser }: EquipmentDashboardProps) {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Categories</SelectItem>
+            <SelectItem value="physical">Physical Resources</SelectItem>
+            <SelectItem value="quantity">Quantity Equipment</SelectItem>
+            <SelectItem value="ict">ICT Equipment</SelectItem>
             <SelectItem value="audio_visual">Audio-Visual</SelectItem>
             <SelectItem value="furniture">Furniture</SelectItem>
             <SelectItem value="sports">Sports</SelectItem>
@@ -494,24 +506,26 @@ export function EquipmentDashboard({ currentUser }: EquipmentDashboardProps) {
                         </td>
                         <td className="py-3 pl-2 pr-4 align-top text-right space-y-1">
                           <div className="flex flex-col items-end gap-1">
-                            {r.status === "pending" && (
-                              <Button
-                                size="sm"
-                                className="bg-blue-500 hover:bg-blue-600 h-7 text-xs"
-                                onClick={() => updateStatus(r.id, "prepared")}
-                              >
-                                Mark Prepared
-                              </Button>
-                            )}
-                            {r.status === "prepared" && (
-                              <Button
-                                size="sm"
-                                className="bg-purple-600 hover:bg-purple-700 h-7 text-xs"
-                                onClick={() => updateStatus(r.id, "issued")}
-                              >
-                                Mark Issued
-                              </Button>
-                            )}
+                            {(r.status === "pending" || r.status === "approved") &&
+                              r.reservation.status !== "cancelled" && (
+                                <Button
+                                  size="sm"
+                                  className="bg-blue-500 hover:bg-blue-600 h-7 text-xs"
+                                  onClick={() => updateStatus(r.id, "prepared")}
+                                >
+                                  Mark Prepared
+                                </Button>
+                              )}
+                            {r.status === "prepared" &&
+                              r.reservation.status !== "cancelled" && (
+                                <Button
+                                  size="sm"
+                                  className="bg-purple-600 hover:bg-purple-700 h-7 text-xs"
+                                  onClick={() => updateStatus(r.id, "issued")}
+                                >
+                                  Mark Issued
+                                </Button>
+                              )}
                             {r.status === "issued" && (
                               <div className="flex gap-1 justify-end">
                                 <Button

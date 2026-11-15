@@ -1,6 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { PrismaClient } from '@prisma/client';
 import { verifyToken } from '../lib/auth.js';
+import { expireOverduePendingReservations } from '../lib/expirationUtils.js';
+import { computeInventoryAvailability, getUsableResourceQuantity } from '../lib/resourceAvailabilityUtils.js';
 
 const prisma = new PrismaClient();
 
@@ -31,37 +33,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // GET: list all resources (with per-date availability if dates provided)
   if (req.method === 'GET') {
     try {
-      const { dateStart, dateEnd } = req.query;
+      await expireOverduePendingReservations(prisma);
+      const { dateStart, dateEnd, startDate, endDate, dates, dateTimes } = req.query;
+      const effStart = (dateStart || startDate) ? String(dateStart || startDate) : undefined;
+      const effEnd = (dateEnd || endDate) ? String(dateEnd || endDate) : undefined;
 
-      const resources = await prisma.resource.findMany({
-        orderBy: [{ category: 'asc' }, { name: 'asc' }],
-        include: { resourceRequests: true },
-      });
-
-      // If date range provided, calculate per-date availability
-      if (dateStart && dateEnd) {
-        const start = new Date(dateStart as string);
-        const end = new Date(dateEnd as string);
-
-        // Find all PENDING or APPROVED reservations overlapping this date range
-        const overlapping = await prisma.resourceRequest.findMany({
-          where: {
-            reservation: {
-              status: { in: ['pending', 'approved'] },
-              timeStart: { lt: end },
-              timeEnd: { gt: start },
-            },
-          },
-          include: { resource: true },
+      if ((effStart && effEnd) || dates) {
+        const { availabilityById, resources: enriched } = await computeInventoryAvailability(prisma, {
+          startDate: effStart,
+          endDate: effEnd,
+          dates: dates ? String(dates) : undefined,
+          dateTimes: dateTimes ? String(dateTimes) : undefined,
         });
 
-        // Sum up requested quantities per resource during overlap
-        const takenByResource: Record<string, number> = {};
-        for (const req of overlapping) {
-          takenByResource[req.resourceId] = (takenByResource[req.resourceId] || 0) + req.quantityRequested;
-        }
-
-        const withAvailability = resources.map(r => ({
+        const withAvailability = enriched.map(r => ({
           id: r.id,
           name: r.name,
           category: r.category,
@@ -72,16 +57,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           damagedQuantity: r.damagedQuantity,
           missingQuantity: r.unrepairableQuantity,
           unrepairableQuantity: r.unrepairableQuantity,
-          available: Math.max(0, (getConditionCounts(r).goodQuantity + getConditionCounts(r).fairQuantity) - (takenByResource[r.id] || 0)),
+          available: availabilityById[r.id] ?? r.availableQuantity,
           condition: r.condition,
           location: r.location,
           notes: r.notes,
+          managedBy: r.managedBy,
+          rentalFee: r.rentalFee,
         }));
 
         return res.status(200).json(withAvailability);
       }
 
-      // No dates: return with global running totals
+      const resources = await prisma.resource.findMany({
+        orderBy: [{ category: 'asc' }, { name: 'asc' }],
+      });
+
+      // No dates: return with usable running totals
       const result = resources.map(r => ({
         id: r.id,
         name: r.name,
@@ -94,10 +85,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         missingQuantity: r.unrepairableQuantity,
         unrepairableQuantity: r.unrepairableQuantity,
         // Without date context, still subtract damaged/repair from displayed available
-        available: Math.max(0, getConditionCounts(r).goodQuantity + getConditionCounts(r).fairQuantity),
+        available: getUsableResourceQuantity(r),
         condition: r.condition,
         location: r.location,
         notes: r.notes,
+        managedBy: r.managedBy,
+        rentalFee: r.rentalFee,
       }));
 
       return res.status(200).json(result);
@@ -114,7 +107,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     try {
       const {
-        name, category, quantity, condition, location, notes,
+        name, category, quantity, condition, location, notes, managedBy, rentalFee,
         goodQuantity, fairQuantity, underRepairQuantity, damagedQuantity, unrepairableQuantity,
       } = req.body;
       if (!name || !category) return res.status(400).json({ error: 'name and category are required' });
@@ -140,6 +133,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           condition: condition || 'good',
           location,
           notes,
+          managedBy: managedBy || (category === 'ict' ? 'ict' : 'gbmo'),
+          ...(rentalFee !== undefined ? { rentalFee: Number(rentalFee) || 0 } : {}),
         },
       });
       return res.status(201).json(resource);

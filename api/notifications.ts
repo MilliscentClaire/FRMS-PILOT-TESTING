@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { PrismaClient } from '@prisma/client';
 import { verifyToken } from '../lib/auth.js';
+import { expireOverduePendingReservations } from '../lib/expirationUtils.js';
 
 const prisma = new PrismaClient();
 
@@ -9,6 +10,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!tokenUser) return res.status(401).json({ error: 'Unauthorized' });
   if (req.method === 'GET') {
     try {
+      await expireOverduePendingReservations(prisma);
       const { userEmail } = req.query;
       
       if (!userEmail) {

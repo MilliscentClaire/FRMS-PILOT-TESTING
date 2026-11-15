@@ -1,5 +1,6 @@
 import { fetchWithAuth } from "../lib/apiClient";
-import { useState, useEffect } from "react";
+import { PageHeader } from "./PageHeader";
+import { useState, useEffect, type ReactNode } from "react";
 import {
   Card,
   CardContent,
@@ -31,6 +32,7 @@ import {
   Eye,
   Search,
   Download,
+  Ban,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { User } from "../App";
@@ -46,6 +48,7 @@ interface PaymentEntry {
   amountPaid: number;
   paymentStatus: string;
   orNumber: string | null;
+  paymentDate?: string | null;
   receiptPhotoUrl: string | null;
   paymentDeadline: string | null;
   verifiedBy: string | null;
@@ -66,7 +69,7 @@ interface PaymentEntry {
 
 // Status badge helper
 const statusBadge = (status: string) => {
-  const map: Record<string, { label: string; cls: string; icon: JSX.Element }> =
+  const map: Record<string, { label: string; cls: string; icon: ReactNode }> =
     {
       unpaid: {
         label: "Unpaid",
@@ -92,6 +95,11 @@ const statusBadge = (status: string) => {
         label: "Overdue",
         cls: "bg-red-800",
         icon: <AlertTriangle className="w-3 h-3 mr-1" />,
+      },
+      cancelled: {
+        label: "Cancelled by User",
+        cls: "bg-slate-600",
+        icon: <Ban className="w-3 h-3 mr-1" />,
       },
     };
   const s = map[status] || {
@@ -307,20 +315,18 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-4">
-        <div>
-          <h2 className="text-2xl text-[#C41E3A]">
-            {isVerifier
-              ? "Payment Verification Dashboard"
-              : "My Payment Records"}
-          </h2>
-          <p className="text-gray-600 mt-1 text-sm">
-            {isVerifier
-              ? "Review and verify manual payment receipts submitted by external clients. (SRS 3.1.5)"
-              : "Track your billing and submit proof of payment to confirm your reservation. (SRS 3.1.2–3.1.4)"}
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title={
+          isVerifier
+            ? "Payment Verification Dashboard"
+            : "My Payment Records"
+        }
+        subtitle={
+          isVerifier
+            ? "Review and verify manual payment receipts submitted by external clients. (SRS 3.1.5)"
+            : "Track your billing and submit proof of payment to confirm your reservation. (SRS 3.1.2–3.1.4)"
+        }
+      />
 
       {/* Summary Cards — GBMO/Accountant only */}
       {isVerifier && (
@@ -546,6 +552,7 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
                   <div className="flex gap-2 flex-wrap pt-1">
                     {/* SRS 3.1.3–3.1.4: Client uploads proof */}
                     {isClient &&
+                      p.reservation?.status !== "cancelled" &&
                       (p.paymentStatus === "unpaid" ||
                         p.paymentStatus === "rejected") && (
                         <Button
@@ -583,6 +590,7 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
                     )}
                     {/* SRS 3.1.5: Accountant/GBMO verify/reject */}
                     {isVerifier &&
+                      p.reservation?.status !== "cancelled" &&
                       p.paymentStatus === "pending_verification" && (
                         <Button
                           size="sm"

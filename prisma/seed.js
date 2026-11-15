@@ -41,11 +41,11 @@ async function main() {
   // 1. Student
   await prisma.user.create({ data: {
     email: 'student@unc.edu.ph', name: 'Juan Dela Cruz',
-    role: 'student', department: 'College of Computer Studies', passwordHash: hStudent,
+    role: 'student', department: 'School of Computer and Information Sciences (SCIS)', passwordHash: hStudent,
   }});
 
   // 2. Faculty — Deans of Departments (Stage 2 approver)
-  await prisma.user.create({ data: { email: 'dean.cs@unc.edu.ph', name: 'Dr. Roberto Cruz', role: 'faculty', subtype: 'dean', department: 'College of Computer Studies', passwordHash: hFaculty }});
+  await prisma.user.create({ data: { email: 'dean.cs@unc.edu.ph', name: 'Dr. Roberto Cruz', role: 'faculty', subtype: 'dean', department: 'School of Computer and Information Sciences (SCIS)', passwordHash: hFaculty }});
   await prisma.user.create({ data: { email: 'dean.ea@unc.edu.ph', name: 'Dr. Maria Santos', role: 'faculty', subtype: 'dean', department: 'College of Engineering and Architecture', passwordHash: hFaculty }});
   await prisma.user.create({ data: { email: 'dean.ba@unc.edu.ph', name: 'Dr. Juan Reyes', role: 'faculty', subtype: 'dean', department: 'College of Business and Accountancy', passwordHash: hFaculty }});
   await prisma.user.create({ data: { email: 'dean.as@unc.edu.ph', name: 'Dr. Elena Gomez', role: 'faculty', subtype: 'dean', department: 'College of Arts and Sciences', passwordHash: hFaculty }});
@@ -71,10 +71,10 @@ async function main() {
     role: 'admin', subtype: 'gbmo', department: 'Grounds & Buildings Management Office', passwordHash: hAdmin,
   }});
 
-  // 6. Admin — Sports Development Office (co-approver for Sports Palace only)
+  // 6. Staff — Sports Development Office (approver for Sports Palace only)
   await prisma.user.create({ data: {
-    email: 'admin.sportsdev@unc.edu.ph', name: 'Sports Development Office',
-    role: 'admin', subtype: 'sports_development_office', department: 'Sports Development Office', passwordHash: hSportsOffice,
+    email: 'sportsdev@unc.edu.ph', name: 'Sports Development Office',
+    role: 'staff', subtype: 'sports_development_office', department: 'Sports Development Office', passwordHash: hSportsOffice,
   }});
 
   // 7. Admin — VP for Administration & Auxiliary Services (Stage 5 / Final approver)
@@ -145,10 +145,14 @@ async function main() {
     role: 'staff', subtype: 'generator_operator', department: 'Facilities & Maintenance', passwordHash: hStaff,
   }});
 
-  // 16. Guest
+  // 16. Guests
   await prisma.user.create({ data: {
     email: 'guest@example.com', name: 'Maria Clara Foundation',
     role: 'guest', department: 'External Organization', passwordHash: hGuest,
+  }});
+  await prisma.user.create({ data: {
+    email: 'events@nagacity.gov.ph', name: 'LGU Naga Event Office',
+    role: 'guest', department: 'External Organization', passwordHash: await pw('password123'),
   }});
 
   // 17-21. Additional Faculty / Students
@@ -161,7 +165,7 @@ async function main() {
   // 22. Dummy Advisor Faculty (notification-only — confirms attendance for student activity)
   await prisma.user.create({ data: {
     email: 'faculty.advisor@unc.edu.ph', name: 'Ms. Luisa M. Bautista',
-    role: 'faculty', subtype: 'advisor', department: 'College of Computer Studies', passwordHash: hFaculty,
+    role: 'faculty', subtype: 'advisor', department: 'School of Computer and Information Sciences (SCIS)', passwordHash: hFaculty,
   }});
 
   console.log('✅ Users seeded (22 accounts)');
@@ -237,6 +241,9 @@ async function main() {
   console.log('  STAFF — Safety Officer (Stage 1 approver — Safety Compliance)');
   console.log('  Safety Officer:                     safety.officer@unc.edu.ph / safety123');
   console.log('');
+  console.log('  STAFF — Sports Development Office (Sports Palace Co-Approval)');
+  console.log('  Sports Development Office:          sportsdev@unc.edu.ph / sports123');
+  console.log('');
   console.log('  STAFF — Venue Coordinator / GBMO Staff (Stage 3 approver)');
   console.log('  Venue Coordinator:                  coord.sportspalace@unc.edu.ph / coord123');
   console.log('');
@@ -255,13 +262,13 @@ async function main() {
   console.log('');
   console.log('  ADMIN — Grounds and Buildings Superintendent (Stage 4)');
   console.log('  GBMO Admin:                         admin.gbmo@unc.edu.ph / admin123');
-  console.log('  Sports Development Office:           admin.sportsdev@unc.edu.ph / sports123');
   console.log('');
   console.log('  ADMIN — VP for Administration & Auxiliary Services (Stage 5 / Final)');
   console.log('  VP Admin:                           admin.vp@unc.edu.ph / admin123');
   console.log('');
   console.log('  GUEST');
-  console.log('  Guest:                              guest@example.com / guest123');
+  console.log('  Guest (External):                   guest@example.com / guest123');
+  console.log('  Guest (LGU Naga):                   events@nagacity.gov.ph / password123');
   console.log('════════════════════════════════════════════════════════════════════════');
 }
 

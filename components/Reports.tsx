@@ -1,4 +1,5 @@
 import { fetchWithAuth } from "../lib/apiClient";
+import { PageHeader } from "./PageHeader";
 import { useState, useEffect } from "react";
 import {
   Card,
@@ -56,6 +57,8 @@ export function Reports({ currentUser }: ReportsProps) {
   const totalRequests = bookings.length;
   const approved = bookings.filter((b) => b.status === "approved").length;
   const rejected = bookings.filter((b) => b.status === "rejected").length;
+  const expired = bookings.filter((b) => b.status === "expired").length;
+  const cancelled = bookings.filter((b) => b.status === "cancelled").length;
   const pending = bookings.filter((b) => b.status === "pending").length;
   const approvalRate =
     totalRequests > 0 ? Math.round((approved / totalRequests) * 100) : 0;
@@ -139,12 +142,10 @@ export function Reports({ currentUser }: ReportsProps) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl text-[#C41E3A]">Reports & Analytics</h2>
-        <p className="text-gray-600 mt-1">
-          Real-time facility usage statistics and insights
-        </p>
-      </div>
+      <PageHeader
+        title="Reports & Analytics"
+        subtitle="Real-time facility usage statistics and insights"
+      />
 
       {/* KPIs */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -254,6 +255,38 @@ export function Reports({ currentUser }: ReportsProps) {
                     className="h-full bg-red-500 rounded-full transition-all"
                     style={{
                       width: `${totalRequests ? (rejected / totalRequests) * 100 : 0}%`,
+                    }}
+                  />
+                </div>
+              </div>
+              <div>
+                <div className="flex justify-between mb-1">
+                  <span className="text-sm">Expired</span>
+                  <span className="text-sm font-medium text-zinc-600">
+                    {expired}
+                  </span>
+                </div>
+                <div className="h-3 bg-gray-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-zinc-500 rounded-full transition-all"
+                    style={{
+                      width: `${totalRequests ? (expired / totalRequests) * 100 : 0}%`,
+                    }}
+                  />
+                </div>
+              </div>
+              <div>
+                <div className="flex justify-between mb-1">
+                  <span className="text-sm">Cancelled by User</span>
+                  <span className="text-sm font-medium text-slate-600">
+                    {cancelled}
+                  </span>
+                </div>
+                <div className="h-3 bg-gray-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-slate-500 rounded-full transition-all"
+                    style={{
+                      width: `${totalRequests ? (cancelled / totalRequests) * 100 : 0}%`,
                     }}
                   />
                 </div>

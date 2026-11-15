@@ -12,6 +12,21 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { PrismaClient } from '@prisma/client';
+import { expireOverduePendingReservations, isReservationExpired } from '../lib/expirationUtils.js';
+import { cancelReservation } from '../lib/cancellationUtils.js';
+import {
+  authenticatePasswordUser,
+  ensureDemoGuestAccounts,
+  normalizeEmail,
+} from '../lib/authUtils.js';
+import {
+  applyEquipmentRequestUpdate,
+  computeInventoryAvailability,
+  formatResourceConflictMessage,
+  getUsableResourceQuantity,
+  resolveRequestedResources,
+  validateResourceAvailability,
+} from '../lib/resourceAvailabilityUtils.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -124,24 +139,17 @@ async function handleLoginRequest(req, res) {
     }
 
     // ── STANDARD EMAIL + PASSWORD LOGIN ────────────────────────────────
-    const user = await prisma.user.findUnique({ where: { email } });
-
-    if (!user) {
-      return res.status(401).json({ error: 'Invalid credentials' });
+    const authResult = await authenticatePasswordUser({
+      prisma,
+      bcrypt,
+      email,
+      password,
+      role,
+    });
+    if (!authResult.ok) {
+      return res.status(authResult.status).json({ error: authResult.error });
     }
-
-    const validPassword = await bcrypt.compare(password || '', user.passwordHash);
-    if (!validPassword) {
-      return res.status(401).json({ error: 'Invalid credentials' });
-    }
-
-    if (role && user.role !== role) {
-      return res.status(401).json({ error: 'Invalid role selected for this account' });
-    }
-
-    if (!user.isVerified && user.role !== 'guest') {
-      return res.status(403).json({ error: 'Account pending Admin approval. Please contact the GBMO.' });
-    }
+    const { user } = authResult;
 
     const sessionUser = {
       id: user.id,
@@ -172,13 +180,29 @@ app.post('/api/auth/login', handleLoginRequest);
 app.post('/api/login', handleLoginRequest);
 
 
-// POST /api/users - Registration Endpoint
+// POST /api/users - Registration & User Creation Endpoint
 app.post('/api/users', async (req, res) => {
   try {
-    const { name, email, password, role, department } = req.body;
+    const {
+      name,
+      email,
+      password,
+      role,
+      subtype: requestedSubtype,
+      department,
+      idNumber,
+      organizations,
+      isVerified,
+    } = req.body;
+
+    const normalizedEmail = normalizeEmail(email);
+
+    if (!name || !normalizedEmail || !password) {
+      return res.status(400).json({ error: 'Name, email, and password are required' });
+    }
 
     // Check if user exists
-    const existingUser = await prisma.user.findUnique({ where: { email } });
+    const existingUser = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (existingUser) {
       return res.status(400).json({ error: 'Email already registered' });
     }
@@ -187,31 +211,50 @@ app.post('/api/users', async (req, res) => {
     const saltRounds = 10;
     const passwordHash = await bcrypt.hash(password, saltRounds);
 
-    // Default subtype mapping for new users
-    let subtype = undefined;
-    if (role === 'student') subtype = 'college';
-    if (role === 'faculty') subtype = 'regular';
-    if (role === 'staff') subtype = 'technical';
+    const normalizedRole = (role || 'student').trim().toLowerCase();
+
+    // Default subtype mapping for new users when not explicitly provided
+    let subtype = requestedSubtype || undefined;
+    if (!subtype) {
+      if (normalizedRole === 'student') subtype = 'college';
+      if (normalizedRole === 'faculty') subtype = 'regular';
+      if (normalizedRole === 'staff') subtype = 'technical';
+    }
 
     // Create the user
     const newUser = await prisma.user.create({
       data: {
         name,
-        email,
+        email: normalizedEmail,
         passwordHash,
-        role: role || 'student',
-        subtype,
+        role: normalizedRole,
+        subtype: subtype || null,
         department: department || 'Unassigned',
+        ...(idNumber !== undefined && { idNumber: idNumber || null }),
+        ...(organizations !== undefined && { organizations: organizations || null }),
+        ...(typeof isVerified === 'boolean' && { isVerified }),
       }
     });
 
     res.status(201).json({
       message: 'Account created successfully',
+      id: newUser.id,
+      name: newUser.name,
+      email: newUser.email,
+      role: newUser.role,
+      subtype: newUser.subtype,
+      department: newUser.department,
+      idNumber: newUser.idNumber,
+      organizations: newUser.organizations,
+      isVerified: newUser.isVerified,
+      createdAt: newUser.createdAt,
       user: {
         id: newUser.id,
         name: newUser.name,
         email: newUser.email,
-        role: newUser.role
+        role: newUser.role,
+        subtype: newUser.subtype,
+        department: newUser.department,
       }
     });
   } catch (error) {
@@ -228,7 +271,7 @@ function isApproverUser(user) {
   if (!user) return false;
   if (user.role === 'admin') return true;
   if (user.role === 'faculty' && user.subtype !== 'advisor') return true;
-  if (user.role === 'staff' && ['ict_head', 'safety_officer', 'venue_coordinator', 'accountant'].includes(user.subtype || '')) return true;
+  if (user.role === 'staff' && ['ict_head', 'safety_officer', 'venue_coordinator', 'accountant', 'sports_development_office'].includes(user.subtype || '')) return true;
   return false;
 }
 
@@ -612,6 +655,7 @@ app.delete('/api/facilities', authenticateToken, async (req, res) => {
 // GET /api/facilities/analytics - Facility utilization & booking frequency
 app.get('/api/facilities/analytics', authenticateToken, async (req, res) => {
   try {
+    await expireOverduePendingReservations(prisma);
     const facilities = await prisma.facility.findMany({ orderBy: { name: 'asc' } });
 
     // Get all reservations with facility info
@@ -692,6 +736,7 @@ app.get('/api/facilities/analytics', authenticateToken, async (req, res) => {
 // GET /api/bookings - List all reservations with relations
 app.get('/api/bookings', async (req, res) => {
   try {
+    await expireOverduePendingReservations(prisma);
     const reservations = await prisma.reservation.findMany({
       include: {
         user: true,
@@ -732,6 +777,13 @@ app.post('/api/bookings', async (req, res) => {
       return res.status(400).json({ error: 'Missing required fields' });
     }
 
+    const endMs = new Date(timeEnd || timeStart).getTime();
+    if (Number.isNaN(endMs) || endMs <= Date.now()) {
+      return res.status(400).json({
+        error: 'Cannot submit a reservation request for an event date that has already passed.',
+      });
+    }
+
     // Find the facility, or create it if it's a dynamic venue (e.g. "Classroom 101")
     let facility = await prisma.facility.findUnique({ where: { name: facilityName } });
     if (!facility) {
@@ -751,32 +803,59 @@ app.post('/api/bookings', async (req, res) => {
       return res.status(404).json({ error: `User "${userEmail}" not found` });
     }
 
-    // Build resource requests list
-    let resourceData = [];
-    let hasIctResource = false;
-    const equipmentRequests = req.body.equipmentRequests || {};
-    if (equipmentRequests && Object.keys(equipmentRequests).length > 0) {
-      const requestedNames = Object.keys(equipmentRequests);
-      const validResources = await prisma.resource.findMany({
-        where: { name: { in: requestedNames } },
-        select: { id: true, name: true, managedBy: true, category: true, rentalFee: true }
+    // Prevent double-booking against already approved/confirmed reservations
+    const approvedReservations = await prisma.reservation.findMany({
+      where: { status: { in: ['approved', 'confirmed'] } },
+      include: { facility: true },
+    });
+    const bookingConflict = findBookingConflict(
+      {
+        facilityName: facilityName || facility.name,
+        timeStart,
+        timeEnd,
+        dates: dates || null,
+        dateTimes: dateTimes || null,
+      },
+      approvedReservations
+    );
+    if (bookingConflict) {
+      return res.status(409).json({
+        error: formatConflictMessage(bookingConflict),
+        conflict: bookingConflict,
       });
+    }
 
-      const nameToRes = new Map(validResources.map((r) => [r.name, r]));
+    // Build resource requests list and validate live schedule availability
+    const resolvedResources = await resolveRequestedResources(prisma, {
+      equipmentRequests: req.body.equipmentRequests,
+      resourceRequests: req.body.resourceRequests,
+    });
+    const hasIctResource = resolvedResources.hasIctResource;
+    const resourceData = resolvedResources.items.map((item) => ({
+      resourceId: item.resourceId,
+      quantityRequested: item.quantityRequested,
+      feeSnapshot: item.feeSnapshot,
+    }));
 
-      resourceData = requestedNames
-        .filter(name => nameToRes.has(name) && Number(equipmentRequests[name]) > 0)
-        .map(name => {
-          const resObj = nameToRes.get(name);
-          if (resObj.managedBy === 'ict' || resObj.category === 'ict') {
-            hasIctResource = true;
-          }
-          return {
-            resourceId: resObj.id,
-            quantityRequested: Number(equipmentRequests[name]),
-            feeSnapshot: resObj.rentalFee || 0,
-          };
-        });
+    const resourceValidation = await validateResourceAvailability(prisma, {
+      requestedItems: resolvedResources.items,
+      schedule: {
+        dates: req.body.dates,
+        dateTimes: req.body.dateTimes,
+        timeStart: req.body.timeStart,
+        timeEnd: req.body.timeEnd,
+        startDate: req.body.startDate,
+        endDate: req.body.endDate,
+      },
+    });
+    if (!resourceValidation.ok) {
+      const conflictMsg = formatResourceConflictMessage(resourceValidation.conflicts);
+      return res.status(409).json({
+        code: 'RESOURCE_CONFLICT',
+        error: conflictMsg,
+        message: conflictMsg,
+        conflicts: resourceValidation.conflicts,
+      });
     }
 
     // Build workflow stages data
@@ -786,6 +865,19 @@ app.post('/api/bookings', async (req, res) => {
       roleType: stage.roleType,
       status: stage.status || 'waiting',
     }));
+
+    // Ensure NSTP Coordinator stage exists whenever LED Wall is requested
+    const alreadyHasNstpStage = stagesData.some(
+      (s) => s.roleType === 'nstp-coordinator' || (s.stageName || '').toLowerCase().includes('nstp')
+    );
+    if (resolvedResources.hasLedWall && !alreadyHasNstpStage) {
+      stagesData.push({
+        stageOrder: 1,
+        stageName: 'NSTP Coordinator (LED Wall Approval)',
+        roleType: 'nstp-coordinator',
+        status: 'pending',
+      });
+    }
 
     // Ensure ICT Head / ICT Director approval stage exists whenever ICT resources are requested
     const alreadyHasIctStage = stagesData.some(
@@ -918,16 +1010,51 @@ app.post('/api/bookings', async (req, res) => {
 // PATCH /api/bookings - Edit a pending reservation (requester edits before approval)
 app.patch('/api/bookings', async (req, res) => {
   try {
+    await expireOverduePendingReservations(prisma);
     const { id, purpose, timeStart, timeEnd, expectedAttendees, personnelNeeded } = req.body;
     if (!id) return res.status(400).json({ error: 'Reservation ID required' });
 
     const reservation = await prisma.reservation.findUnique({
       where: { id },
-      include: { workflowStages: true }
+      include: { workflowStages: true, facility: true }
     });
     if (!reservation) return res.status(404).json({ error: 'Reservation not found' });
+    if (reservation.status === 'cancelled') {
+      return res.status(400).json({ error: 'Cancelled reservations cannot be edited' });
+    }
+    if (reservation.status === 'expired') {
+      return res.status(400).json({ error: 'Expired reservations cannot be edited' });
+    }
     if (reservation.status !== 'pending') {
       return res.status(400).json({ error: 'Only pending reservations can be edited' });
+    }
+
+    // If dates/times are being edited, check for schedule conflicts against approved/confirmed reservations
+    if (timeStart || timeEnd) {
+      const approvedReservations = await prisma.reservation.findMany({
+        where: {
+          id: { not: id },
+          status: { in: ['approved', 'confirmed'] },
+        },
+        include: { facility: true },
+      });
+      const editConflict = findBookingConflict(
+        {
+          id,
+          facilityName: reservation.facility?.name || '',
+          timeStart: timeStart || reservation.timeStart,
+          timeEnd: timeEnd || reservation.timeEnd,
+          dates: req.body.dates !== undefined ? req.body.dates : reservation.dates,
+          dateTimes: req.body.dateTimes !== undefined ? req.body.dateTimes : reservation.dateTimes,
+        },
+        approvedReservations
+      );
+      if (editConflict) {
+        return res.status(409).json({
+          error: formatConflictMessage(editConflict),
+          conflict: editConflict,
+        });
+      }
     }
 
     const updateData = {};
@@ -967,24 +1094,42 @@ app.patch('/api/bookings', async (req, res) => {
   }
 });
 
-// DELETE /api/bookings - Cancel/delete a pending reservation
+// DELETE /api/bookings - Cancel a pending reservation while preserving audit history and notifying approvers
 app.delete('/api/bookings', async (req, res) => {
   try {
-    const { id } = req.body;
+    await expireOverduePendingReservations(prisma);
+    const id = req.body?.id || req.query?.id;
+    const reason = req.body?.reason || '';
     if (!id) return res.status(400).json({ error: 'Reservation ID required' });
 
-    const reservation = await prisma.reservation.findUnique({ where: { id } });
-    if (!reservation) return res.status(404).json({ error: 'Reservation not found' });
+    let actorUser = null;
+    const authHeader = req.headers['authorization'];
+    const token = authHeader && authHeader.split(' ')[1];
+    if (token) {
+      try {
+        actorUser = jwt.verify(token, JWT_SECRET);
+      } catch {
+        return res.status(403).json({ error: 'Invalid token' });
+      }
+    }
 
-    // Cascade delete related records first
-    await prisma.workflowStage.deleteMany({ where: { reservationId: id } });
-    await prisma.notification.deleteMany({ where: { reservationId: id } });
-    await prisma.reservationPersonnel.deleteMany({ where: { reservationId: id } });
-    await prisma.resourceRequest.deleteMany({ where: { reservationId: id } });
-    await prisma.payment.deleteMany({ where: { reservationId: id } });
-    await prisma.reservation.delete({ where: { id } });
+    const result = await cancelReservation({
+      prisma,
+      reservationId: String(id),
+      actorUser,
+      reason,
+      findApproversByStage,
+    });
 
-    res.json({ success: true, message: 'Reservation cancelled' });
+    if (!result.ok) {
+      return res.status(result.status).json({ error: result.error });
+    }
+
+    res.json({
+      success: true,
+      message: 'Reservation cancelled',
+      reservation: result.reservation,
+    });
   } catch (error) {
     console.error('DELETE /api/bookings error:', error);
     res.status(500).json({ error: 'Failed to cancel booking', details: String(error) });
@@ -1004,6 +1149,8 @@ app.post('/api/approve', async (req, res) => {
       return res.status(400).json({ error: 'Missing required fields' });
     }
 
+    await expireOverduePendingReservations(prisma);
+
     const stage = await prisma.workflowStage.findUnique({
       where: { id: stageId },
       include: {
@@ -1012,7 +1159,7 @@ app.post('/api/approve', async (req, res) => {
             user: true,
             facility: true,
             workflowStages: { orderBy: { stageOrder: 'asc' } },
-            resourceRequests: true,
+            resourceRequests: { include: { resource: true } },
           },
         },
       },
@@ -1020,6 +1167,22 @@ app.post('/api/approve', async (req, res) => {
 
     if (!stage) {
       return res.status(404).json({ error: 'Workflow stage not found' });
+    }
+
+    if (stage.reservation.status === 'cancelled' || stage.status === 'cancelled') {
+      return res.status(400).json({
+        error: 'This reservation request was cancelled by the requester.',
+      });
+    }
+
+    if (
+      stage.reservation.status === 'expired' ||
+      stage.status === 'expired' ||
+      isReservationExpired(stage.reservation)
+    ) {
+      return res.status(400).json({
+        error: 'This reservation request has expired because its scheduled event date has already passed without approval.',
+      });
     }
 
     if (stage.status !== 'pending') {
@@ -1049,6 +1212,51 @@ app.post('/api/approve', async (req, res) => {
     }
 
     if (action === 'approve') {
+      // Prevent approving if another reservation for the same venue and overlapping schedule is already approved/confirmed
+      const existingApproved = await prisma.reservation.findMany({
+        where: {
+          id: { not: reservation.id },
+          status: { in: ['approved', 'confirmed'] },
+        },
+        include: { facility: true },
+      });
+      const existingConflict = findBookingConflict(
+        {
+          id: reservation.id,
+          facilityName: reservation.facility?.name || '',
+          timeStart: reservation.timeStart,
+          timeEnd: reservation.timeEnd,
+          dates: reservation.dates,
+          dateTimes: reservation.dateTimes,
+        },
+        existingApproved
+      );
+      if (existingConflict) {
+        return res.status(409).json({
+          error: `Cannot approve: ${formatConflictMessage(existingConflict)}`,
+          conflict: existingConflict,
+        });
+      }
+
+      if (reservation.resourceRequests && reservation.resourceRequests.length > 0) {
+        const resourceValidation = await validateResourceAvailability(prisma, {
+          requestedItems: reservation.resourceRequests,
+          schedule: {
+            dates: reservation.dates,
+            dateTimes: reservation.dateTimes,
+            timeStart: reservation.timeStart,
+            timeEnd: reservation.timeEnd,
+          },
+          excludeReservationId: reservation.id,
+        });
+        if (!resourceValidation.ok) {
+          return res.status(409).json({
+            error: `Cannot approve: ${formatResourceConflictMessage(resourceValidation.conflicts)}`,
+            conflicts: resourceValidation.conflicts,
+          });
+        }
+      }
+
       await prisma.workflowStage.update({
         where: { id: stageId },
         data: { status: 'approved', comments, approvedAt: new Date() },
@@ -1099,6 +1307,66 @@ app.post('/api/approve', async (req, res) => {
             where: { id: reservation.id },
             data: { status: 'approved' },
           });
+
+          await prisma.resourceRequest.updateMany({
+            where: { reservationId: reservation.id, status: 'pending' },
+            data: { status: 'approved' },
+          });
+
+          // Automatically reject any competing pending reservations that overlap with this newly approved booking
+          const otherPending = await prisma.reservation.findMany({
+            where: {
+              id: { not: reservation.id },
+              status: 'pending',
+            },
+            include: { facility: true },
+          });
+          for (const pendingRes of otherPending) {
+            const conflictWithApproved = findBookingConflict(
+              {
+                id: pendingRes.id,
+                facilityName: pendingRes.facility?.name || '',
+                timeStart: pendingRes.timeStart,
+                timeEnd: pendingRes.timeEnd,
+                dates: pendingRes.dates,
+                dateTimes: pendingRes.dateTimes,
+              },
+              [{ ...reservation, status: 'approved' }]
+            );
+            if (conflictWithApproved) {
+              await prisma.reservation.update({
+                where: { id: pendingRes.id },
+                data: { status: 'rejected' },
+              });
+              await prisma.resourceRequest.updateMany({
+                where: {
+                  reservationId: pendingRes.id,
+                  status: { in: ['pending', 'approved', 'prepared'] },
+                },
+                data: { status: 'rejected' },
+              });
+              await prisma.workflowStage.updateMany({
+                where: {
+                  reservationId: pendingRes.id,
+                  status: { in: ['pending', 'waiting'] },
+                },
+                data: {
+                  status: 'rejected',
+                  comments: 'Automatically rejected due to schedule conflict with a confirmed booking.',
+                  approvedAt: new Date(),
+                },
+              });
+              await prisma.notification.create({
+                data: {
+                  type: 'rejection',
+                  title: 'Request Unavailable (Venue Conflict)',
+                  message: `Your pending reservation for "${pendingRes.facility?.name || reservation.facility.name}" was automatically declined because another request for the same venue and schedule (${conflictWithApproved.dateLabel}) received final approval.`,
+                  userId: pendingRes.userId,
+                  reservationId: pendingRes.id,
+                },
+              });
+            }
+          }
 
           await prisma.notification.create({
             data: {
@@ -1159,6 +1427,14 @@ app.post('/api/approve', async (req, res) => {
         data: { status: 'rejected' },
       });
 
+      await prisma.resourceRequest.updateMany({
+        where: {
+          reservationId: reservation.id,
+          status: { in: ['pending', 'approved', 'prepared'] },
+        },
+        data: { status: 'rejected' },
+      });
+
       await prisma.notification.create({
         data: {
           type: 'rejection',
@@ -1197,6 +1473,8 @@ app.get('/api/notifications', async (req, res) => {
 
     const user = await prisma.user.findUnique({ where: { email: userEmail } });
     if (!user) return res.status(404).json({ error: 'User not found' });
+
+    await expireOverduePendingReservations(prisma);
 
     const notifications = await prisma.notification.findMany({
       where: { userId: user.id },
@@ -1250,7 +1528,42 @@ app.get('/api/equipment', async (req, res) => {
 
 app.get('/api/resources', async (req, res) => {
   try {
-    const resources = await prisma.resource.findMany({ orderBy: { name: 'asc' } });
+    await expireOverduePendingReservations(prisma);
+    const { dateStart, dateEnd, startDate, endDate, dates, dateTimes } = req.query;
+    const effStart = dateStart || startDate;
+    const effEnd = dateEnd || endDate;
+
+    if ((effStart && effEnd) || dates) {
+      const { availabilityById, resources: enriched } = await computeInventoryAvailability(prisma, {
+        startDate: effStart ? String(effStart) : undefined,
+        endDate: effEnd ? String(effEnd) : undefined,
+        dates: dates ? String(dates) : undefined,
+        dateTimes: dateTimes ? String(dateTimes) : undefined,
+      });
+
+      return res.json(enriched.map(resource => {
+        const hasBreakdown = resource.goodQuantity + resource.fairQuantity +
+          resource.underRepairQuantity + resource.damagedQuantity +
+          resource.unrepairableQuantity > 0;
+        const goodQuantity = hasBreakdown
+          ? resource.goodQuantity
+          : Math.max(0, resource.quantity - resource.underRepairQuantity -
+            resource.damagedQuantity - resource.unrepairableQuantity);
+        const fairQuantity = hasBreakdown ? resource.fairQuantity : 0;
+        return {
+          ...resource,
+          goodQuantity,
+          fairQuantity,
+          needsRepairQuantity: resource.underRepairQuantity,
+          missingQuantity: resource.unrepairableQuantity,
+          available: availabilityById[resource.id] ?? resource.availableQuantity,
+        };
+      }));
+    }
+
+    const resources = await prisma.resource.findMany({
+      orderBy: [{ category: 'asc' }, { name: 'asc' }],
+    });
     res.json(resources.map(resource => {
       const hasBreakdown = resource.goodQuantity + resource.fairQuantity +
         resource.underRepairQuantity + resource.damagedQuantity +
@@ -1264,7 +1577,9 @@ app.get('/api/resources', async (req, res) => {
         ...resource,
         goodQuantity,
         fairQuantity,
-        available: goodQuantity + fairQuantity,
+        needsRepairQuantity: resource.underRepairQuantity,
+        missingQuantity: resource.unrepairableQuantity,
+        available: getUsableResourceQuantity(resource),
       };
     }));
   } catch (error) { res.status(500).json({ error: 'Failed to fetch resources' }); }
@@ -1272,13 +1587,23 @@ app.get('/api/resources', async (req, res) => {
 
 app.get('/api/equipment-requests', async (req, res) => {
   try {
+    await expireOverduePendingReservations(prisma);
+    const { category, status, reservationId } = req.query;
+    const where = {};
+    if (reservationId) where.reservationId = String(reservationId);
+    if (status && status !== 'all') where.status = String(status);
+    if (category && category !== 'all') {
+      where.resource = { category: String(category) };
+    }
     const reqs = await prisma.resourceRequest.findMany({
+      where,
       include: {
         resource: true,
         reservation: {
           include: { user: true, facility: true }
         }
-      }
+      },
+      orderBy: { id: 'desc' },
     });
     const mappedReqs = reqs.map(r => ({ ...r, equipment: r.resource }));
     res.json(mappedReqs);
@@ -1288,61 +1613,47 @@ app.get('/api/equipment-requests', async (req, res) => {
 app.patch('/api/equipment-requests', async (req, res) => {
   try {
     const { id, status } = req.body;
-    if (!id) return res.status(400).json({ error: 'id is required' });
-    const updated = await prisma.resourceRequest.update({
-      where: { id },
-      data: { status, updatedAt: new Date() }
+    const result = await applyEquipmentRequestUpdate(prisma, {
+      id,
+      status,
+      user: req.user,
     });
-    res.json(updated);
+    if (result.error) {
+      return res.status(result.errorStatus || 400).json({ error: result.error });
+    }
+    res.json(result.updated);
   } catch (error) {
     res.status(500).json({ error: 'Failed to update resource request', details: String(error) });
   }
 });
 
 app.get('/api/inventory/availability', async (req, res) => {
-  const { startDate, endDate } = req.query;
-  if (!startDate || !endDate) return res.status(400).json({ error: 'Missing dates' });
+  const { startDate, endDate, dates, dateTimes, excludeReservationId } = req.query;
+  if (!startDate && !endDate && !dates) {
+    return res.status(400).json({ error: 'Missing dates' });
+  }
 
   try {
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    const allResources = await prisma.resource.findMany();
-    const overlappingRequests = await prisma.resourceRequest.findMany({
-      where: {
-        status: { in: ['pending', 'approved'] },
-        reservation: {
-          status: { in: ['pending', 'approved', 'confirmed'] },
-          timeStart: { lte: end },
-          timeEnd: { gte: start },
-        }
-      },
-      select: { resourceId: true, quantityRequested: true }
+    await expireOverduePendingReservations(prisma);
+    const result = await computeInventoryAvailability(prisma, {
+      startDate: startDate ? String(startDate) : undefined,
+      endDate: endDate ? String(endDate) : undefined,
+      dates: dates ? String(dates) : undefined,
+      dateTimes: dateTimes ? String(dateTimes) : undefined,
+      excludeReservationId: excludeReservationId ? String(excludeReservationId) : undefined,
     });
-
-    const inUseCounts = {};
-    for (const req of overlappingRequests) {
-      if (!inUseCounts[req.resourceId]) inUseCounts[req.resourceId] = 0;
-      inUseCounts[req.resourceId] += req.quantityRequested;
-    }
-
-    const availabilityMap = {};
-    for (const res of allResources) {
-      const hasBreakdown = res.goodQuantity + res.fairQuantity +
-        res.underRepairQuantity + res.damagedQuantity + res.unrepairableQuantity > 0;
-      const usableQuantity = hasBreakdown
-        ? res.goodQuantity + res.fairQuantity
-        : Math.max(0, res.quantity - res.underRepairQuantity -
-          res.damagedQuantity - res.unrepairableQuantity);
-      availabilityMap[res.name] = Math.max(0, usableQuantity - (inUseCounts[res.id] || 0));
-    }
-    res.json({ availability: availabilityMap });
+    res.json({
+      availability: result.availability,
+      availabilityById: result.availabilityById,
+      resources: result.resources,
+    });
   } catch (error) { res.status(500).json({ error: 'Failed to fetch availability' }); }
 });
 
 app.post('/api/resources', async (req, res) => {
   try {
     const {
-      name, category, quantity, condition, location, notes,
+      name, category, quantity, condition, location, notes, managedBy, rentalFee,
       goodQuantity, fairQuantity, underRepairQuantity, damagedQuantity, unrepairableQuantity,
     } = req.body;
     if (!name || !category) return res.status(400).json({ error: 'Name and category required' });
@@ -1362,6 +1673,8 @@ app.post('/api/resources', async (req, res) => {
         condition: condition || 'good',
         location,
         notes,
+        managedBy: managedBy || (category === 'ict' ? 'ict' : 'gbmo'),
+        ...(rentalFee !== undefined ? { rentalFee: Number(rentalFee) || 0 } : {}),
         goodQuantity: counts[0],
         fairQuantity: counts[1],
         underRepairQuantity: counts[2],
@@ -1699,157 +2012,8 @@ app.post('/api/payments/verify', async (req, res) => {
   }
 });
 
-// ============================================================
-// EQUIPMENT REQUESTS ROUTES (SRS Key Feature 1 & 2)
-// ============================================================
-
-// GET /api/equipment-requests — Staff dashboard view
-app.get('/api/equipment-requests', async (req, res) => {
-  try {
-    const reqs = await prisma.equipmentRequest.findMany({
-      include: {
-        equipment: true,
-        reservation: {
-          include: {
-            facility: { select: { name: true } },
-            user: { select: { name: true, email: true } },
-          },
-        },
-      },
-      orderBy: { reservation: { timeStart: 'asc' } },
-    });
-    res.json(reqs);
-  } catch (error) { res.status(500).json({ error: 'Failed to fetch equipment requests' }); }
-});
-
-// POST /api/equipment-requests — Create equipment request linked to reservation (SRS 1.1.7)
-app.post('/api/equipment-requests', async (req, res) => {
-  try {
-    const { reservationId, items } = req.body;
-    // items: [{ equipmentId, quantityRequested, specialInstructions }]
-    if (!reservationId || !items || !Array.isArray(items))
-      return res.status(400).json({ error: 'reservationId and items array required' });
-
-    // SRS 1.1.2 + Non-Functional 1: Real-time availability check with concurrency lock
-    const reservation = await prisma.reservation.findUnique({
-      where: { id: reservationId },
-      select: { timeStart: true, timeEnd: true },
-    });
-    if (!reservation) return res.status(404).json({ error: 'Reservation not found' });
-
-    const created = [];
-    for (const item of items) {
-      const { equipmentId, quantityRequested, specialInstructions } = item;
-
-      // SRS 1.1.2: Cross-reference requested date/time against approved reservations
-      const conflicting = await prisma.equipmentRequest.findMany({
-        where: {
-          equipmentId,
-          status: { notIn: ['returned_good', 'returned_damaged'] },
-          reservation: {
-            status: { in: ['approved', 'confirmed'] },
-            AND: [
-              { timeStart: { lt: reservation.timeEnd } },
-              { timeEnd: { gt: reservation.timeStart } },
-            ],
-          },
-        },
-        select: { quantityRequested: true },
-      });
-      const alreadyReserved = conflicting.reduce((s, r) => s + r.quantityRequested, 0);
-      const eq = await prisma.equipment.findUnique({ where: { id: equipmentId } });
-      if (!eq) continue;
-
-      const effectiveAvailable = eq.quantity - alreadyReserved;
-
-      // SRS 1.1.3: Disable if out of stock; SRS 1.1.5: Block if exceeds available
-      if (effectiveAvailable <= 0) {
-        return res.status(409).json({ error: `"${eq.name}" is fully booked for this time slot. (SRS 1.1.3)` });
-      }
-      if (quantityRequested > effectiveAvailable) {
-        return res.status(409).json({
-          error: `Only ${effectiveAvailable} ${eq.name}(s) available for this time slot. You requested ${quantityRequested}. (SRS 1.1.5)`
-        });
-      }
-
-      const req = await prisma.equipmentRequest.create({
-        data: { reservationId, equipmentId, quantityRequested: parseInt(quantityRequested), specialInstructions },
-        include: { equipment: true },
-      });
-      created.push(req);
-    }
-    res.status(201).json(created);
-  } catch (error) {
-    console.error('POST /api/equipment-requests error:', error);
-    res.status(500).json({ error: 'Failed to create equipment requests' });
-  }
-});
-
-// PATCH /api/equipment-requests — Update status, staff note, return status (SRS 2.1.2–2.1.6)
-app.patch('/api/equipment-requests', async (req, res) => {
-  try {
-    const { id, status, staffNote, preparedBy, notifyClient, performedBy, quantityApproved } = req.body;
-    if (!id) return res.status(400).json({ error: 'ID required' });
-
-    const data = {};
-    if (status) data.status = status;
-    if (staffNote !== undefined) data.staffNote = staffNote;
-    if (preparedBy) data.preparedBy = preparedBy;  // SRS 2.1.6: audit who prepared
-    if (quantityApproved !== undefined) data.quantityApproved = quantityApproved;
-    if (status === 'returned_good' || status === 'returned_damaged') data.returnedAt = new Date();
-
-    const updated = await prisma.equipmentRequest.update({
-      where: { id },
-      data,
-      include: {
-        equipment: true,
-        reservation: { include: { user: true, facility: true } },
-      },
-    });
-
-    // SRS 2.1.4: If staff adds a note, notify the client
-    if (notifyClient && staffNote) {
-      await prisma.notification.create({
-        data: {
-          type: 'equipment',
-          title: 'Equipment Update from GBMO',
-          message: `Staff note for your "${updated.equipment.name}" request: "${staffNote}"`,
-          userId: updated.reservation.userId,
-          reservationId: updated.reservationId,
-        },
-      });
-    }
-
-    // SRS 2.1.5: If returned damaged, reduce inventory count
-    if (status === 'returned_damaged') {
-      const eq = await prisma.equipment.findUnique({ where: { id: updated.equipmentId } });
-      if (eq) {
-        await prisma.equipment.update({
-          where: { id: updated.equipmentId },
-          data: { quantity: Math.max(0, eq.quantity - updated.quantityRequested) },
-        });
-      }
-    }
-
-    // SRS Non-Functional 6: Audit log for every status change
-    if (performedBy) {
-      const performer = await prisma.user.findUnique({ where: { email: performedBy } });
-      if (performer) {
-        await prisma.auditLog.create({
-          data: {
-            action: `EQUIPMENT_${(status || 'NOTE_ADDED').toUpperCase().replace(/-/g, '_')}`,
-            entityType: 'EquipmentRequest',
-            entityId: id,
-            newValue: JSON.stringify({ status, staffNote, preparedBy }),
-            performedBy,
-            userId: performer.id,
-          },
-        });
-      }
-    }
-    res.json(updated);
-  } catch (error) { res.status(500).json({ error: 'Failed to update equipment request' }); }
-});
+// Removed shadowed legacy equipment-requests endpoints that referenced non-existent prisma.equipment/equipmentRequest models.
+// Active routes are defined above using prisma.resource / prisma.resourceRequest.
 
 // ============================================================
 // AUDIT LOG ROUTE (SRS Non-Functional Req 6)
@@ -1890,38 +2054,24 @@ app.get('/api/users', async (req, res) => {
   } catch (error) { res.status(500).json({ error: 'Failed to fetch users' }); }
 });
 
-app.post('/api/users', async (req, res) => {
-  try {
-    const { name, email, role, subtype, department, password } = req.body;
-    if (!name || !email || !role || !password)
-      return res.status(400).json({ error: 'name, email, role, and password are required' });
-    const passwordHash = await bcrypt.hash(password, 10);
-    const user = await prisma.user.create({
-      data: { name, email, role, subtype: subtype || null, department, passwordHash },
-      select: { id: true, name: true, email: true, role: true, subtype: true, department: true, createdAt: true },
-    });
-    res.status(201).json(user);
-  } catch (error) {
-    if (error?.code === 'P2002') return res.status(409).json({ error: 'Email already in use' });
-    res.status(500).json({ error: 'Failed to create user' });
-  }
-});
-
 app.patch('/api/users', async (req, res) => {
   try {
-    const { id, name, email, role, subtype, department, password } = req.body;
+    const { id, name, email, role, subtype, department, idNumber, organizations, isVerified, password } = req.body;
     if (!id) return res.status(400).json({ error: 'User ID required' });
     const updateData = {};
     if (name) updateData.name = name;
     if (email) updateData.email = email;
-    if (role) updateData.role = role;
+    if (role) updateData.role = role.toLowerCase();
     if (subtype !== undefined) updateData.subtype = subtype || null;
     if (department !== undefined) updateData.department = department;
+    if (idNumber !== undefined) updateData.idNumber = idNumber;
+    if (organizations !== undefined) updateData.organizations = organizations;
+    if (isVerified !== undefined) updateData.isVerified = isVerified;
     if (password) updateData.passwordHash = await bcrypt.hash(password, 10);
     const user = await prisma.user.update({
       where: { id },
       data: updateData,
-      select: { id: true, name: true, email: true, role: true, subtype: true, department: true, createdAt: true },
+      select: { id: true, name: true, email: true, role: true, subtype: true, department: true, idNumber: true, organizations: true, isVerified: true, createdAt: true },
     });
     res.json(user);
   } catch (error) {
@@ -1969,6 +2119,178 @@ function isSameDepartment(deptA, deptB) {
   return normA === normB;
 }
 
+// ============================================================
+// HELPER: Venue Schedule Conflict Detection
+// ============================================================
+function padHM(h, m) {
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function parseTimeToMinutes(timeStr) {
+  if (!timeStr || typeof timeStr !== 'string') return null;
+  const parts = timeStr.trim().split(':');
+  if (parts.length < 2) return null;
+  const hours = Number(parts[0]);
+  const minutes = Number(parts[1]);
+  if (Number.isNaN(hours) || Number.isNaN(minutes)) return null;
+  return hours * 60 + minutes;
+}
+
+function formatTime12Hour(timeStr) {
+  const mins = parseTimeToMinutes(timeStr);
+  if (mins === null) return timeStr;
+  const h24 = Math.floor(mins / 60);
+  const m = mins % 60;
+  const period = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 || 12;
+  return `${h12}:${String(m).padStart(2, '0')} ${period}`;
+}
+
+function normalizeVenueTokens(venueName) {
+  if (!venueName) return [];
+  return String(venueName)
+    .split(/\s*(?:\||&)\s*/)
+    .map((part) =>
+      part
+        .trim()
+        .toLowerCase()
+        .replace(/^lobby\s*-\s*/i, '')
+        .replace(/^grounds\s+in\s+front\s+of\s+/i, '')
+        .trim()
+    )
+    .filter(Boolean);
+}
+
+function isSameOrOverlappingVenue(venueA, venueB) {
+  const tokensA = normalizeVenueTokens(venueA);
+  const tokensB = normalizeVenueTokens(venueB);
+  if (tokensA.length === 0 || tokensB.length === 0) return false;
+  return tokensA.some((a) => tokensB.includes(a));
+}
+
+function extractReservationTimeSlots(reservation) {
+  let datesList = [];
+  let parsedTimes = {};
+
+  try {
+    if (reservation.dates) {
+      const parsed =
+        typeof reservation.dates === 'string'
+          ? JSON.parse(reservation.dates)
+          : reservation.dates;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        datesList = parsed
+          .map((d) => new Date(d))
+          .filter((d) => !Number.isNaN(d.getTime()));
+      }
+    }
+  } catch {
+    // Fallback to timeStart
+  }
+
+  try {
+    if (reservation.dateTimes) {
+      const parsed =
+        typeof reservation.dateTimes === 'string'
+          ? JSON.parse(reservation.dateTimes)
+          : reservation.dateTimes;
+      if (parsed && typeof parsed === 'object') {
+        parsedTimes = parsed;
+      }
+    }
+  } catch {
+    // Ignore malformed dateTimes
+  }
+
+  const startObj = new Date(reservation.timeStart);
+  const endObj = new Date(reservation.timeEnd);
+  if (datesList.length === 0 && !Number.isNaN(startObj.getTime())) {
+    datesList = [startObj];
+  }
+
+  const defaultStart = !Number.isNaN(startObj.getTime())
+    ? padHM(startObj.getHours(), startObj.getMinutes())
+    : '00:00';
+  const defaultEnd = !Number.isNaN(endObj.getTime())
+    ? padHM(endObj.getHours(), endObj.getMinutes())
+    : '23:59';
+
+  const slots = [];
+  for (const date of datesList) {
+    const dateKey = date.toDateString();
+    const dt = parsedTimes[dateKey];
+    const startStr = (dt && dt.start) || defaultStart;
+    const endStr = (dt && dt.end) || defaultEnd;
+    const startMinutes = parseTimeToMinutes(startStr);
+    const endMinutes = parseTimeToMinutes(endStr);
+    if (startMinutes === null || endMinutes === null) continue;
+
+    slots.push({
+      dateKey,
+      dateLabel: date.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+      startStr,
+      endStr,
+      startMinutes,
+      endMinutes,
+    });
+  }
+
+  return slots;
+}
+
+function findBookingConflict(candidate, existingReservations, statusesToCheck = ['approved', 'confirmed']) {
+  const candidateSlots = extractReservationTimeSlots(candidate);
+  if (candidateSlots.length === 0 || !candidate.facilityName) return null;
+
+  for (const existing of existingReservations) {
+    if (candidate.id && existing.id && candidate.id === existing.id) continue;
+
+    const status = (existing.status || '').toLowerCase();
+    if (!statusesToCheck.includes(status)) continue;
+
+    const existingFacilityName =
+      typeof existing.facility === 'string'
+        ? existing.facility
+        : (existing.facility && existing.facility.name) || existing.facilityName || '';
+
+    if (!isSameOrOverlappingVenue(candidate.facilityName, existingFacilityName)) {
+      continue;
+    }
+
+    const existingSlots = extractReservationTimeSlots(existing);
+    for (const reqSlot of candidateSlots) {
+      for (const exSlot of existingSlots) {
+        if (reqSlot.dateKey !== exSlot.dateKey) continue;
+        if (reqSlot.startMinutes < exSlot.endMinutes && reqSlot.endMinutes > exSlot.startMinutes) {
+          return {
+            reservationId: existing.id,
+            facilityName: existingFacilityName || candidate.facilityName,
+            purpose: existing.purpose,
+            dateKey: reqSlot.dateKey,
+            dateLabel: reqSlot.dateLabel,
+            existingStart: exSlot.startStr,
+            existingEnd: exSlot.endStr,
+            requestedStart: reqSlot.startStr,
+            requestedEnd: reqSlot.endStr,
+          };
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+function formatConflictMessage(conflict) {
+  const start12 = formatTime12Hour(conflict.existingStart);
+  const end12 = formatTime12Hour(conflict.existingEnd);
+  return `"${conflict.facilityName}" is already booked and approved on ${conflict.dateLabel} from ${start12} to ${end12}. Please select a different venue, date, or time.`;
+}
+
 async function findApproversByStage(stage, requesterDept = '') {
   const name = (stage.stageName || '').toLowerCase();
   const roleType = (stage.roleType || '').toLowerCase();
@@ -2005,7 +2327,14 @@ async function findApproversByStage(stage, requesterDept = '') {
     return prisma.user.findMany({ where: { role: 'staff', subtype: 'venue_coordinator' } });
   }
   if (roleType === 'sports-development-office' || name.includes('sports development office') || name.includes('sports palace co-approval')) {
-    return prisma.user.findMany({ where: { role: 'admin', subtype: { in: ['gbmo', 'sports_development_office'] } } });
+    return prisma.user.findMany({
+      where: {
+        OR: [
+          { role: 'staff', subtype: 'sports_development_office' },
+          ...(name.includes('gbmo') ? [{ role: 'admin', subtype: 'gbmo' }] : []),
+        ],
+      },
+    });
   }
   if (name.includes('gbmo') || name.includes('final') || name.includes('administrator') || roleType === 'final-admin') {
     return prisma.user.findMany({ where: { role: 'admin', subtype: 'gbmo' } });
@@ -2037,4 +2366,18 @@ app.listen(PORT, () => {
   ║   Frontend: Serving from /dist                    ║
   ╚═══════════════════════════════════════════════════╝
   `);
+
+  const runAutoExpiration = () => {
+    expireOverduePendingReservations(prisma).catch((err) => {
+      console.error('Automatic reservation expiration failed:', err);
+    });
+  };
+  ensureDemoGuestAccounts(prisma, bcrypt).catch((err) => {
+    console.error('Failed to ensure demo guest accounts:', err);
+  });
+  runAutoExpiration();
+  const expirationInterval = setInterval(runAutoExpiration, 60 * 1000);
+  if (typeof expirationInterval.unref === 'function') {
+    expirationInterval.unref();
+  }
 });

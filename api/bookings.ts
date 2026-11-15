@@ -3,6 +3,14 @@ import { PrismaClient } from '@prisma/client';
 import { verifyToken } from '../lib/auth.js';
 import { createBookingSchema } from '../lib/schemas.js';
 import { isSameDepartment } from '../lib/departmentUtils.js';
+import { findBookingConflict, formatConflictMessage } from '../lib/conflictUtils.js';
+import { expireOverduePendingReservations } from '../lib/expirationUtils.js';
+import { cancelReservation } from '../lib/cancellationUtils.js';
+import {
+  formatResourceConflictMessage,
+  resolveRequestedResources,
+  validateResourceAvailability,
+} from '../lib/resourceAvailabilityUtils.js';
 
 const prisma = new PrismaClient();
 
@@ -12,6 +20,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // --- GET: Fetch all reservations with relations ---
   if (req.method === 'GET') {
     try {
+      await expireOverduePendingReservations(prisma);
       const reservations = await prisma.reservation.findMany({
         include: {
           user: true,
@@ -58,6 +67,60 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       const user = await prisma.user.findUnique({ where: { email: userEmail } });
       if (!user) return res.status(404).json({ error: `User "${userEmail}" not found` });
+
+      const endMs = new Date(timeEnd || timeStart).getTime();
+      if (Number.isNaN(endMs) || endMs <= Date.now()) {
+        return res.status(400).json({
+          error: 'Cannot submit a reservation request for an event date that has already passed.',
+        });
+      }
+
+      // Prevent double-booking against already approved/confirmed reservations
+      const approvedReservations = await prisma.reservation.findMany({
+        where: { status: { in: ['approved', 'confirmed'] } },
+        include: { facility: true },
+      });
+      const bookingConflict = findBookingConflict(
+        {
+          facilityName: facilityName || facility.name,
+          timeStart,
+          timeEnd,
+          dates: dates || null,
+          dateTimes: dateTimes || null,
+        },
+        approvedReservations,
+      );
+      if (bookingConflict) {
+        return res.status(409).json({
+          error: formatConflictMessage(bookingConflict),
+          conflict: bookingConflict,
+        });
+      }
+
+      // Resolve requested resources (including aliases and dynamically added DB items) and check live stock
+      const resolvedResources = await resolveRequestedResources(prisma, {
+        equipmentRequests: equipmentRequests as Record<string, number> | undefined,
+        resourceRequests: (req.body as any)?.resourceRequests,
+      });
+
+      const resourceValidation = await validateResourceAvailability(prisma, {
+        requestedItems: resolvedResources.items,
+        schedule: {
+          dates,
+          dateTimes,
+          timeStart,
+          timeEnd,
+        },
+      });
+      if (!resourceValidation.ok) {
+        const conflictMsg = formatResourceConflictMessage(resourceValidation.conflicts);
+        return res.status(409).json({
+          code: 'RESOURCE_CONFLICT',
+          error: conflictMsg,
+          message: conflictMsg,
+          conflicts: resourceValidation.conflicts,
+        });
+      }
 
       const isSportsPalaceReservation = facility.name.toLowerCase().includes('sports palace');
 
@@ -114,29 +177,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ];
       }
 
-      // Build resource requests list; validate IDs against DB to prevent FK errors
-      let resourceData: { resourceId: string; quantityRequested: number }[] = [];
-      if (equipmentRequests && Object.keys(equipmentRequests).length > 0) {
-        const requestedNames = Object.keys(equipmentRequests);
-        const validResources = await (prisma as any).resource.findMany({
-          where: { name: { in: requestedNames } },
-          select: { id: true, name: true }
-        });
-        
-        // Map from name -> UUID
-        const nameToId = new Map(validResources.map((r: any) => [r.name, r.id]));
-        
-        resourceData = requestedNames
-          .filter(name => nameToId.has(name) && Number(equipmentRequests[name]) > 0)
-          .map(name => ({ 
-            resourceId: nameToId.get(name) as string, 
-            quantityRequested: Number(equipmentRequests[name]) 
-          }));
-      }
+      // Build resource requests list using resolved catalog entries (with fee snapshot)
+      const resourceData = resolvedResources.items.map((item) => ({
+        resourceId: item.resourceId,
+        quantityRequested: item.quantityRequested,
+        feeSnapshot: item.feeSnapshot,
+      }));
 
       // --- DYNAMIC APPROVALS FOR RESOURCES & FACILITIES ---
       // Check if LED Wall is requested -> needs NSTP Approval
-      if (equipmentRequests && equipmentRequests['LED Wall (to be approved by NSTP)']) {
+      if (resolvedResources.hasLedWall) {
         stagesData.push({
           stageOrder: 2, // arbitrary parallel order
           stageName: 'NSTP Coordinator (LED Wall Approval)',
@@ -144,8 +194,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           status: 'pending'
         });
       }
-      // Check if Computers are requested -> needs ICT Approval
-      if (equipmentRequests && (equipmentRequests['Computer(s)'] || equipmentRequests['computer'])) {
+      // Check if ICT equipment/resources are requested -> needs ICT Approval
+      if (resolvedResources.hasIctResource) {
         stagesData.push({
           stageOrder: 2,
           stageName: 'ICT Director (Computer Approval)',
@@ -280,7 +330,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               resourceId: rd.resourceId,
               status: { not: 'returned' },
               reservation: {
-                status: { not: 'rejected' },
+                status: { notIn: ['rejected', 'expired', 'cancelled'] },
                 timeStart: { gte: bookingEnd, lte: bufferEnd },
               }
             },
@@ -314,12 +364,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // --- PATCH: Edit a pending reservation ---
   if (req.method === 'PATCH') {
     try {
+      await expireOverduePendingReservations(prisma);
       const { id, purpose, timeStart, timeEnd, expectedAttendees, suspendClasses, personnelNeeded } = req.body || {};
       if (!id) return res.status(400).json({ error: 'Reservation ID required' });
 
       const existing = await prisma.reservation.findUnique({ where: { id } });
       if (!existing) return res.status(404).json({ error: 'Reservation not found' });
       if (existing.userId !== tokenUser.id) return res.status(403).json({ error: 'Forbidden: not your reservation' });
+      if (existing.status === 'cancelled') return res.status(400).json({ error: 'Cancelled reservations cannot be edited' });
+      if (existing.status === 'expired') return res.status(400).json({ error: 'Expired reservations cannot be edited' });
       if (existing.status !== 'pending') return res.status(400).json({ error: 'Only pending reservations can be edited' });
 
       const updated = await prisma.reservation.update({
@@ -371,27 +424,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
   }
 
-  // --- DELETE: Cancel a pending reservation ---
+  // --- DELETE: Cancel a pending reservation while preserving history and notifying approvers ---
   if (req.method === 'DELETE') {
     try {
-      const { id } = req.body || req.query;
+      await expireOverduePendingReservations(prisma);
+      const id = req.body?.id || req.query?.id;
+      const reason = req.body?.reason || '';
       if (!id) return res.status(400).json({ error: 'Reservation ID required' });
 
-      const existing = await prisma.reservation.findUnique({ where: { id: id as string } });
-      if (!existing) return res.status(404).json({ error: 'Reservation not found' });
-      if (existing.userId !== tokenUser.id) return res.status(403).json({ error: 'Forbidden: not your reservation' });
-      if (existing.status !== 'pending') return res.status(400).json({ error: 'Only pending reservations can be cancelled' });
+      const result = await cancelReservation({
+        prisma,
+        reservationId: String(id),
+        actorUser: tokenUser as any,
+        reason,
+        findApproversByStage: (stage: any, requesterDept = '') =>
+          findApproversByRole(stage.roleType || '', stage.stageName || '', requesterDept),
+      });
 
-      // Manually clean up all relations because some don't have onDelete: Cascade in schema
-      await prisma.notification.deleteMany({ where: { reservationId: id as string } });
-      await prisma.workflowStage.deleteMany({ where: { reservationId: id as string } });
-      await (prisma as any).resourceRequest.deleteMany({ where: { reservationId: id as string } });
-      await prisma.reservationPersonnel.deleteMany({ where: { reservationId: id as string } });
-      await prisma.payment.deleteMany({ where: { reservationId: id as string } });
-      
-      await prisma.reservation.delete({ where: { id: id as string } });
+      if (!result.ok) {
+        return res.status(result.status).json({ error: result.error });
+      }
 
-      return res.status(200).json({ success: true, message: 'Reservation cancelled' });
+      return res.status(200).json({
+        success: true,
+        message: 'Reservation cancelled',
+        reservation: result.reservation,
+      });
     } catch (error: any) {
       console.error('DELETE /api/bookings error:', error);
       return res.status(500).json({ error: 'Failed to cancel booking', details: String(error) });
@@ -406,10 +464,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // GET: fetch reservations where this user is the named adviser
     if (req.method === 'GET') {
       try {
+        await expireOverduePendingReservations(prisma);
         const { email } = req.query;
         if (!email) return res.status(400).json({ error: 'email required' });
         const reservations = await prisma.reservation.findMany({
           where: {
+            status: { notIn: ['expired', 'cancelled'] },
             OR: [
               { adviserEmail: String(email), adviserStatus: { in: ['pending', 'declined', 'endorsed'] } },
               { endorsedAdviserEmail: String(email), adviserStatus: 'endorsed' },
@@ -439,6 +499,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           include: { user: true, facility: true }
         });
         if (!reservation) return res.status(404).json({ error: 'Reservation not found' });
+        if (reservation.status === 'cancelled') {
+          return res.status(400).json({ error: 'This reservation was cancelled by the requester.' });
+        }
+        if (reservation.status === 'expired') {
+          return res.status(400).json({ error: 'This reservation has expired because its event date has already passed.' });
+        }
 
         let updateData: any = {};
         const notifs: any[] = [];
@@ -534,9 +600,16 @@ async function findApproversByRole(roleType: string, stageName: string, requeste
     return prisma.user.findMany({ where: { role: 'staff', subtype: 'venue_coordinator' } });
   }
 
-  // Stage 4: GBMO + Sports Development Office co-approval for Sports Palace only
+  // Stage 4: Sports Development Office (Staff) + optional GBMO co-approval for Sports Palace only
   if (roleType === 'sports-development-office' || name.includes('sports development office') || name.includes('sports palace co-approval')) {
-    return prisma.user.findMany({ where: { role: 'admin', subtype: { in: ['gbmo', 'sports_development_office'] } } });
+    return prisma.user.findMany({
+      where: {
+        OR: [
+          { role: 'staff', subtype: 'sports_development_office' },
+          ...(name.includes('gbmo') ? [{ role: 'admin', subtype: 'gbmo' }] : []),
+        ],
+      },
+    });
   }
 
   // Stage 4: Grounds and Buildings Superintendent (GBMO Admin)

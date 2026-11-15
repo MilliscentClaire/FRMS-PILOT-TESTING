@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { PageHeader } from "./PageHeader";
 import { fetchWithAuth } from "../lib/apiClient";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
@@ -241,15 +242,15 @@ export function AdviserDashboard({ currentUser }: AdviserDashboardProps) {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div>
-        <h2 className="text-2xl text-[#C41E3A] flex items-center gap-2 uppercase tracking-wider">
-          <UserCheck className="w-6 h-6" /> Adviser Confirmation Queue
-        </h2>
-        <p className="text-gray-500 mt-1 text-sm">
-          These are events where you have been named as the faculty adviser.
-          Your confirmation is required to endorse the activity.
-        </p>
-      </div>
+      <PageHeader
+        title={
+          <span className="inline-flex items-center gap-2">
+            <UserCheck className="w-5 h-5 sm:w-6 sm:h-6 text-[#C41E3A] shrink-0" />
+            Adviser Confirmation Queue
+          </span>
+        }
+        subtitle="These are events where you have been named as the faculty adviser. Your confirmation is required to endorse the activity."
+      />
 
       {/* Summary banner */}
       {pendingCount > 0 && (

@@ -15,27 +15,16 @@ export const VENUE_MAX_PAX: Record<string, number> = {
 
 export const COVERED_COURTS = ['Covered Court A', 'Covered Court B'];
 
-export const UNIVERSITY_BUILDINGS = [
-  'Main Building',
-  'Engineering Building',
-  'Arts & Sciences Building',
-  'Business Building',
-  'Nursing Building',
-  'Law Building',
-  'Graduate School Building',
-  'College of Education Building',
-  'Library',
-  'Administration Building',
-];
+export const UNIVERSITY_BUILDINGS: string[] = [];
 
 export const venueCategories = [
-  { value: 'sports',    label: 'Sports Facilities',  venues: ['Sports Palace'], singleSelect: true },
-  { value: 'court',     label: 'Covered Courts',      venues: ['Covered Court A', 'Covered Court B'], singleSelect: false },
-  { value: 'events',    label: 'Event Spaces',        venues: ['Chapel', 'Student Pavilion', 'Social Hall'], singleSelect: true },
-  { value: 'academic',  label: 'Academic Spaces',     venues: ['E-Library', 'Audio-Visual Room (AVR)', 'Dance Studio'], singleSelect: true },
+  { value: 'sports',    label: 'Sports Facilities',  venues: [], singleSelect: true },
+  { value: 'court',     label: 'Covered Courts',      venues: [], singleSelect: false },
+  { value: 'events',    label: 'Event Spaces',        venues: [], singleSelect: true },
+  { value: 'academic',  label: 'Academic Spaces',     venues: [], singleSelect: true },
   { value: 'classroom', label: 'Classroom',           venues: [], singleSelect: false },
   { value: 'lobby',     label: 'Lobby',               venues: [], singleSelect: false },
-  { value: 'grounds',   label: 'Grounds/Outdoor',     venues: UNIVERSITY_BUILDINGS, singleSelect: true },
+  { value: 'grounds',   label: 'Grounds/Outdoor',     venues: [], singleSelect: true },
 ];
 
 // ── Activity Types ────────────────────────────────────────────────────────────
@@ -117,6 +106,21 @@ export const specialServices = [
   { label: 'College Majorettes',                     value: 'college_majorettes' },
   { label: 'Van (to be approved by VPAAS)',          value: 'van_vpaas'         },
 ];
+
+export interface CatalogResourceItem {
+  id: string | number;
+  name: string;
+  category: string;
+  quantity: number;
+  usableQuantity?: number;
+  available?: number;
+  availableQuantity?: number;
+  rentalFee?: number | null;
+  managedBy?: string | null;
+  condition?: string | null;
+  location?: string | null;
+  notes?: string | null;
+}
 
 // ── Classroom room numbers (Buildings × Rooms) ───────────────────────────────
 export const CLASSROOM_BUILDINGS = UNIVERSITY_BUILDINGS;

@@ -49,8 +49,8 @@ export function SignIn({
 
     try {
       const payload = loginMode === "email" 
-        ? { email: username, password, role: selectedRole }
-        : { email: endorsementEmail.trim(), endorsementCode: endorsementCode.trim().toUpperCase() };
+        ? { email: username.trim().toLowerCase(), password, role: selectedRole }
+        : { email: endorsementEmail.trim().toLowerCase(), endorsementCode: endorsementCode.trim().toUpperCase() };
 
       const res = await fetch("/api/login", {
         method: "POST",
@@ -164,7 +164,11 @@ export function SignIn({
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     className="bg-zinc-50 border border-zinc-200 hover:border-zinc-300 h-10 rounded-lg w-full px-3 outline-none text-sm focus:bg-white focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all opacity-100 text-zinc-900"
-                    placeholder="your@unc.edu.ph"
+                    placeholder={
+                      selectedRole === "guest"
+                        ? "guest@example.com or external email"
+                        : "your@unc.edu.ph"
+                    }
                     required={loginMode === 'email'}
                   />
                 </div>
@@ -380,7 +384,7 @@ export function SignIn({
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
                   <div className="flex flex-col bg-zinc-50 px-3 py-2 rounded-lg">
-                    <span className="font-semibold">Dean (CS)</span>
+                    <span className="font-semibold">Dean (SCIS)</span>
                     <span>dean.cs@unc.edu.ph</span>
                   </div>
                   <div className="flex flex-col border border-zinc-100 px-3 py-2 rounded-lg">
@@ -552,6 +556,13 @@ export function SignIn({
                       <code className="text-rose-600 font-bold">staff123</code>
                     </span>
                   </div>
+                  <div className="flex justify-between px-3 py-2">
+                    <span className="font-semibold">Sports Dev. Office</span>
+                    <span>
+                      sportsdev@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">sports123</code>
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -566,13 +577,6 @@ export function SignIn({
                     <span>
                       admin.gbmo@unc.edu.ph /{" "}
                       <code className="text-rose-600 font-bold">admin123</code>
-                    </span>
-                  </div>
-                  <div className="flex justify-between px-3 py-2">
-                    <span className="font-semibold">Sports Development Office</span>
-                    <span>
-                      admin.sportsdev@unc.edu.ph /{" "}
-                      <code className="text-rose-600 font-bold">sports123</code>
                     </span>
                   </div>
                   <div className="flex justify-between px-3 py-2">

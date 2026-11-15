@@ -1,4 +1,5 @@
 import { fetchWithAuth } from "../lib/apiClient";
+import { PageHeader } from "./PageHeader";
 import { useState, useEffect } from "react";
 import {
   Card,
@@ -163,12 +164,10 @@ export function FacilityBlocking({ currentUser }: FacilityBlockingProps) {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-4">
-        <div>
-          <h2 className="text-2xl text-[#C41E3A]">Facility Date Blocking</h2>
-          <p className="text-gray-600 mt-1">
-            Block dates for maintenance, holidays, or special closures
-          </p>
-        </div>
+        <PageHeader
+          title="Facility Date Blocking"
+          subtitle="Block dates for maintenance, holidays, or special closures"
+        />
         <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
           <DialogTrigger asChild>
             <Button className="bg-[#C41E3A] hover:bg-[#A01830]">

@@ -1,7 +1,9 @@
-// api/equipment-requests.ts — LEGACY shim, now backed by ResourceRequest model
+// api/equipment-requests.ts — backed by ResourceRequest model
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { PrismaClient } from '@prisma/client';
 import { verifyToken } from '../lib/auth.js';
+import { expireOverduePendingReservations } from '../lib/expirationUtils.js';
+import { applyEquipmentRequestUpdate } from '../lib/resourceAvailabilityUtils.js';
 
 const prisma = new PrismaClient();
 
@@ -11,21 +13,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (req.method === 'GET') {
     try {
-      const { reservationId } = req.query;
-      const where = reservationId ? { reservationId: String(reservationId) } : {};
-      const requests = await (prisma as any).resourceRequest.findMany({
+      await expireOverduePendingReservations(prisma);
+      const { reservationId, category, status } = req.query;
+      const where: any = {};
+      if (reservationId) where.reservationId = String(reservationId);
+      if (status && status !== 'all') where.status = String(status);
+      if (category && category !== 'all') {
+        where.resource = { category: String(category) };
+      }
+
+      const requests = await prisma.resourceRequest.findMany({
         where,
-        include: { 
+        include: {
           resource: true,
           reservation: {
             include: { user: true, facility: true }
           }
-        }
+        },
+        orderBy: { id: 'desc' }
       });
       // Map 'resource' to 'equipment' for backward compatibility with the dashboard
-      const mappedRequests = requests.map((req: any) => ({
-        ...req,
-        equipment: req.resource
+      const mappedRequests = requests.map((reqItem: any) => ({
+        ...reqItem,
+        equipment: reqItem.resource
       }));
       return res.json(mappedRequests);
     } catch (error) {
@@ -36,12 +46,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method === 'PATCH') {
     try {
       const { id, status } = req.body;
-      if (!id) return res.status(400).json({ error: 'id is required' });
-      const updated = await (prisma as any).resourceRequest.update({
-        where: { id },
-        data: { status, updatedAt: new Date() }
+      const result = await applyEquipmentRequestUpdate(prisma, {
+        id,
+        status,
+        user: tokenUser as any,
       });
-      return res.json(updated);
+      if (result.error) {
+        return res.status(result.errorStatus || 400).json({ error: result.error });
+      }
+      return res.json(result.updated);
     } catch (error) {
       return res.status(500).json({ error: 'Failed to update resource request', details: String(error) });
     }
