@@ -8,6 +8,7 @@ import {
   formatResourceConflictMessage,
   validateResourceAvailability,
 } from '../lib/resourceAvailabilityUtils.js';
+import { computeStageTransitionsAfterApproval } from '../lib/paymentBillingUtils.js';
 
 const prisma = new PrismaClient();
 
@@ -89,12 +90,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     }
 
-    // VP LOCK: Block VP from approving if Stage 6 (accountant-revalidation) is not yet done
-    if (action === 'approve' && stage.roleType === 'vp-admin') {
+    // VP LOCK: Block VP from approving if Stage 6 (accountant-revalidation) or any earlier stage is not yet done
+    if (action === 'approve' && (stage.roleType === 'vp-admin' || stage.roleType === 'final-admin-final')) {
       const revalidationStage = allStages.find((s: any) => s.roleType === 'accountant-revalidation');
       if (revalidationStage && revalidationStage.status !== 'approved') {
         return res.status(400).json({
-          error: 'Cannot approve yet. The Financial Officer Re-Validation (Stage 6) must be completed first. The guest must submit their receipt and the accountant must verify it before VP can give final approval.'
+          error: 'Cannot approve yet. Accountant cross-reference re-validation must be completed after the client submits proof of payment before VPAA can give final approval.'
+        });
+      }
+      const unfinishedEarlier = allStages.filter(
+        (s: any) => s.id !== stageId && s.roleType !== 'vp-admin' && s.roleType !== 'final-admin-final' && s.status !== 'approved'
+      );
+      if (unfinishedEarlier.length > 0) {
+        return res.status(400).json({
+          error: `Cannot approve yet. Waiting for earlier stage(s) to finish: ${unfinishedEarlier.map((s: any) => s.stageName).join(', ')}`
         });
       }
     }
@@ -152,35 +161,61 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         data: { status: 'approved', comments, approvedAt: new Date() }
       });
 
+      // Mark Payment verified when Accountant approves cross-reference re-validation
+      if (stage.roleType === 'accountant-revalidation') {
+        const paymentRecord = await prisma.payment.findFirst({
+          where: { reservationId: reservation.id },
+          orderBy: { createdAt: 'desc' },
+        });
+        if (paymentRecord) {
+          await prisma.payment.update({
+            where: { id: paymentRecord.id },
+            data: {
+              paymentStatus: 'verified',
+              verifiedBy: req.body.userEmail || (tokenUser as any).email || 'Accountant',
+              verifiedAt: new Date(),
+              rejectionReason: null,
+            },
+          });
+        }
+      }
+
       // Refresh all stages to get the latest statuses
       const updatedStages = await prisma.workflowStage.findMany({
         where: { reservationId: reservation.id },
         orderBy: { stageOrder: 'asc' }
       });
 
-      // Find the first stage that is still 'waiting'
-      const nextStage = updatedStages.find((s: any) => s.status === 'waiting');
+      const { stagesToActivate, isFullyApproved } = computeStageTransitionsAfterApproval({
+        allStages: updatedStages,
+        approvedStageId: stageId,
+        approvedRoleType: stage.roleType,
+      });
 
-      if (nextStage) {
-        // Check if ALL stages before this nextStage are 'approved'
-        const previousStages = updatedStages.filter((s: any) => s.stageOrder < nextStage.stageOrder);
-        const allPreviousApproved = previousStages.every((s: any) => s.status === 'approved');
+      for (const nextStage of stagesToActivate) {
+        await prisma.workflowStage.update({
+          where: { id: nextStage.id },
+          data: { status: 'pending' }
+        });
 
-        if (allPreviousApproved) {
-          // Activate the next stage
-          await prisma.workflowStage.update({
-            where: { id: nextStage.id },
-            data: { status: 'pending' }
+        if (nextStage.roleType === 'client-receipt-submission') {
+          await prisma.notification.create({
+            data: {
+              type: 'payment',
+              title: 'Action Required: Submit Your Proof of Payment',
+              message: `The Accountant has finalized your billing for "${reservation.facility.name}" and approved your billing stage. Please pay at the University Cashier and upload your proof of payment in the Payments tab.`,
+              userId: reservation.userId,
+              reservationId: reservation.id
+            }
           });
-
-          // Notify the next approver
+        } else {
           const nextApprovers = await findApproversByStage(nextStage, requesterDept);
           for (const approver of nextApprovers) {
             await prisma.notification.create({
               data: {
                 type: 'pending',
                 title: 'Request Ready for Your Review',
-                message: `A reservation for "${reservation.facility.name}" by ${reservation.user.name} has passed initial approvals and now needs your review (Stage ${nextStage.stageOrder}: ${nextStage.stageName}).`,
+                message: `A reservation for "${reservation.facility.name}" by ${reservation.user.name} needs your review (Stage ${nextStage.stageOrder}: ${nextStage.stageName}).`,
                 userId: approver.id,
                 reservationId: reservation.id
               }
@@ -189,59 +224,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
       }
 
-      // Always notify the original requester about this specific approval
-      await prisma.notification.create({
-        data: {
-          type: 'approval',
-          title: `Approval Received`,
-          message: `Your reservation for "${reservation.facility.name}" has been approved by ${stage.stageName}.`,
-          userId: reservation.userId,
-          reservationId: reservation.id
-        }
-      });
-
-      // If accountant (Stage 4) just approved → auto-activate Stage 5 (client receipt submission)
-      // Stage 5 is system-gated: it goes straight to 'pending' but waits for the guest to upload via Payments tab
-      if (stage.roleType === 'accountant' && nextStage?.roleType === 'client-receipt-submission') {
-        // Already activated above. Notify the guest to submit their receipt.
-        const guestUser = reservation.user;
-        await prisma.notification.create({
-          data: {
-            type: 'payment',
-            title: '📋 Action Required: Submit Your Receipt Copy',
-            message: `The Chief Financial Officer has recorded your initial payment for "${reservation.facility.name}". Please now go to your Payment Records tab and submit your copy of the Official Receipt to complete the verification process.`,
-            userId: guestUser.id,
-            reservationId: reservation.id
-          }
-        });
-      } else if (stage.roleType === 'accountant-revalidation') {
-        // Stage 6 just approved → notify guest of full clearance (VP next)
+      if (stage.roleType === 'accountant-revalidation') {
         await prisma.notification.create({
           data: {
             type: 'approval',
-            title: '✅ Receipt Verified — Pending VP Final Approval',
-            message: `The Financial Officer has confirmed your submitted receipt for "${reservation.facility.name}" matches the cashier record. Your reservation is now pending final VP confirmation.`,
+            title: 'Payment Proof Verified — Forwarded to VPAA',
+            message: `The Accountant has cross-referenced and verified your submitted receipt for "${reservation.facility.name}" against the issued invoice. Your reservation is now forwarded to VPAA for final confirmation.`,
             userId: reservation.userId,
             reservationId: reservation.id
           }
         });
-      } else if (stage.roleType === 'final-admin' && nextStage?.roleType === 'accountant') {
-        // Initial GBMO check approved → send Invoice to guest
+      } else if (stagesToActivate.every((s: any) => s.roleType !== 'client-receipt-submission')) {
         await prisma.notification.create({
           data: {
-            type: 'payment',
-            title: '🧾 Invoice Ready for Payment',
-            message: `Your reservation at "${reservation.facility.name}" has passed initial checks. Please proceed to the University Cashier to settle your manual payment. ${comments ? 'Note: ' + comments : ''}`,
+            type: 'approval',
+            title: 'Approval Received',
+            message: `Your reservation for "${reservation.facility.name}" has been approved by ${stage.stageName}.`,
             userId: reservation.userId,
             reservationId: reservation.id
           }
         });
       }
 
-      // Check if this was the last pending stage and there are no waiting stages left
-      const anyStillPendingOrWaiting = updatedStages.some((s: any) => s.status === 'pending' || s.status === 'waiting');
-      
-      if (!anyStillPendingOrWaiting) {
+      if (isFullyApproved) {
         // This was the last stage — mark reservation as fully approved!
         await prisma.reservation.update({
           where: { id: reservation.id },

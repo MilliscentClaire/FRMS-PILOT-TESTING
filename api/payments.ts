@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { PrismaClient } from '@prisma/client';
 import { verifyToken } from '../lib/auth.js';
+import { computeStageTransitionsAfterApproval, serializePaymentNotes } from '../lib/paymentBillingUtils.js';
 
 const prisma = new PrismaClient();
 
@@ -31,7 +32,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (req.method === 'POST') {
     try {
-      const { reservationId, amountDue, notes, id, action, rejectionReason, verifiedBy, performedBy } = req.body;
+      const {
+        reservationId,
+        amountDue,
+        notes,
+        orNumber,
+        items,
+        issuedBy,
+        accountantNotes,
+        paymentDeadlineHours = 48,
+        skipNotification = false,
+        id,
+        action,
+        rejectionReason,
+        verifiedBy,
+        performedBy,
+      } = req.body;
       
       // Handle /api/payments/verify logic
       if (id && action) {
@@ -39,7 +55,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           where: { id },
           include: {
             reservation: {
-              include: { user: true, facility: true }
+              include: {
+                user: true,
+                facility: true,
+                workflowStages: { orderBy: { stageOrder: 'asc' } },
+              }
             }
           }
         });
@@ -56,84 +76,91 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           },
         });
 
-        // SRS 3.1.6: Change reservation status from 'approved' → 'confirmed' when verified
+        const stages = payment.reservation?.workflowStages || [];
+        const stage5 = stages.find((s: any) => s.roleType === 'client-receipt-submission');
+        const stage6 = stages.find((s: any) => s.roleType === 'accountant-revalidation');
+
         if (action === 'verified') {
-          await prisma.reservation.update({
-            where: { id: payment.reservationId },
-            data: { status: 'confirmed' },
-          });
-
-          // AUTO-ADVANCE WORKFLOW: If the accountant verifies the payment,
-          // it means Stage 6 (accountant-revalidation) is completed!
-          const stages = await prisma.workflowStage.findMany({
-            where: { reservationId: payment.reservationId },
-            orderBy: { stageOrder: 'asc' }
-          });
-          
-          const stage6 = stages.find((s: any) => s.roleType === 'accountant-revalidation');
-          const stage7 = stages.find((s: any) => s.roleType === 'vp-admin');
-
-          if (stage6 && stage6.status === 'pending') {
+          if (stage6 && stage6.status !== 'approved') {
             await prisma.workflowStage.update({
               where: { id: stage6.id },
-              data: { status: 'approved', comments: 'Payment verified and confirmed in Payments tab.', approvedAt: new Date() }
+              data: {
+                status: 'approved',
+                comments: 'Proof of payment cross-referenced against invoice and verified.',
+                approvedAt: new Date(),
+              }
             });
           }
-          if (stage7 && stage7.status === 'waiting') {
+
+          const refreshedStages = await prisma.workflowStage.findMany({
+            where: { reservationId: payment.reservationId },
+            orderBy: { stageOrder: 'asc' },
+          });
+          const { stagesToActivate, isFullyApproved } = computeStageTransitionsAfterApproval({
+            allStages: refreshedStages,
+            approvedStageId: stage6?.id || '',
+            approvedRoleType: 'accountant-revalidation',
+          });
+
+          for (const nextStage of stagesToActivate) {
             await prisma.workflowStage.update({
-              where: { id: stage7.id },
-              data: { status: 'pending' }
+              where: { id: nextStage.id },
+              data: { status: 'pending' },
             });
-            
-            // Notify the VP
-            const vpUsers = await prisma.user.findMany({ where: { role: 'admin' } });
+            const vpUsers = await prisma.user.findMany({
+              where: { role: 'admin', subtype: 'vp_administration' },
+            });
             for (const vp of vpUsers) {
-              if (vp.email === 'admin.vp@unc.edu.ph' || vp.name.includes('VP')) {
-                await prisma.notification.create({
-                  data: {
-                    type: 'pending',
-                    title: 'Final Confirmation Required',
-                    message: `The payment for "${payment.reservation?.facility?.name}" has been verified. Final confirmation is now required.`,
-                    userId: vp.id,
-                    reservationId: payment.reservationId
-                  }
-                });
-              }
+              await prisma.notification.create({
+                data: {
+                  type: 'pending',
+                  title: 'Final Approval Required (VPAA)',
+                  message: `The payment proof for "${payment.reservation?.facility?.name}" has been verified by the Accountant. Final VPAA approval is now required.`,
+                  userId: vp.id,
+                  reservationId: payment.reservationId,
+                },
+              });
             }
           }
-        } else if (action === 'rejected') {
-          // If rejected, reset workflow stages back to client submission
-          const stages = await prisma.workflowStage.findMany({
-            where: { reservationId: payment.reservationId },
-            orderBy: { stageOrder: 'asc' }
-          });
-          
-          const stage5 = stages.find((s: any) => s.roleType === 'client-receipt-submission');
-          const stage6 = stages.find((s: any) => s.roleType === 'accountant-revalidation');
 
+          if (isFullyApproved) {
+            await prisma.reservation.update({
+              where: { id: payment.reservationId },
+              data: { status: 'confirmed' },
+            });
+          }
+        } else if (action === 'rejected') {
           if (stage5) {
             await prisma.workflowStage.update({
               where: { id: stage5.id },
-              data: { status: 'pending', comments: `Receipt rejected: ${rejectionReason}. Please resubmit.` }
+              data: {
+                status: 'pending',
+                comments: `Proof of payment mismatch/rejected: ${rejectionReason || 'Please resubmit valid receipt'}.`,
+                approvedAt: null,
+              }
             });
           }
           if (stage6) {
             await prisma.workflowStage.update({
               where: { id: stage6.id },
-              data: { status: 'waiting', comments: 'Waiting for client to resubmit receipt.' }
+              data: {
+                status: 'waiting',
+                comments: 'Waiting for client to resubmit corrected proof of payment.',
+                approvedAt: null,
+              }
             });
           }
         }
 
-        // SRS 4.1.3: Notify client of verification result
+        // Notify client of verification result
         const notifMessage = action === 'verified'
-          ? `Your payment for "${payment.reservation?.facility?.name}" has been verified by ${verifiedBy}. Your reservation is now CONFIRMED. 🎉`
-          : `Your payment proof for "${payment.reservation?.facility?.name}" was rejected. Reason: ${rejectionReason}. Please resubmit.`;
+          ? `Your proof of payment for "${payment.reservation?.facility?.name}" has been verified by ${verifiedBy || 'Accountant'} and forwarded to VPAA for final approval.`
+          : `Your payment proof for "${payment.reservation?.facility?.name}" was flagged for resubmission. Reason: ${rejectionReason}. Please upload an updated receipt.`;
 
         await prisma.notification.create({
           data: {
             type: 'payment',
-            title: action === 'verified' ? 'Payment Verified — Booking Confirmed!' : 'Payment Rejected — Action Required',
+            title: action === 'verified' ? 'Payment Proof Verified — Forwarded to VPAA' : 'Payment Proof Returned — Resubmission Required',
             message: notifMessage,
             userId: payment.reservation!.userId,
             reservationId: payment.reservationId,
@@ -160,22 +187,77 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.json(updatedPayment);
       }
 
-      // Handle standard /api/payments (Create Payment)
+      // Handle Create/Update Accountant Billing Record
       if (!reservationId || amountDue === undefined) {
         return res.status(400).json({ error: 'reservationId and amountDue required' });
       }
-      const payment = await prisma.payment.create({
-        data: { reservationId, amountDue: parseFloat(amountDue), notes },
-        include: {
-          reservation: {
-            include: {
-              user: { select: { name: true, email: true } },
-              facility: { select: { name: true } },
-            },
-          },
-        },
+      const paymentDeadline = new Date();
+      paymentDeadline.setHours(paymentDeadline.getHours() + paymentDeadlineHours);
+
+      const serializedNotes = Array.isArray(items)
+        ? serializePaymentNotes({
+            invoiceOrNumber: orNumber || '',
+            issuedBy: issuedBy || '',
+            items,
+            accountantNotes: accountantNotes || '',
+          })
+        : (notes || null);
+
+      const existing = await prisma.payment.findFirst({
+        where: { reservationId },
+        orderBy: { createdAt: 'desc' },
       });
-      return res.status(201).json(payment);
+      const paymentData: any = {
+        amountDue: parseFloat(amountDue),
+        amountPaid: existing ? existing.amountPaid : 0,
+        paymentStatus: existing && existing.paymentStatus === 'verified' ? 'verified' : 'unpaid',
+        orNumber: orNumber !== undefined ? (String(orNumber).trim() || null) : existing?.orNumber || null,
+        notes: serializedNotes,
+        paymentDeadline,
+      };
+      const payment = existing
+        ? await prisma.payment.update({
+            where: { id: existing.id },
+            data: paymentData,
+            include: {
+              reservation: {
+                include: {
+                  user: { select: { name: true, email: true } },
+                  facility: { select: { name: true } },
+                },
+              },
+            },
+          })
+        : await prisma.payment.create({
+            data: { reservationId, ...paymentData },
+            include: {
+              reservation: {
+                include: {
+                  user: { select: { name: true, email: true } },
+                  facility: { select: { name: true } },
+                },
+              },
+            },
+          });
+
+      if (!skipNotification) {
+        const reservation = await prisma.reservation.findUnique({
+          where: { id: reservationId },
+          include: { user: true, facility: true },
+        });
+        if (reservation) {
+          await prisma.notification.create({
+            data: {
+              type: 'payment',
+              title: 'Billing Invoice Ready — Submit Proof of Payment',
+              message: `Your billing for "${reservation.facility.name}" (${orNumber ? `Ref/OR#: ${orNumber}, ` : ''}Amount Due: ₱${parseFloat(amountDue).toFixed(2)}) has been prepared by the Accountant. Please settle payment at the University Cashier and upload your receipt.`,
+              userId: reservation.userId,
+              reservationId: reservation.id,
+            },
+          });
+        }
+      }
+      return res.status(existing ? 200 : 201).json(payment);
     } catch (error) {
       return res.status(500).json({ error: 'Failed to handle POST request' });
     }
@@ -183,14 +265,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (req.method === 'PATCH') {
     try {
-      const { id, amountPaid, paymentMethod, paymentStatus, orNumber, paymentDate, verifiedBy, notes } = req.body;
+      const { id, amountPaid, amountDue, paymentMethod, paymentStatus, orNumber, paymentDate, receiptPhotoUrl, verifiedBy, notes } = req.body;
       if (!id) return res.status(400).json({ error: 'Payment ID required' });
       
       const updateData: any = {};
       if (amountPaid !== undefined) updateData.amountPaid = parseFloat(amountPaid);
+      if (amountDue !== undefined) updateData.amountDue = parseFloat(amountDue);
       if (paymentMethod) updateData.paymentMethod = paymentMethod;
       if (paymentStatus) updateData.paymentStatus = paymentStatus;
-      if (orNumber) updateData.orNumber = orNumber;
+      if (orNumber !== undefined) updateData.orNumber = orNumber;
+      if (receiptPhotoUrl !== undefined) updateData.receiptPhotoUrl = receiptPhotoUrl;
       if (notes !== undefined) updateData.notes = notes;
       if (paymentDate) updateData.paymentDate = new Date(paymentDate);
       if (verifiedBy) {
@@ -212,39 +296,39 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         },
       });
 
-      // AUTO-ADVANCE WORKFLOW: If guest just submitted their receipt proof,
-      // auto-approve Stage 5 (client-receipt-submission) and activate Stage 6 (accountant-revalidation)
+      // Auto-approve Client Proof of Payment stage & activate Accountant Re-Validation stage
       if (updateData.paymentStatus === 'pending_verification' && payment.reservation) {
         const stages = (payment.reservation as any).workflowStages || [];
         const stage5 = stages.find((s: any) => s.roleType === 'client-receipt-submission');
         const stage6 = stages.find((s: any) => s.roleType === 'accountant-revalidation');
 
-        if (stage5 && stage5.status === 'pending') {
-          // Mark Stage 5 as approved (system-gated)
+        if (stage5 && stage5.status !== 'approved') {
           await prisma.workflowStage.update({
             where: { id: stage5.id },
-            data: { status: 'approved', comments: 'Receipt submitted by client.', approvedAt: new Date() }
+            data: {
+              status: 'approved',
+              comments: `Proof of payment submitted by client (OR#: ${orNumber || 'N/A'}, Amount: ₱${amountPaid ?? '0'}).`,
+              approvedAt: new Date()
+            }
           });
         }
         if (stage6 && stage6.status === 'waiting') {
-          // Activate Stage 6 for the accountant
           await prisma.workflowStage.update({
             where: { id: stage6.id },
             data: { status: 'pending' }
           });
-          // Notify all accountant staff to re-validate
-          const accountants = await prisma.user.findMany({ where: { role: 'staff', subtype: 'accountant' } });
-          for (const acc of accountants) {
-            await prisma.notification.create({
-              data: {
-                type: 'pending',
-                title: '📊 Receipt Re-Validation Required',
-                message: `The guest for "${(payment.reservation as any).facility?.name}" has submitted their copy of the Official Receipt. Please go to Approval Management to cross-check and validate it against the cashier ledger.`,
-                userId: acc.id,
-                reservationId: payment.reservationId
-              }
-            });
-          }
+        }
+        const accountants = await prisma.user.findMany({ where: { role: 'staff', subtype: 'accountant' } });
+        for (const acc of accountants) {
+          await prisma.notification.create({
+            data: {
+              type: 'payment',
+              title: 'Proof of Payment Ready for Cross-Reference',
+              message: `${(payment.reservation as any).user?.name || 'Client'} submitted proof of payment for "${(payment.reservation as any).facility?.name}" (OR#: ${orNumber || 'N/A'}). Please cross-reference against your issued invoice in Approval Management.`,
+              userId: acc.id,
+              reservationId: payment.reservationId
+            }
+          });
         }
       }
 

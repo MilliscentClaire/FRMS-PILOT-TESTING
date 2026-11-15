@@ -70,21 +70,22 @@ export function ProgressTracker({
     }
   };
 
-  const getStatusLabel = (status: string) => {
+  const getStatusLabel = (status: string, roleType?: string) => {
     switch (status) {
-      case "approved": return "Approved ✓";
+      case "approved":
+        return roleType === "client-receipt-submission" ? "Submitted & Checked ✓" : "Approved ✓";
       case "rejected": return "Rejected ✗";
       case "cancelled": return "Cancelled by User";
       case "expired": return "Expired";
-      case "pending": return "Awaiting Action";
+      case "pending":
+        return roleType === "client-receipt-submission" ? "Action Required (Upload Proof)" : "Awaiting Action";
       case "waiting": return "Not Yet Active";
       default: return "Waiting";
     }
   };
 
-  // Identify which stages are "parallel" (same-group before VP/accountant)
-  // VP and accountant-revalidation are always terminal sequential stages
-  const terminalRoles = new Set(["vp-admin", "accountant-revalidation", "client-receipt-submission", "accountant"]);
+  // Identify which stages are "parallel" (initial operational reviewers) vs billing/sequential stages
+  const terminalRoles = new Set(["final-admin", "final-admin-final", "vp-admin", "accountant-revalidation", "client-receipt-submission", "accountant"]);
   const parallelStages = stages.filter((s) => !terminalRoles.has(s.roleType || ""));
   const terminalStagesList = stages.filter((s) => terminalRoles.has(s.roleType || ""));
 
@@ -186,7 +187,7 @@ export function ProgressTracker({
                     {stage.stageName}
                   </span>
                   <span className={`text-[10px] px-1.5 py-0.5 rounded ${getStatusBadgeClass(stage.status)}`}>
-                    {getStatusLabel(stage.status)}
+                    {getStatusLabel(stage.status, stage.roleType)}
                   </span>
                   {stage.approvedAt && stage.status === "approved" && (
                     <span className="text-[10px] text-gray-400 hidden lg:inline">
@@ -241,7 +242,7 @@ export function ProgressTracker({
                     {stage.stageName}
                   </span>
                   <span className={`text-[10px] px-1.5 py-0.5 rounded ${getStatusBadgeClass(stage.status)}`}>
-                    {getStatusLabel(stage.status)}
+                    {getStatusLabel(stage.status, stage.roleType)}
                   </span>
                   {stage.approvedAt && stage.status === "approved" && (
                     <span className="text-[10px] text-gray-400 hidden lg:inline">
@@ -287,7 +288,7 @@ export function ProgressTracker({
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-sm font-medium text-gray-800">{stage.stageName}</span>
                     <span className={`text-xs px-2 py-0.5 rounded ${getStatusBadgeClass(stage.status)}`}>
-                      {getStatusLabel(stage.status)}
+                      {getStatusLabel(stage.status, stage.roleType)}
                     </span>
                   </div>
                   {stage.approvedAt && (
@@ -323,7 +324,7 @@ export function ProgressTracker({
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-sm font-medium text-gray-800">{stage.stageName}</span>
                     <span className={`text-xs px-2 py-0.5 rounded ${getStatusBadgeClass(stage.status)}`}>
-                      {getStatusLabel(stage.status)}
+                      {getStatusLabel(stage.status, stage.roleType)}
                     </span>
                   </div>
                   {stage.approvedAt && (

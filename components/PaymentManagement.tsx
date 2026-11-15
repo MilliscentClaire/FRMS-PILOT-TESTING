@@ -1,5 +1,6 @@
 import { fetchWithAuth } from "../lib/apiClient";
 import { PageHeader } from "./PageHeader";
+import { parsePaymentMetadata, evaluateCrossReferenceMatch } from "../lib/paymentBillingUtils";
 import { useState, useEffect, type ReactNode } from "react";
 import {
   Card,
@@ -128,6 +129,7 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
     currentUser.role === "faculty";
 
   const [payments, setPayments] = useState<PaymentEntry[]>([]);
+  const [pendingBillingReservations, setPendingBillingReservations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
 
@@ -150,8 +152,25 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
       const url = isClient
         ? `/api/payments?userEmail=${currentUser.email}`
         : "/api/payments";
-      const res = await fetchWithAuth(url);
-      if (res.ok) setPayments(await res.json());
+      const [payRes, bookingsRes] = await Promise.all([
+        fetchWithAuth(url),
+        isClient ? fetchWithAuth("/api/bookings") : Promise.resolve(null),
+      ]);
+      const payData: PaymentEntry[] = payRes.ok ? await payRes.json() : [];
+      if (payRes.ok) setPayments(payData);
+
+      if (isClient && bookingsRes && bookingsRes.ok) {
+        const allBookings = await bookingsRes.json();
+        const paymentResIds = new Set(payData.map((p) => p.reservationId));
+        const awaiting = (Array.isArray(allBookings) ? allBookings : []).filter(
+          (b: any) =>
+            b.user?.email === currentUser.email &&
+            b.status === "pending" &&
+            !paymentResIds.has(b.id) &&
+            b.workflowStages?.some((s: any) => s.roleType === "accountant"),
+        );
+        setPendingBillingReservations(awaiting);
+      }
     } catch (e) {
       console.error(e);
     } finally {
@@ -384,9 +403,43 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
         </div>
       )}
 
+      {/* Pending Billing Requests (Awaiting Accountant OR & Equipment Pricing) */}
+      {isClient && pendingBillingReservations.length > 0 && (
+        <div className="space-y-3">
+          {pendingBillingReservations.map((resItem: any) => (
+            <Card key={resItem.id} className="border-amber-200 bg-amber-50/50">
+              <CardContent className="pt-4 space-y-2">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-gray-800">{resItem.purpose || "—"}</p>
+                    <p className="text-sm text-gray-600">
+                      {resItem.facility?.name} ·{" "}
+                      {resItem.timeStart
+                        ? new Date(resItem.timeStart).toLocaleDateString("en-PH", {
+                            year: "numeric",
+                            month: "short",
+                            day: "numeric",
+                          })
+                        : "—"}
+                    </p>
+                  </div>
+                  <Badge className="bg-amber-500 text-white text-xs flex items-center w-fit">
+                    <Clock className="w-3 h-3 mr-1" />
+                    Pending Accountant Billing
+                  </Badge>
+                </div>
+                <p className="text-xs text-amber-900 bg-amber-100/80 border border-amber-200 rounded px-3 py-2">
+                  Your reservation request has been forwarded to the Accountant. Once the Accountant inputs the OR Number and equipment pricing and approves the billing stage, your invoice will appear here so you can pay at the cashier and upload proof of payment.
+                </p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
       {/* Payment List */}
       <div className="space-y-4">
-        {filtered.length === 0 ? (
+        {filtered.length === 0 && (!isClient || pendingBillingReservations.length === 0) ? (
           <Card>
             <CardContent className="py-12 text-center text-gray-500">
               <DollarSign className="w-10 h-10 mx-auto mb-3 opacity-30" />
@@ -485,29 +538,53 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
                     </div>
                   </div>
 
-                  {/* Itemized Fee Breakdown (if auto-generated from resource fees) */}
-                  {p.notes && (() => {
-                    try {
-                      const items: { name: string; qty: number; fee: number }[] = JSON.parse(p.notes);
-                      if (!Array.isArray(items) || items.length === 0) return null;
-                      return (
-                        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-sm">
-                          <p className="font-semibold text-emerald-800 text-xs mb-2">📋 Itemized Breakdown</p>
-                          <div className="space-y-1">
-                            {items.map((item, i) => (
-                              <div key={i} className="flex justify-between text-emerald-700">
-                                <span>{item.name} × {item.qty}</span>
-                                <span className="font-medium">₱{(item.fee * item.qty).toLocaleString('en-PH', { minimumFractionDigits: 2 })}</span>
-                              </div>
-                            ))}
-                          </div>
-                          <div className="flex justify-between mt-2 pt-2 border-t border-emerald-300 font-bold text-emerald-900 text-xs">
-                            <span>Total</span>
-                            <span>₱{items.reduce((s, i) => s + i.fee * i.qty, 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}</span>
-                          </div>
+                  {/* Itemized Fee Breakdown (Accountant Pricing + Multiplier) */}
+                  {(() => {
+                    const meta = parsePaymentMetadata(p);
+                    if (meta.items.length === 0 && !meta.invoiceOrNumber && !meta.accountantNotes) {
+                      return null;
+                    }
+                    return (
+                      <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-sm space-y-2">
+                        <div className="flex items-center justify-between flex-wrap gap-2">
+                          <p className="font-semibold text-emerald-800 text-xs">
+                            Itemized Billing Breakdown (Accountant Assessment)
+                          </p>
+                          {meta.invoiceOrNumber && (
+                            <span className="text-xs font-medium text-emerald-900">
+                              Issued OR / Ref#: <strong>{meta.invoiceOrNumber}</strong>
+                            </span>
+                          )}
                         </div>
-                      );
-                    } catch { return null; }
+                        {meta.items.length > 0 && (
+                          <>
+                            <div className="space-y-1">
+                              {meta.items.map((item, i) => (
+                                <div key={item.id || i} className="flex justify-between text-emerald-800 text-xs">
+                                  <span>
+                                    {item.name} × {item.qty} (@ ₱{item.unitPrice.toLocaleString("en-PH", { minimumFractionDigits: 2 })})
+                                  </span>
+                                  <span className="font-medium">
+                                    ₱{(item.unitPrice * item.qty).toLocaleString("en-PH", { minimumFractionDigits: 2 })}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                            <div className="flex justify-between pt-2 border-t border-emerald-300 font-bold text-emerald-900 text-xs">
+                              <span>Total Amount Due</span>
+                              <span>
+                                ₱{p.amountDue.toLocaleString("en-PH", { minimumFractionDigits: 2 })}
+                              </span>
+                            </div>
+                          </>
+                        )}
+                        {meta.accountantNotes && (
+                          <p className="text-xs text-emerald-800 pt-1">
+                            <strong>Accountant Note:</strong> {meta.accountantNotes}
+                          </p>
+                        )}
+                      </div>
+                    );
                   })()}
 
                   {/* Receipt preview */}
@@ -560,7 +637,7 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
                           className="bg-[#C41E3A] hover:bg-[#A01830]"
                           onClick={() => {
                             setSelectedPayment(p);
-                            setOrNumber(p.orNumber || "");
+                            setOrNumber(p.receiptPhotoUrl ? p.orNumber || "" : "");
                             setPaymentDate(
                               p.paymentDate ? p.paymentDate.split("T")[0] : "",
                             );
@@ -748,7 +825,9 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
               3.1.5–3.1.6)
             </DialogDescription>
           </DialogHeader>
-          {selectedPayment && (
+          {selectedPayment && (() => {
+            const xref = evaluateCrossReferenceMatch(selectedPayment);
+            return (
             <div className="space-y-4 py-2">
               <div className="p-3 bg-gray-50 rounded-lg text-sm space-y-1">
                 <div className="flex justify-between">
@@ -762,6 +841,12 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
                   <span>{selectedPayment.reservation?.facility?.name}</span>
                 </div>
                 <div className="flex justify-between">
+                  <span className="text-gray-500">Accountant Issued OR#:</span>
+                  <span className="font-semibold">
+                    {xref.invoiceOrNumber || "—"}
+                  </span>
+                </div>
+                <div className="flex justify-between">
                   <span className="text-gray-500">Amount Due:</span>
                   <span className="font-semibold">
                     ₱
@@ -771,8 +856,8 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-500">OR Number:</span>
-                  <span className="font-semibold text-blue-700">
+                  <span className="text-gray-500">Client Submitted OR#:</span>
+                  <span className={`font-semibold ${xref.orMatches ? "text-green-700" : "text-blue-700"}`}>
                     {selectedPayment.orNumber || "—"}
                   </span>
                 </div>
@@ -822,7 +907,8 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
                 />
               </div>
             </div>
-          )}
+            );
+          })()}
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setVerifyOpen(false)}>
               Cancel

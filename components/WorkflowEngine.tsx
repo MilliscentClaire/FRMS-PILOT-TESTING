@@ -264,18 +264,18 @@ export class WorkflowEngine {
       },
       {
         roleType: "accountant",
-        stageName: "Chief Financial Officer (Records Initial Receipt)",
+        stageName: "Accountant / CFO (Billing & OR Input)",
         approver: {
           id: "accountant",
           name: "Sheryl M. Bascuña",
-          role: "Chief Financial Officer",
+          role: "Accountant / Chief Financial Officer",
           email: "accountant@unc.edu.ph",
         },
         priority: 3,
       },
       {
         roleType: "client-receipt-submission",
-        stageName: "Client Receipt Submission",
+        stageName: "Client Proof of Payment Submission",
         approver: {
           id: "client",
           name: "Client User",
@@ -286,11 +286,11 @@ export class WorkflowEngine {
       },
       {
         roleType: "accountant-revalidation",
-        stageName: "Financial Officer Re-Validation",
+        stageName: "Accountant Re-Validation (Cross-Reference Proof)",
         approver: {
           id: "accountant",
           name: "Sheryl M. Bascuña",
-          role: "Chief Financial Officer",
+          role: "Accountant / Chief Financial Officer",
           email: "accountant@unc.edu.ph",
         },
         priority: 5,

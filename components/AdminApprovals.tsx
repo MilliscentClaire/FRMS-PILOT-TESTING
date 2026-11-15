@@ -40,6 +40,13 @@ import {
 import { toast } from "sonner";
 import { ProgressTracker } from "./ProgressTracker";
 import { RequestDetailsDialog } from "./RequestDetailsDialog";
+import {
+  buildInitialInvoiceItems,
+  calculateInvoiceTotal,
+  evaluateCrossReferenceMatch,
+  parsePaymentMetadata,
+  type InvoiceLineItem,
+} from "../lib/paymentBillingUtils";
 import type { User as UserType, FacilityRequest } from "../App";
 
 const parseArrayField = (field: any) => {
@@ -74,14 +81,52 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
   >(null);
   const [adviserProceedReason, setAdviserProceedReason] = useState("");
   const [adviserProceedSaving, setAdviserProceedSaving] = useState(false);
-  // Accountant payment fields
-  const [paymentOrNumber, setPaymentOrNumber] = useState("");
-  const [paymentAmountPaid, setPaymentAmountPaid] = useState("");
-  const [paymentDate, setPaymentDate] = useState("");
-  // Invoice items for Final Admin Initial Check
-  const [invoiceItems, setInvoiceItems] = useState<
-    { desc: string; amount: number; multiplier: number }[]
-  >([{ desc: "Facility Rental Fee", amount: 0, multiplier: 1 }]);
+  // Accountant manual billing & OR state keyed by reservation ID (shared between tab inline form & dialog)
+  const [draftBillingByRequest, setDraftBillingByRequest] = useState<
+    Record<string, { orNumber: string; items: InvoiceLineItem[]; notes: string }>
+  >({});
+  const [showMismatchDialog, setShowMismatchDialog] = useState(false);
+  const [mismatchReason, setMismatchReason] = useState("");
+  const [mismatchSaving, setMismatchSaving] = useState(false);
+
+  const buildDefaultBillingDraft = (request: any) => {
+    const existingPayment = request?.payments?.[0];
+    if (existingPayment) {
+      const meta = parsePaymentMetadata(existingPayment);
+      return {
+        orNumber: meta.invoiceOrNumber || existingPayment.orNumber || "",
+        items:
+          meta.items.length > 0
+            ? meta.items
+            : buildInitialInvoiceItems(request),
+        notes: meta.accountantNotes || "",
+      };
+    }
+    return {
+      orNumber: "",
+      items: buildInitialInvoiceItems(request),
+      notes: "",
+    };
+  };
+
+  const getDraftBilling = (request: any) => {
+    if (!request?.id) return { orNumber: "", items: [], notes: "" };
+    return draftBillingByRequest[request.id] || buildDefaultBillingDraft(request);
+  };
+
+  const updateDraftBilling = (
+    request: any,
+    updater: (prev: { orNumber: string; items: InvoiceLineItem[]; notes: string }) => {
+      orNumber: string;
+      items: InvoiceLineItem[];
+      notes: string;
+    },
+  ) => {
+    setDraftBillingByRequest((prev) => {
+      const current = prev[request.id] || buildDefaultBillingDraft(request);
+      return { ...prev, [request.id]: updater(current) };
+    });
+  };
 
   const fetchBookings = async () => {
     try {
@@ -245,20 +290,12 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
   const handleApprove = (request: any) => {
     setSelectedRequest(request);
     setApprovalComments("");
-    let days = 1;
-    try {
-      if (request.dates) {
-        const parsed = JSON.parse(request.dates);
-        if (Array.isArray(parsed) && parsed.length > 0) days = parsed.length;
-      }
-    } catch (e) {}
-    setInvoiceItems([
-      {
-        desc: "Facility Rental Fee",
-        amount: request.facility?.rentalFee || 0,
-        multiplier: days,
-      },
-    ]);
+    if (isAccountantStaff && !draftBillingByRequest[request.id]) {
+      setDraftBillingByRequest((prev) => ({
+        ...prev,
+        [request.id]: buildDefaultBillingDraft(request),
+      }));
+    }
     setShowApproveDialog(true);
   };
 
@@ -268,69 +305,97 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
     setShowRejectDialog(true);
   };
 
+  const handleFlagMismatch = (request: any) => {
+    setSelectedRequest(request);
+    setMismatchReason("");
+    setShowMismatchDialog(true);
+  };
+
+  const confirmMismatch = async () => {
+    const payment = selectedRequest?.payments?.[0];
+    if (!payment || !mismatchReason.trim()) {
+      toast.error("Please enter the reason why the proof of payment did not match.");
+      return;
+    }
+    setMismatchSaving(true);
+    try {
+      const res = await fetchWithAuth("/api/payments/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: payment.id,
+          action: "rejected",
+          rejectionReason: mismatchReason.trim(),
+          verifiedBy: currentUser.name,
+          performedBy: currentUser.email,
+        }),
+      });
+      if (res.ok) {
+        toast.success("Client notified to resubmit corrected proof of payment.");
+        setShowMismatchDialog(false);
+        setSelectedRequest(null);
+        fetchBookings();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || "Failed to flag mismatch");
+      }
+    } catch {
+      toast.error("Network error");
+    } finally {
+      setMismatchSaving(false);
+    }
+  };
+
   const confirmApprove = async () => {
     if (!selectedRequest) return;
     const stage = getMyStage(selectedRequest);
     if (!stage) return;
 
-    const pendingStage = selectedRequest.workflowStages?.find(
-      (s: any) => s.status === "pending",
-    );
-    const hasAccountantStage = selectedRequest.workflowStages?.some(
-      (s: any) => s.roleType === "accountant",
-    );
-    const isInitialAdminCheck =
-      isGBMO && hasAccountantStage && pendingStage?.roleType === "final-admin";
-    const invoiceTotal = invoiceItems.reduce(
-      (sum, item) => sum + item.amount * (item.multiplier || 1),
-      0,
-    );
+    const billingDraft = getDraftBilling(selectedRequest);
+    const invoiceTotal = calculateInvoiceTotal(billingDraft.items);
 
-    // Accountant must provide payment details before approving (only in Stage 4)
+    // Accountant initial billing stage: must enter OR Number and pricing before approving
     if (isAccountantStaff && stage.roleType === "accountant") {
-      if (!paymentOrNumber.trim() || !paymentAmountPaid || !paymentDate) {
-        toast.error(
-          "Please fill in OR Number, amount paid, and date of payment before approving.",
-        );
+      if (!billingDraft.orNumber.trim()) {
+        toast.error("Please enter the Official Receipt (OR) Number before approving.");
+        return;
+      }
+      const hasAnyPrice = billingDraft.items.some((item) => (Number(item.unitPrice) || 0) > 0);
+      if (!hasAnyPrice || invoiceTotal <= 0) {
+        toast.error("Please input pricing (greater than ₱0.00) for at least one equipment or venue item.");
         return;
       }
     }
 
     try {
-      // If Initial Admin Check (Stage 3), generate the invoice/payment record
-      if (isInitialAdminCheck) {
-        await fetchWithAuth("/api/payments", {
+      // Stage 4: Accountant creates/saves the official invoice & itemized equipment pricing
+      if (isAccountantStaff && stage.roleType === "accountant") {
+        const payRes = await fetchWithAuth("/api/payments", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             reservationId: selectedRequest.id,
             amountDue: invoiceTotal,
-            notes: JSON.stringify(invoiceItems),
+            orNumber: billingDraft.orNumber.trim(),
+            items: billingDraft.items,
+            issuedBy: currentUser.name,
+            accountantNotes: billingDraft.notes || approvalComments,
+            skipNotification: true,
           }),
         });
-      }
-
-      // If accountant (Stage 4), update the existing payment record
-      if (isAccountantStaff && stage.roleType === "accountant") {
-        const existingPayment = selectedRequest.payments?.[0];
-        if (existingPayment) {
-          await fetchWithAuth("/api/payments", {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              id: existingPayment.id,
-              orNumber: paymentOrNumber,
-              amountPaid: parseFloat(paymentAmountPaid),
-              paymentDate,
-              paymentStatus: "verified",
-              verifiedBy: currentUser.name,
-              notes: existingPayment.notes
-                ? `${existingPayment.notes} \n[CFO Note]: ${approvalComments}`
-                : `[CFO Note]: ${approvalComments}`,
-            }),
-          });
+        if (!payRes.ok) {
+          const payErr = await payRes.json().catch(() => ({}));
+          toast.error(payErr.error || "Failed to save billing details.");
+          return;
         }
       }
+
+      const stageComments =
+        isAccountantStaff && stage.roleType === "accountant"
+          ? `Billing finalized (OR#: ${billingDraft.orNumber.trim()}, Total Due: ₱${invoiceTotal.toFixed(2)}). ${billingDraft.notes || approvalComments}`.trim()
+          : isAccountantStaff && stage.roleType === "accountant-revalidation"
+            ? `Proof of payment cross-referenced against OR#: ${parsePaymentMetadata(selectedRequest.payments?.[0]).invoiceOrNumber || selectedRequest.payments?.[0]?.orNumber || "N/A"} and verified. ${approvalComments}`.trim()
+            : approvalComments;
 
       const response = await fetchWithAuth("/api/approve", {
         method: "POST",
@@ -338,29 +403,28 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
         body: JSON.stringify({
           stageId: stage.id,
           action: "approve",
-          comments: (isAccountantStaff && stage.roleType === "accountant")
-            ? `Payment verified. OR#: ${paymentOrNumber}, Amount: ₱${paymentAmountPaid}, Date: ${paymentDate}. ${approvalComments}`.trim()
-            : (isAccountantStaff && stage.roleType === "accountant-revalidation")
-              ? `Receipt cross-checked and verified. ${approvalComments}`.trim()
-            : isInitialAdminCheck
-              ? `Invoice Generated: ₱${invoiceTotal.toFixed(2)}. ${approvalComments}`.trim()
-              : approvalComments,
+          comments: stageComments,
           userEmail: currentUser.email,
         }),
       });
 
       if (response.ok) {
         toast.success(
-          isAccountantStaff
-            ? "Payment recorded and approved! Receipt sent to guest."
-            : "Request approved!",
+          isAccountantStaff && stage.roleType === "accountant"
+            ? "Billing saved and approved! Client has been notified to pay and submit proof of payment."
+            : isAccountantStaff && stage.roleType === "accountant-revalidation"
+              ? "Proof of payment verified! Request forwarded to VPAA for final approval."
+              : "Request approved!",
         );
-        setPaymentOrNumber("");
-        setPaymentAmountPaid("");
-        setPaymentDate("");
+        setDraftBillingByRequest((prev) => {
+          const next = { ...prev };
+          delete next[selectedRequest.id];
+          return next;
+        });
         fetchBookings();
       } else {
-        toast.error("Failed to approve request");
+        const err = await response.json().catch(() => ({}));
+        toast.error(err.error || "Failed to approve request");
       }
     } catch (e) {
       toast.error("Network error");
@@ -437,32 +501,242 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
   const getStageTypeLabel = (roleType: string) => {
     switch (roleType) {
       case "initial-faculty":
-        return "‍ Faculty Approval";
+        return "Faculty / Department Approval";
       case "venue-coordinator":
-        return " Venue Approval";
+        return "Venue Coordinator Approval";
       case "vp-admin":
-        return "️ VP Administration Approval";
+        return "VP for Administration & Auxiliary Services (Final Approver)";
       case "final-admin":
-        return " Final Approval (Initial)";
+        return "GBMO Superintendent Initial Clearance";
       case "accountant":
-        return " Chief Financial Officer (Records Initial Receipt)";
+        return "Accountant / CFO — Input OR Number & Equipment Pricing";
       case "accountant-revalidation":
-        return " Financial Officer Re-Validation";
+        return "Accountant Re-Validation — Cross-Reference Proof vs Invoice";
       case "client-receipt-submission":
-        return " Client Receipt Submission";
+        return "Client Proof of Payment Submission";
       case "final-admin-final":
-        return " Final Approval (After Payment)";
+        return "Final Approval (After Payment)";
       default:
         return roleType;
     }
   };
 
+  const renderAccountantBillingForm = (request: any) => {
+    if (!request) return null;
+    const draft = getDraftBilling(request);
+    const totalDue = calculateInvoiceTotal(draft.items);
+
+    return (
+      <div className="space-y-3 p-3.5 bg-blue-50 border border-blue-200 rounded-lg">
+        <div className="flex items-start justify-between gap-2 flex-wrap">
+          <div>
+            <p className="text-sm font-semibold text-blue-900">
+              Accountant Billing, OR Number &amp; Equipment Pricing
+            </p>
+            <p className="text-xs text-blue-700 mt-0.5">
+              Requested equipment is pre-loaded with its quantity multiplier. Enter the OR Number and unit price per item, then click Approve.
+            </p>
+          </div>
+          <Badge className="bg-blue-700 text-white shrink-0">
+            Total Due: ₱{totalDue.toLocaleString("en-PH", { minimumFractionDigits: 2 })}
+          </Badge>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label className="text-xs font-semibold text-blue-900">
+            Official Receipt (OR) / Invoice Reference Number <span className="text-red-600">*</span>
+          </Label>
+          <Input
+            placeholder="e.g. OR-2026-00123"
+            value={draft.orNumber}
+            onChange={(e) =>
+              updateDraftBilling(request, (prev) => ({
+                ...prev,
+                orNumber: e.target.value,
+              }))
+            }
+            className="bg-white"
+          />
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Label className="text-xs font-semibold text-blue-900">
+              Itemized Equipment &amp; Venue Fees
+            </Label>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 text-xs bg-white"
+              onClick={() =>
+                updateDraftBilling(request, (prev) => ({
+                  ...prev,
+                  items: [
+                    ...prev.items,
+                    {
+                      id: `extra-${Date.now()}`,
+                      kind: "extra",
+                      name: "",
+                      qty: 1,
+                      unitPrice: 0,
+                    },
+                  ],
+                }))
+              }
+            >
+              + Add Extra Fee
+            </Button>
+          </div>
+
+          <div className="space-y-2">
+            {draft.items.map((item, idx) => {
+              const subtotal = (Number(item.unitPrice) || 0) * (Number(item.qty) || 1);
+              const isEquipment = item.kind === "equipment";
+              const isExtra = item.kind === "extra";
+              return (
+                <div
+                  key={item.id || idx}
+                  className="bg-white border border-blue-100 rounded-md p-2.5 flex flex-col sm:flex-row sm:items-center gap-2"
+                >
+                  <div className="flex-1 min-w-0">
+                    {isExtra ? (
+                      <Input
+                        value={item.name}
+                        onChange={(e) =>
+                          updateDraftBilling(request, (prev) => {
+                            const items = [...prev.items];
+                            items[idx] = { ...items[idx], name: e.target.value };
+                            return { ...prev, items };
+                          })
+                        }
+                        placeholder="Additional fee description"
+                        className="h-8 text-sm"
+                      />
+                    ) : (
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-medium text-gray-900">
+                          {item.name}
+                        </span>
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] bg-slate-50 text-slate-700"
+                        >
+                          {isEquipment ? "Requested Equipment" : "Venue Fee"}
+                        </Badge>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+                    <div className="flex items-center gap-1">
+                      <span className="text-xs text-gray-500">₱</span>
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="Unit Price"
+                        aria-label={`Unit price for ${item.name || "item"}`}
+                        value={item.unitPrice === 0 ? "" : item.unitPrice}
+                        onChange={(e) =>
+                          updateDraftBilling(request, (prev) => {
+                            const items = [...prev.items];
+                            items[idx] = {
+                              ...items[idx],
+                              unitPrice: Math.max(0, parseFloat(e.target.value) || 0),
+                            };
+                            return { ...prev, items };
+                          })
+                        }
+                        className="w-28 h-8 text-sm bg-white"
+                      />
+                    </div>
+
+                    <div
+                      className="flex items-center gap-1 px-2 h-8 rounded border bg-gray-50 text-xs font-semibold text-gray-700 shrink-0"
+                      title={
+                        isEquipment
+                          ? "Quantity multiplier from client's request"
+                          : "Multiplier (days / units)"
+                      }
+                    >
+                      <span>×</span>
+                      {isEquipment ? (
+                        <span>{item.qty} requested</span>
+                      ) : (
+                        <Input
+                          type="number"
+                          min="1"
+                          value={item.qty}
+                          onChange={(e) =>
+                            updateDraftBilling(request, (prev) => {
+                              const items = [...prev.items];
+                              items[idx] = {
+                                ...items[idx],
+                                qty: Math.max(1, parseInt(e.target.value, 10) || 1),
+                              };
+                              return { ...prev, items };
+                            })
+                          }
+                          className="w-14 h-6 text-xs px-1 border-0 bg-transparent text-center font-semibold"
+                        />
+                      )}
+                    </div>
+
+                    <div className="w-28 text-right text-sm font-semibold text-blue-900 shrink-0">
+                      = ₱{subtotal.toLocaleString("en-PH", { minimumFractionDigits: 2 })}
+                    </div>
+
+                    {isExtra && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-red-600 hover:text-red-700"
+                        onClick={() =>
+                          updateDraftBilling(request, (prev) => ({
+                            ...prev,
+                            items: prev.items.filter((_, i) => i !== idx),
+                          }))
+                        }
+                      >
+                        <XCircle className="w-4 h-4" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="space-y-1">
+          <Label className="text-xs font-medium text-blue-900">
+            Billing Remarks / Payment Instructions (Optional)
+          </Label>
+          <Input
+            placeholder="e.g. Present this OR reference at UNC Cashier window..."
+            value={draft.notes}
+            onChange={(e) =>
+              updateDraftBilling(request, (prev) => ({
+                ...prev,
+                notes: e.target.value,
+              }))
+            }
+            className="bg-white h-8 text-sm"
+          />
+        </div>
+      </div>
+    );
+  };
+
   const RequestCard = ({ request }: { request: any }) => {
     const canApprove = isCurrentApprover(request);
+    const myStage = getMyStage(request);
 
-    const currentStageData = request.workflowStages.find(
-      (s: any) => s.status === "pending",
-    );
+    const currentStageData =
+      (myStage && myStage.status === "pending" ? myStage : null) ||
+      request.workflowStages.find((s: any) => s.status === "pending");
     const currentStageIndex = currentStageData
       ? currentStageData.stageOrder
       : request.workflowStages.length;
@@ -799,20 +1073,27 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             </div>
           )}
 
-          {parseArrayField(request.equipmentNeeded).length > 0 && (
+          {((Array.isArray(request.resourceRequests) && request.resourceRequests.length > 0) ||
+            parseArrayField(request.equipmentNeeded).length > 0) && (
             <div>
               <span className="text-sm text-gray-600 flex items-center gap-1">
                 <Wrench className="w-3 h-3" />
-                Equipment Needed:
+                Equipment Requested:
               </span>
-              <div className="flex flex-wrap gap-1 mt-1">
-                {parseArrayField(request.equipmentNeeded).map(
-                  (item: string, idx: number) => (
-                    <Badge key={idx} variant="outline" className="text-xs">
-                      {item}
-                    </Badge>
-                  ),
-                )}
+              <div className="flex flex-wrap gap-1.5 mt-1">
+                {Array.isArray(request.resourceRequests) && request.resourceRequests.length > 0
+                  ? request.resourceRequests.map((rr: any, idx: number) => (
+                      <Badge key={rr.id || idx} variant="outline" className="text-xs">
+                        {rr.resource?.name || "Equipment"} × {rr.quantityRequested || 1}
+                      </Badge>
+                    ))
+                  : parseArrayField(request.equipmentNeeded).map(
+                      (item: string, idx: number) => (
+                        <Badge key={idx} variant="outline" className="text-xs">
+                          {item}
+                        </Badge>
+                      ),
+                    )}
               </div>
             </div>
           )}
@@ -859,7 +1140,24 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             </div>
           )}
 
-          {/* VP Payment/Receipt Verification Display */}
+          {/* Accountant Initial Billing Form — Inline in Accountant Approval Tab */}
+          {isAccountantStaff &&
+            myStage?.roleType === "accountant" &&
+            myStage?.status === "pending" &&
+            (request.status === "pending" || request.status === "confirmed") &&
+            renderAccountantBillingForm(request)}
+
+          {/* Pending billing notice when no invoice has been issued yet */}
+          {(isVPAdmin || isGBMO || isAccountantStaff) &&
+            request.workflowStages?.some((s: any) => s.roleType === "accountant") &&
+            (!request.payments || request.payments.length === 0) &&
+            !(isAccountantStaff && myStage?.roleType === "accountant" && myStage?.status === "pending") && (
+              <div className="mt-2 border border-amber-200 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                Billing Pending: Awaiting Accountant to enter OR Number and itemized equipment pricing.
+              </div>
+            )}
+
+          {/* Payment & Receipt Records (only shown once Accountant has created the invoice) */}
           {(isVPAdmin || isGBMO || isAccountantStaff) &&
             request.payments &&
             request.payments.length > 0 && (
@@ -868,84 +1166,131 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                   <span className="bg-green-100 p-1 rounded-md">
                     <CheckCircle className="w-4 h-4 text-green-700" />
                   </span>
-                  Payment & Receipt Records
+                  Payment &amp; Receipt Records (Cross-Reference)
                 </h4>
                 <div className="space-y-4">
-                  {request.payments.map((payment: any, idx: number) => (
-                    <div
-                      key={idx}
-                      className="bg-white border rounded p-3 text-sm"
-                    >
-                      <div className="flex justify-between border-b pb-2 mb-2">
-                        <span className="font-semibold">
-                          Invoice #{payment.id.slice(-6).toUpperCase()}
-                        </span>
-                        <span className="text-gray-500">
-                          Amount Due: ₱{payment.amountDue.toLocaleString()}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div>
-                          <p className="text-gray-600 mb-1 text-xs font-semibold uppercase tracking-wider">
-                            Initial Record (CFO)
-                          </p>
-                          <p>
-                            <strong>Status:</strong> {payment.paymentStatus}
-                          </p>
-                          <p>
-                            <strong>Notes:</strong> {(() => {
-                              if (!payment.notes) return "None";
-                              let cleaned = payment.notes.replace(/^\[\{.*\}\]\s*\n?/, '');
-                              if (!cleaned.trim()) return "None";
-                              return cleaned;
-                            })()}
-                          </p>
+                  {request.payments.map((payment: any, idx: number) => {
+                    const meta = parsePaymentMetadata(payment);
+                    const xref = evaluateCrossReferenceMatch(payment);
+                    return (
+                      <div
+                        key={payment.id || idx}
+                        className="bg-white border rounded p-3 text-sm space-y-3"
+                      >
+                        <div className="flex justify-between items-center border-b pb-2 flex-wrap gap-2">
+                          <span className="font-semibold">
+                            Invoice #{payment.id.slice(-6).toUpperCase()}
+                            {xref.invoiceOrNumber ? ` · Issued OR#: ${xref.invoiceOrNumber}` : ""}
+                          </span>
+                          <span className="font-semibold text-gray-800">
+                            Amount Due: ₱{payment.amountDue.toLocaleString("en-PH", { minimumFractionDigits: 2 })}
+                          </span>
                         </div>
-                        <div>
-                          <p className="text-gray-600 mb-1 text-xs font-semibold uppercase tracking-wider">
-                            Client Submission
-                          </p>
-                          <p>
-                            <strong>Amount Paid:</strong>{" "}
-                            {payment.amountPaid
-                              ? `₱${payment.amountPaid.toLocaleString()}`
-                              : "Not paid yet"}
-                          </p>
-                          <p>
-                            <strong>OR Number:</strong>{" "}
-                            {payment.orNumber || "None"}
-                          </p>
-                          {payment.receiptPhotoUrl && (
-                            <div className="mt-2">
-                              <p className="text-xs text-gray-500 mb-1">
-                                Receipt Photo:
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="space-y-1">
+                            <p className="text-gray-600 mb-1 text-xs font-semibold uppercase tracking-wider">
+                              Accountant&apos;s Issued Invoice
+                            </p>
+                            <p>
+                              <strong>Status:</strong> {payment.paymentStatus}
+                            </p>
+                            <p>
+                              <strong>Issued OR#:</strong> {xref.invoiceOrNumber || "—"}
+                            </p>
+                            {meta.items.length > 0 && (
+                              <div className="mt-1.5 border rounded bg-gray-50 p-2 text-xs space-y-1">
+                                {meta.items.map((item, i) => (
+                                  <div key={i} className="flex justify-between gap-2">
+                                    <span>
+                                      {item.name} × {item.qty} (@ ₱{item.unitPrice.toFixed(2)})
+                                    </span>
+                                    <span className="font-medium">
+                                      ₱{(item.unitPrice * item.qty).toFixed(2)}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            {meta.accountantNotes && (
+                              <p className="text-xs text-gray-600 pt-1">
+                                <strong>Notes:</strong> {meta.accountantNotes}
                               </p>
-                              <img
-                                src={payment.receiptPhotoUrl}
-                                alt="Receipt"
-                                className="w-full max-h-48 object-contain rounded border cursor-pointer hover:opacity-80 transition"
-                                onClick={() => { const w = window.open(); if(w) w.document.write(`<img src="${payment.receiptPhotoUrl}" style="max-width:100%;" />`); }}
-                                title="Click to view full size"
-                              />
-                              <button
-                                className="text-xs text-blue-600 underline mt-1"
-                                onClick={() => { const w = window.open(); if(w) w.document.write(`<img src="${payment.receiptPhotoUrl}" style="max-width:100%;" />`); }}
-                              >
-                                {" "}
-                                View Full Size
-                              </button>
-                            </div>
-                          )}
+                            )}
+                          </div>
+                          <div className="space-y-1">
+                            <p className="text-gray-600 mb-1 text-xs font-semibold uppercase tracking-wider">
+                              Client Proof of Payment Submission
+                            </p>
+                            <p className="flex items-center gap-2 flex-wrap">
+                              <span>
+                                <strong>Amount Paid:</strong>{" "}
+                                {payment.amountPaid
+                                  ? `₱${payment.amountPaid.toLocaleString("en-PH", { minimumFractionDigits: 2 })}`
+                                  : "Not paid yet"}
+                              </span>
+                              {payment.amountPaid > 0 && (
+                                <Badge
+                                  variant="outline"
+                                  className={
+                                    xref.amountMatches
+                                      ? "bg-green-50 text-green-700 border-green-300 text-[10px]"
+                                      : "bg-amber-50 text-amber-800 border-amber-300 text-[10px]"
+                                  }
+                                >
+                                  {xref.amountMatches ? "Matches Amount Due ✓" : "Amount Differs"}
+                                </Badge>
+                              )}
+                            </p>
+                            <p className="flex items-center gap-2 flex-wrap">
+                              <span>
+                                <strong>Submitted OR#:</strong>{" "}
+                                {payment.receiptPhotoUrl ? (payment.orNumber || "None") : "Awaiting submission"}
+                              </span>
+                              {payment.receiptPhotoUrl && xref.invoiceOrNumber && (
+                                <Badge
+                                  variant="outline"
+                                  className={
+                                    xref.orMatches
+                                      ? "bg-green-50 text-green-700 border-green-300 text-[10px]"
+                                      : "bg-amber-50 text-amber-800 border-amber-300 text-[10px]"
+                                  }
+                                >
+                                  {xref.orMatches ? "OR Matches ✓" : "OR Mismatch"}
+                                </Badge>
+                              )}
+                            </p>
+                            {payment.receiptPhotoUrl && (
+                              <div className="mt-2">
+                                <p className="text-xs text-gray-500 mb-1">
+                                  Receipt Photo:
+                                </p>
+                                <img
+                                  src={payment.receiptPhotoUrl}
+                                  alt="Receipt"
+                                  className="w-full max-h-48 object-contain rounded border cursor-pointer hover:opacity-80 transition"
+                                  onClick={() => { const w = window.open(); if(w) w.document.write(`<img src="${payment.receiptPhotoUrl}" style="max-width:100%;" />`); }}
+                                  title="Click to view full size"
+                                />
+                                <button
+                                  className="text-xs text-blue-600 underline mt-1"
+                                  onClick={() => { const w = window.open(); if(w) w.document.write(`<img src="${payment.receiptPhotoUrl}" style="max-width:100%;" />`); }}
+                                >
+                                  {" "}
+                                  View Full Size
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         </div>
+                        {payment.verifiedBy && (
+                          <div className="mt-3 pt-2 border-t text-xs text-green-700 font-medium">
+                            Verified by {payment.verifiedBy} on{" "}
+                            {payment.verifiedAt ? new Date(payment.verifiedAt).toLocaleDateString() : "—"}
+                          </div>
+                        )}
                       </div>
-                      {payment.verifiedBy && (
-                        <div className="mt-3 pt-2 border-t text-xs text-green-700 font-medium">
-                          Verified by {payment.verifiedBy} on{" "}
-                          {new Date(payment.verifiedAt).toLocaleDateString()}
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -969,14 +1314,28 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
           {canApprove &&
             (request.status === "pending" ||
               request.status === "confirmed") && (
-              <div className="flex gap-2 pt-2">
+              <div className="flex flex-wrap gap-2 pt-2">
                 <Button
                   onClick={() => handleApprove(request)}
                   className="flex-1 bg-green-600 hover:bg-green-700"
                 >
                   <CheckCircle className="w-4 h-4 mr-2" />
-                  Approve
+                  {isAccountantStaff && myStage?.roleType === "accountant"
+                    ? "Approve Billing & Forward to Client"
+                    : isAccountantStaff && myStage?.roleType === "accountant-revalidation"
+                      ? "Verify Match & Forward to VPAA"
+                      : "Approve"}
                 </Button>
+                {isAccountantStaff && myStage?.roleType === "accountant-revalidation" && (
+                  <Button
+                    onClick={() => handleFlagMismatch(request)}
+                    variant="outline"
+                    className="border-amber-400 text-amber-800 hover:bg-amber-50"
+                  >
+                    <AlertCircle className="w-4 h-4 mr-2" />
+                    Mismatch / Resubmit Proof
+                  </Button>
+                )}
                 <Button
                   onClick={() => handleReject(request)}
                   variant="destructive"
@@ -1009,10 +1368,10 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
         title="Approval Management"
         subtitle={
           isVPAdmin
-            ? "️ VP for Administration — you approve Stage 2 (VP Admin) and Stage 7 (Final Confirmation) requests"
+            ? "VPAA — you give the final approval after all initial offices, Accountant billing/re-validation, and client payment proof are completed"
             : isAccountantStaff
-              ? " Accountant — you verify payments and approve the payment verification stage"
-              : " GBMO — you approve the initial final stage of all facility requests"
+              ? "Accountant — enter OR numbers & per-equipment pricing for submitted requests, then cross-reference client proof of payment before forwarding to VPAA"
+              : "GBMO — you review and approve the operational clearance stage of facility requests"
         }
       />
 
@@ -1207,253 +1566,97 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4 max-h-[70vh] overflow-y-auto px-1">
-            {/* Admin Stage 3 Invoice Builder */}
-            {selectedRequest &&
-              isGBMO &&
-              (selectedRequest.user?.role === "guest" ||
-                selectedRequest.activityType === "guest") &&
-              selectedRequest.workflowStages?.find(
-                (s: any) => s.status === "pending",
-              )?.roleType === "final-admin" && (
-                <div className="space-y-3 p-3 bg-indigo-50 border border-indigo-200 rounded-lg">
-                  <p className="text-sm font-semibold text-indigo-800">
-                    {" "}
-                    Generate Guest Invoice
-                  </p>
-                  <p className="text-xs text-indigo-600 mb-2">
-                    Create the official fee breakdown for the guest to pay
-                    manually.
-                  </p>
-                  {invoiceItems.map((item, idx) => (
-                    <div key={idx} className="flex flex-col sm:flex-row gap-2">
-                      <Input
-                        value={item.desc}
-                        onChange={(e) => {
-                          const newItems = [...invoiceItems];
-                          newItems[idx].desc = e.target.value;
-                          setInvoiceItems(newItems);
-                        }}
-                        placeholder="Fee Description"
-                        className="flex-1"
-                      />
-                      <div className="flex gap-2">
-                        <Input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={item.amount === 0 ? "" : item.amount}
-                          onChange={(e) => {
-                            const newItems = [...invoiceItems];
-                            newItems[idx].amount =
-                              parseFloat(e.target.value) || 0;
-                            setInvoiceItems(newItems);
-                          }}
-                          placeholder="Rate"
-                          className="w-full sm:w-24"
-                        />
-                        <div className="flex items-center text-indigo-400 font-bold">
-                          ×
-                        </div>
-                        <Input
-                          type="number"
-                          min="1"
-                          value={item.multiplier || 1}
-                          onChange={(e) => {
-                            const newItems = [...invoiceItems];
-                            newItems[idx].multiplier =
-                              parseInt(e.target.value) || 1;
-                            setInvoiceItems(newItems);
-                          }}
-                          placeholder="Qty"
-                          className="w-full sm:w-16"
-                          title="Quantity / Days"
-                        />
-                        <div className="flex items-center w-24 justify-end text-sm font-semibold text-indigo-900 border border-indigo-100 px-2 rounded bg-white shadow-sm">
-                          ₱
-                          {(
-                            (item.amount || 0) * (item.multiplier || 1)
-                          ).toFixed(2)}
-                        </div>
-                        <Button
-                          variant="destructive"
-                          size="icon"
-                          onClick={() =>
-                            setInvoiceItems(
-                              invoiceItems.filter((_, i) => i !== idx),
-                            )
-                          }
-                        >
-                          <XCircle className="w-4 h-4" />
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      setInvoiceItems([
-                        ...invoiceItems,
-                        { desc: "", amount: 0, multiplier: 1 },
-                      ])
-                    }
-                  >
-                    + Add Item
-                  </Button>
-                  <div className="font-bold text-right mt-2 text-indigo-900 border-t border-indigo-200 pt-2">
-                    Total Amount Due: ₱
-                    {invoiceItems
-                      .reduce(
-                        (sum, item) =>
-                          sum + (item.amount || 0) * (item.multiplier || 1),
-                        0,
-                      )
-                      .toFixed(2)}
-                  </div>
-                </div>
-              )}
-
-            {/* Accountant Payment Fields — Stage 4 (initial recording) */}
+            {/* Accountant Initial Billing & Equipment Pricing — Stage 4 */}
             {isAccountantStaff &&
-              (selectedRequest?.user?.role === "guest" ||
-                selectedRequest?.activityType === "guest") &&
-              selectedRequest?.workflowStages?.find(
-                (s: any) => s.status === "pending",
-              )?.roleType === "accountant" && (
-                <div className="space-y-3 p-3 bg-blue-50 border border-blue-200 rounded-lg">
-                  <p className="text-sm font-semibold text-blue-800">
-                    {" "}
-                    Record Manual Payment Evidence
-                  </p>
+              selectedRequest &&
+              getMyStage(selectedRequest)?.roleType === "accountant" &&
+              renderAccountantBillingForm(selectedRequest)}
 
-                  {selectedRequest?.payments &&
-                    selectedRequest.payments.length > 0 && (
-                      <div className="bg-white p-3 rounded border border-blue-100 text-sm mb-3 shadow-sm">
-                        <p className="font-semibold text-blue-900 mb-1">
-                          Invoice Details (From Admin):
+            {/* Accountant Cross-Reference Re-Validation Panel — Stage 6 */}
+            {isAccountantStaff &&
+              selectedRequest &&
+              getMyStage(selectedRequest)?.roleType === "accountant-revalidation" &&
+              (() => {
+                const payment = selectedRequest?.payments?.[0];
+                const meta = parsePaymentMetadata(payment);
+                const xref = evaluateCrossReferenceMatch(payment);
+                return (
+                  <div className="space-y-3 p-3 bg-purple-50 border border-purple-200 rounded-lg">
+                    <p className="text-sm font-semibold text-purple-900">
+                      Cross-Reference Proof of Payment vs. Your Issued Invoice
+                    </p>
+                    <p className="text-xs text-purple-700">
+                      Verify the client&apos;s submitted payment proof matches the OR Number and equipment pricing you personally entered before forwarding to VPAA.
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="bg-white border border-purple-100 rounded p-3 text-sm space-y-1">
+                        <p className="font-semibold text-gray-800 mb-1">
+                          Your Issued Invoice (Initial Billing):
                         </p>
-                        <p className="text-blue-700 font-medium">
-                          Total Expected: ₱
-                          {selectedRequest.payments[0].amountDue.toFixed(2)}
+                        <p className="text-gray-700">
+                          OR#: <strong>{xref.invoiceOrNumber || "—"}</strong>
                         </p>
-                        {selectedRequest.payments[0].notes && (
-                          <div className="mt-2 text-xs text-gray-600">
-                            {(() => {
-                              try {
-                                const items = JSON.parse(
-                                  selectedRequest.payments[0].notes,
-                                );
-                                return items.map((item: any, idx: number) => (
-                                  <div
-                                    key={idx}
-                                    className="flex justify-between border-b border-gray-100 py-1 last:border-0"
-                                  >
-                                    <span className="mr-2">{item.desc}</span>
-                                    <span>₱{item.amount.toFixed(2)}</span>
-                                  </div>
-                                ));
-                              } catch {
-                                return selectedRequest.payments[0].notes;
-                              }
-                            })()}
+                        <p className="text-gray-700">
+                          Total Due:{" "}
+                          <strong>
+                            ₱{payment?.amountDue?.toLocaleString("en-PH", { minimumFractionDigits: 2 }) || "0.00"}
+                          </strong>
+                        </p>
+                        {meta.items.length > 0 && (
+                          <div className="mt-1.5 border rounded bg-gray-50 p-2 text-xs space-y-1">
+                            {meta.items.map((item, idx) => (
+                              <div key={idx} className="flex justify-between gap-2">
+                                <span>
+                                  {item.name} × {item.qty} (@ ₱{item.unitPrice.toFixed(2)})
+                                </span>
+                                <span className="font-medium">
+                                  ₱{(item.unitPrice * item.qty).toFixed(2)}
+                                </span>
+                              </div>
+                            ))}
                           </div>
                         )}
                       </div>
-                    )}
-
-                  <p className="text-xs text-blue-600">
-                    Entered: {new Date().toLocaleString()} — this will be
-                    attached as the payment timestamp.
-                  </p>
-                  <div className="space-y-2">
-                    <Label>
-                      Official Receipt (OR) Number{" "}
-                      <span className="text-red-600">*</span>
-                    </Label>
-                    <Input
-                      placeholder="e.g. OR-2026-00123"
-                      value={paymentOrNumber}
-                      onChange={(e) => setPaymentOrNumber(e.target.value)}
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label>
-                        Amount Paid (₱) <span className="text-red-600">*</span>
-                      </Label>
-                      <Input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        placeholder="0.00"
-                        value={paymentAmountPaid}
-                        onChange={(e) => setPaymentAmountPaid(e.target.value)}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>
-                        Date & Time of Payment{" "}
-                        <span className="text-red-600">*</span>
-                      </Label>
-                      <Input
-                        type="datetime-local"
-                        value={paymentDate}
-                        onChange={(e) => setPaymentDate(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-            {/* Accountant Re-Validation Panel — Stage 6 */}
-            {isAccountantStaff &&
-              selectedRequest?.workflowStages?.find(
-                (s: any) => s.status === "pending",
-              )?.roleType === "accountant-revalidation" &&
-              (() => {
-                const payment = selectedRequest?.payments?.[0];
-                return (
-                  <div className="space-y-3 p-3 bg-purple-50 border border-purple-200 rounded-lg">
-                    <p className="text-sm font-semibold text-purple-800">
-                      {" "}
-                      Re-Validation: Compare Receipts
-                    </p>
-                    <p className="text-xs text-purple-600">
-                      Cross-check the guest's uploaded receipt against the
-                      cashier ledger entry you recorded in Stage 4.
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="bg-white border border-purple-100 rounded p-3 text-sm">
-                        <p className="font-semibold text-gray-700 mb-1">
-                          {" "}
-                          Your Recorded OR (Stage 4):
+                      <div className="bg-white border border-purple-100 rounded p-3 text-sm space-y-1">
+                        <p className="font-semibold text-gray-800 mb-1">
+                          Client&apos;s Submitted Proof of Payment:
                         </p>
-                        <p className="text-gray-600">
-                          OR#: <strong>{payment?.orNumber || "—"}</strong>
+                        <p className="text-gray-700 flex items-center gap-2 flex-wrap">
+                          <span>
+                            Submitted OR#: <strong>{payment?.orNumber || "—"}</strong>
+                          </span>
+                          {xref.invoiceOrNumber && payment?.receiptPhotoUrl && (
+                            <Badge
+                              variant="outline"
+                              className={xref.orMatches ? "bg-green-50 text-green-700 border-green-300 text-[10px]" : "bg-amber-50 text-amber-800 border-amber-300 text-[10px]"}
+                            >
+                              {xref.orMatches ? "OR Matches ✓" : "OR Differs"}
+                            </Badge>
+                          )}
                         </p>
-                        <p className="text-gray-600">
-                          Amount:{" "}
-                          <strong>
-                            ₱{payment?.amountPaid?.toFixed(2) || "—"}
-                          </strong>
+                        <p className="text-gray-700 flex items-center gap-2 flex-wrap">
+                          <span>
+                            Amount Paid: <strong>₱{payment?.amountPaid?.toFixed(2) || "0.00"}</strong>
+                          </span>
+                          {payment?.amountPaid > 0 && (
+                            <Badge
+                              variant="outline"
+                              className={xref.amountMatches ? "bg-green-50 text-green-700 border-green-300 text-[10px]" : "bg-amber-50 text-amber-800 border-amber-300 text-[10px]"}
+                            >
+                              {xref.amountMatches ? "Amount Matches ✓" : "Amount Differs"}
+                            </Badge>
+                          )}
                         </p>
-                        <p className="text-gray-600">
+                        <p className="text-gray-700">
                           Date:{" "}
                           <strong>
                             {payment?.paymentDate
-                              ? new Date(
-                                  payment.paymentDate,
-                                ).toLocaleDateString("en-PH")
+                              ? new Date(payment.paymentDate).toLocaleDateString("en-PH")
                               : "—"}
                           </strong>
                         </p>
-                      </div>
-                      <div className="bg-white border border-purple-100 rounded p-3 text-sm">
-                        <p className="font-semibold text-gray-700 mb-1">
-                          {" "}
-                          Guest's Uploaded Receipt:
-                        </p>
                         {payment?.receiptPhotoUrl ? (
-                          <>
+                          <div className="pt-1">
                             <img
                               src={payment.receiptPhotoUrl}
                               alt="Guest receipt"
@@ -1464,6 +1667,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                               }}
                             />
                             <button
+                              type="button"
                               className="text-xs text-purple-600 underline"
                               onClick={() => {
                                 const w = window.open();
@@ -1475,9 +1679,9 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                             >
                               View Full Size
                             </button>
-                          </>
+                          </div>
                         ) : (
-                          <p className="text-red-500 text-xs">
+                          <p className="text-red-500 text-xs pt-1">
                             No receipt uploaded yet by client.
                           </p>
                         )}
@@ -1491,6 +1695,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             {isVPAdmin &&
               (() => {
                 const payment = selectedRequest?.payments?.[0];
+                const meta = parsePaymentMetadata(payment);
                 const revalidationStage = selectedRequest?.workflowStages?.find(
                   (s: any) => s.roleType === "accountant-revalidation",
                 );
@@ -1500,37 +1705,35 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                   <>
                     {isLocked && (
                       <div className="p-3 bg-red-50 border border-red-300 rounded-lg text-sm text-red-800">
-                        ️ <strong>Cannot approve yet.</strong> Stage 6 (Financial
-                        Officer Re-Validation) has not been completed. The guest
-                        must submit their receipt and the accountant must verify
-                        it first.
+                        <strong>Cannot approve yet.</strong> Accountant Cross-Reference Re-Validation has not been completed. The client must submit proof of payment and the Accountant must verify it first.
                       </div>
                     )}
                     {payment && (
                       <div className="space-y-3 p-3 bg-gray-50 border border-gray-200 rounded-lg">
                         <p className="text-sm font-semibold text-gray-800">
-                          {" "}
                           Full Payment Audit Trail
                         </p>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div className="bg-white border border-gray-100 rounded p-3 text-sm">
+                          <div className="bg-white border border-gray-100 rounded p-3 text-sm space-y-1">
                             <p className="font-semibold text-gray-700 mb-1">
-                              {" "}
-                              CFO's Recorded OR (Stage 4):
+                              Accountant Issued Invoice &amp; Verification:
                             </p>
                             <p className="text-gray-600">
-                              OR#: <strong>{payment.orNumber || "—"}</strong>
+                              Issued OR#: <strong>{meta.invoiceOrNumber || payment.orNumber || "—"}</strong>
                             </p>
                             <p className="text-gray-600">
-                              Amount Paid:{" "}
-                              <strong>
-                                ₱{payment.amountPaid?.toFixed(2) || "—"}
-                              </strong>
+                              Client Submitted OR#: <strong>{payment.orNumber || "—"}</strong>
                             </p>
                             <p className="text-gray-600">
                               Amount Due:{" "}
                               <strong>
-                                ₱{payment.amountDue?.toFixed(2) || "—"}
+                                ₱{payment.amountDue?.toFixed(2) || "0.00"}
+                              </strong>
+                            </p>
+                            <p className="text-gray-600">
+                              Amount Paid:{" "}
+                              <strong>
+                                ₱{payment.amountPaid?.toFixed(2) || "0.00"}
                               </strong>
                             </p>
                             <p className="text-gray-600">
@@ -1702,6 +1905,48 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             >
               <XCircle className="w-4 h-4 mr-2" />
               Reject Request
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Mismatch / Request Receipt Resubmission Dialog */}
+      <Dialog open={showMismatchDialog} onOpenChange={setShowMismatchDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="text-amber-800">
+              Flag Proof of Payment Mismatch
+            </DialogTitle>
+            <DialogDescription>
+              Send the payment proof back to the client so they can re-upload the correct Official Receipt matching your issued invoice.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <Label htmlFor="mismatch-reason">
+              Reason / Discrepancy <span className="text-red-500">*</span>
+            </Label>
+            <Textarea
+              id="mismatch-reason"
+              placeholder="e.g. Submitted OR# or amount paid does not match cashier ledger..."
+              value={mismatchReason}
+              onChange={(e) => setMismatchReason(e.target.value)}
+              rows={3}
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setShowMismatchDialog(false)}
+              disabled={mismatchSaving}
+            >
+              Cancel
+            </Button>
+            <Button
+              className="bg-amber-600 hover:bg-amber-700"
+              disabled={!mismatchReason.trim() || mismatchSaving}
+              onClick={confirmMismatch}
+            >
+              {mismatchSaving ? "Sending..." : "Return to Client for Resubmission"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -79,12 +79,12 @@ model Reservation {
   adviserDeclineReason  String?
   endorsedAdviserName   String?
   endorsedAdviserEmail  String?
-  layoutFileUrl     String?
-  layoutDescription String?
+  layoutFileUrl     String?  @db.LongText
+  layoutDescription String?  @db.Text
   requestingOrg     String?  // e.g. "Glee Club" if the booking is made on behalf of an org
   agreedToGuidelines Boolean  @default(false)
-  dates             String?  // JSON array of selected date ISO strings
-  dateTimes         String?  // JSON map: { "dateString": { start: "HH:mm", end: "HH:mm" } }
+  dates             String?  @db.Text // JSON array of selected date ISO strings
+  dateTimes         String?  @db.Text // JSON map: { "dateString": { start: "HH:mm", end: "HH:mm" } }
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
@@ -107,7 +107,7 @@ model WorkflowStage {
   stageName     String
   roleType      String      // 'safety-officer','initial-faculty','venue-coordinator','final-admin','vp-admin','accountant','final-admin-final'
   status        String      @default("waiting") // waiting, pending, approved, rejected, expired, cancelled
-  comments      String?
+  comments      String?     @db.Text
   approvedAt    DateTime?
 
   reservationId String
@@ -118,7 +118,7 @@ model Notification {
   id              String      @id @default(uuid())
   type            String      // 'approval', 'rejection', 'pending', 'submission', 'payment', 'personnel', 'payment_reminder', 'expired', 'cancelled'
   title           String
-  message         String
+  message         String      @db.Text
   read            Boolean     @default(false)
   createdAt       DateTime    @default(now())
 
@@ -191,12 +191,12 @@ model Payment {
   paymentMethod   String?
   paymentDate     DateTime?
   orNumber        String?
-  receiptPhotoUrl String?
+  receiptPhotoUrl String?     @db.LongText
   paymentDeadline DateTime?
   verifiedBy      String?
   verifiedAt      DateTime?
-  rejectionReason String?
-  notes           String?
+  rejectionReason String?     @db.Text
+  notes           String?     @db.Text
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
 }

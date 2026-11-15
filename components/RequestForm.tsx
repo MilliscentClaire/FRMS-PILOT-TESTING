@@ -17,6 +17,7 @@ import { Calendar as CalendarIcon, Plus, Trash2, ChevronRight, ChevronLeft, Chec
 import { toast } from 'sonner';
 import type { User } from '../App';
 import { workflowEngine } from './WorkflowEngine';
+import { getInitialWorkflowStageStatus, INITIAL_OPERATIONAL_ROLE_TYPES } from '../lib/paymentBillingUtils';
 import { Step1ActivityDetails } from './request-form/Step1ActivityDetails';
 import { Step2VenueAttendees } from './request-form/Step2VenueAttendees';
 import { Step3ResourcesEquipment } from './request-form/Step3ResourcesEquipment';
@@ -758,16 +759,16 @@ const confirmSubmit = async () => {
       isFundraising: !isGuestUser && activityType === 'student' && isFundraising,
     });
     
-    // Convert workflow chain to Prisma format
-    const approvalStages = workflowChain.map((stage, index) => {
-      const isFinal = stage.roleType === 'final-admin' || stage.roleType === 'vp-admin';
-      return {
-        stageOrder: index + 1,
-        stageName: stage.stageName,
-        roleType: stage.roleType,
-        status: isFinal ? 'waiting' : 'pending'
-      };
-    });
+    // Convert workflow chain to Prisma format using shared stage-gating rules
+    const hasInitialParallel = workflowChain.some((s) =>
+      INITIAL_OPERATIONAL_ROLE_TYPES.has(s.roleType),
+    );
+    const approvalStages = workflowChain.map((stage, index) => ({
+      stageOrder: index + 1,
+      stageName: stage.stageName,
+      roleType: stage.roleType,
+      status: getInitialWorkflowStageStatus(stage.roleType, hasInitialParallel),
+    }));
 
     try {
       const response = await fetchWithAuth('/api/bookings', {

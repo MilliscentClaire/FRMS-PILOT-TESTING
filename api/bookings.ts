@@ -11,6 +11,7 @@ import {
   resolveRequestedResources,
   validateResourceAvailability,
 } from '../lib/resourceAvailabilityUtils.js';
+import { normalizeInitialWorkflowStages } from '../lib/paymentBillingUtils.js';
 
 const prisma = new PrismaClient();
 
@@ -152,15 +153,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ];
       }
 
-      // GUEST WORKFLOW: 7 stages — No Dean, CFO records initial payment, guest uploads receipt, CFO revalidates, VP final
+      // GUEST WORKFLOW: 7 stages — Accountant sets billing/OR first alongside initial checks, guest uploads receipt, Accountant re-validates, VPAA final
       if (user.role === 'guest' || activityType === 'guest') {
         stagesData = [
           { stageOrder: 1, stageName: 'Safety Officer (Safety Compliance)', roleType: 'safety-officer', status: 'pending' },
           { stageOrder: 2, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'pending' },
-          { stageOrder: 3, stageName: 'Grounds and Buildings Superintendent (Initial Check)', roleType: 'final-admin', status: 'pending' },
-          { stageOrder: 4, stageName: 'Chief Financial Officer (Records Initial Receipt)', roleType: 'accountant', status: 'waiting' },
-          { stageOrder: 5, stageName: 'Client Receipt Submission', roleType: 'client-receipt-submission', status: 'waiting' },
-          { stageOrder: 6, stageName: 'Financial Officer Re-Validation', roleType: 'accountant-revalidation', status: 'waiting' },
+          { stageOrder: 3, stageName: 'Grounds and Buildings Superintendent (Initial Check)', roleType: 'final-admin', status: 'waiting' },
+          { stageOrder: 4, stageName: 'Accountant / CFO (Billing & OR Input)', roleType: 'accountant', status: 'pending' },
+          { stageOrder: 5, stageName: 'Client Proof of Payment Submission', roleType: 'client-receipt-submission', status: 'waiting' },
+          { stageOrder: 6, stageName: 'Accountant Re-Validation (Cross-Reference Proof)', roleType: 'accountant-revalidation', status: 'waiting' },
           { stageOrder: 7, stageName: 'VP for Administration & Auxiliary Services (Final Confirmation)', roleType: 'vp-admin', status: 'waiting' },
         ];
       }
@@ -204,16 +205,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
       }
       
-      // Re-sort stagesData and ensure VP is always last (stageOrder = 99 to force it to end, then re-index)
-      stagesData.forEach((s: any) => {
-        if (s.roleType === 'vp-admin' || s.roleType === 'accountant-revalidation') {
-           s.stageOrder += 10; 
-        }
+      // Keep payment/revalidation/VP stages strictly ordered after initial stages and normalize initial statuses
+      const orderedStages = [...stagesData].sort((a: any, b: any) => {
+        const rank = (r: string) => {
+          if (r === 'client-receipt-submission') return 90;
+          if (r === 'accountant-revalidation') return 91;
+          if (r === 'vp-admin' || r === 'final-admin-final') return 99;
+          return 10;
+        };
+        const ra = rank(a.roleType);
+        const rb = rank(b.roleType);
+        if (ra !== rb) return ra - rb;
+        return (a.stageOrder || 0) - (b.stageOrder || 0);
       });
-      stagesData.sort((a: any, b: any) => a.stageOrder - b.stageOrder);
-      stagesData.forEach((s: any, idx: number) => {
-        s.stageOrder = idx + 1;
-      });
+      stagesData = normalizeInitialWorkflowStages(orderedStages).map((s: any, idx: number) => ({
+        stageOrder: idx + 1,
+        stageName: s.stageName,
+        roleType: s.roleType,
+        status: s.status,
+      }));
 
       const requesterDept = user.department || (parsed.data as any).requestingOrg || null;
       const reservation = await prisma.reservation.create({
@@ -261,16 +271,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
       });
 
-      // Notify first-stage approver
-      const firstStage = reservation.workflowStages.find((s: any) => s.status === 'pending');
-      if (firstStage) {
-        const approvers = await findApproversByRole(firstStage.roleType, firstStage.stageName, requesterDept || '');
+      // Notify all initial pending approvers (including Accountant for guest/fundraising billing)
+      const pendingStages = reservation.workflowStages.filter((s: any) => s.status === 'pending');
+      const notifiedApprovers = new Set<string>();
+      for (const pStage of pendingStages) {
+        const approvers = await findApproversByRole(pStage.roleType, pStage.stageName, requesterDept || '');
         for (const approver of approvers) {
+          if (notifiedApprovers.has(approver.id)) continue;
+          notifiedApprovers.add(approver.id);
           await prisma.notification.create({
             data: {
               type: 'pending',
               title: 'New Request Needs Your Review',
-              message: `${user.name} submitted a facility reservation for "${facility.name}" requiring your approval (${firstStage.stageName}).`,
+              message: `${user.name} submitted a facility reservation for "${facility.name}" requiring your review (${pStage.stageName}).`,
               userId: approver.id,
               reservationId: reservation.id
             }

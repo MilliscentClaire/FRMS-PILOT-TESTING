@@ -398,29 +398,35 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
         </div>
 
         {/* Current Stage or Final Status */}
-        {request.status === "pending" && (
-          <div className="bg-blue-50 border border-blue-200 p-2 rounded-lg text-sm">
-            <p className="text-blue-900 font-medium">
-              Stage{" "}
-              {
-                request.workflowStages?.find((s: any) => s.status === "pending")
-                  ?.stageOrder
-              }
-              :{" "}
-              {
-                request.workflowStages?.find((s: any) => s.status === "pending")
-                  ?.stageName
-              }
-            </p>
-            <p className="text-blue-700 text-xs mt-0.5">
-              Pending review by{" "}
-              {
-                request.workflowStages?.find((s: any) => s.status === "pending")
-                  ?.approverRole
-              }
-            </p>
-          </div>
-        )}
+        {request.status === "pending" && (() => {
+          const pendingStagesList = (request.workflowStages || []).filter((s: any) => s.status === "pending");
+          const clientReceiptPending = pendingStagesList.find((s: any) => s.roleType === "client-receipt-submission");
+          const activeStage = clientReceiptPending || pendingStagesList[0];
+          const accountantApproved = (request.workflowStages || []).some(
+            (s: any) => s.roleType === "accountant" && s.status === "approved"
+          );
+          const hasAccountantStage = (request.workflowStages || []).some(
+            (s: any) => s.roleType === "accountant"
+          );
+          return (
+            <div className={`border p-2.5 rounded-lg text-sm ${clientReceiptPending ? "bg-amber-50 border-amber-300" : "bg-blue-50 border-blue-200"}`}>
+              <p className={`${clientReceiptPending ? "text-amber-900" : "text-blue-900"} font-medium`}>
+                {activeStage
+                  ? `Stage ${activeStage.stageOrder}: ${activeStage.stageName}`
+                  : "Pending Initial Review"}
+              </p>
+              <p className={`${clientReceiptPending ? "text-amber-800" : "text-blue-700"} text-xs mt-0.5`}>
+                {clientReceiptPending
+                  ? "Billing finalized by Accountant — please go to the Payments tab to submit your proof of cashier payment."
+                  : hasAccountantStage && !accountantApproved
+                    ? "Pending review & manual billing assessment by Accountant and initial reviewers."
+                    : activeStage?.roleType === "accountant-revalidation"
+                      ? "Proof of payment submitted (Checked ✓) — awaiting Accountant cross-reference verification."
+                      : `Pending action: ${pendingStagesList.map((s: any) => s.stageName).join(", ") || "In Progress"}`}
+              </p>
+            </div>
+          );
+        })()}
 
         {request.status === "rejected" && (
           <div className="bg-red-50 border border-red-200 p-2 rounded-lg text-sm">
