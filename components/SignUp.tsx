@@ -12,6 +12,10 @@ import {
 import { toast } from "sonner";
 import imgSeal from "../imports/asset/seal.png";
 import imgCover from "../imports/asset/cover.jpg";
+import {
+  ACCREDITED_ORGANIZATIONS,
+  OFFICER_POSITIONS,
+} from "../lib/accreditedOrgs";
 
 interface SignUpProps {
   onSignUpComplete: () => void;
@@ -79,6 +83,8 @@ export function SignUp({ onSignUpComplete, onNavigateToLogin }: SignUpProps) {
   const [subtype, setSubtype] = useState("");
   const [department, setDepartment] = useState("");
   const [organizations, setOrganizations] = useState("");
+  const [selectedOrg, setSelectedOrg] = useState("");
+  const [officerPosition, setOfficerPosition] = useState("President");
   const [idNumber, setIdNumber] = useState("");
 
   const [showPassword, setShowPassword] = useState(false);
@@ -121,13 +127,21 @@ export function SignUp({ onSignUpComplete, onNavigateToLogin }: SignUpProps) {
       if (!finalDepartment) finalDepartment = "Unassigned";
 
       let finalOrgs = null;
-      if (organizations.trim() !== "") {
+      if (role === "student" && selectedOrg) {
+        const orgLabel =
+          selectedOrg === "Other"
+            ? organizations.trim()
+            : `${selectedOrg} (${officerPosition})`;
+        if (orgLabel) finalOrgs = JSON.stringify([orgLabel]);
+      } else if (organizations.trim() !== "") {
         const orgList = organizations
           .split(",")
           .map((o) => o.trim())
           .filter((o) => o.length > 0);
         finalOrgs = JSON.stringify(orgList);
       }
+
+      const requiresVerification = role === "student" || role === "faculty" || role === "staff";
 
       const res = await fetch("/api/users", {
         method: "POST",
@@ -141,15 +155,23 @@ export function SignUp({ onSignUpComplete, onNavigateToLogin }: SignUpProps) {
           department: finalDepartment,
           idNumber,
           organizations: finalOrgs,
+          isVerified: role === "guest" ? true : false,
         }),
       });
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to create account");
 
-      toast.success("Account created successfully!", {
-        description: "Please sign in to continue.",
-      });
+      toast.success(
+        requiresVerification
+          ? "Registration submitted! Pending Head verification."
+          : "Account created successfully!",
+        {
+          description: requiresVerification
+            ? "Your Department Dean / Organization Adviser or Unit Head will verify your @unc.edu.ph membership before you can sign in."
+            : "Please sign in to continue.",
+        },
+      );
 
       onSignUpComplete();
     } catch (error: any) {
@@ -303,17 +325,83 @@ export function SignUp({ onSignUpComplete, onNavigateToLogin }: SignUpProps) {
               )}
 
               {/* Organizations */}
-              {(role === "student" || role === "faculty") && (
+              {role === "student" && (
+                <div className="space-y-2">
+                  <select
+                    className="block w-full px-3 py-2 bg-black/40 border border-white/10 rounded-lg text-white appearance-none focus:outline-none focus:ring-1 focus:ring-[#C41E3A]/50 text-sm"
+                    value={selectedOrg}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSelectedOrg(val);
+                      const matched = ACCREDITED_ORGANIZATIONS.find((o) => o.name === val);
+                      if (matched && !department) {
+                        setDepartment(matched.department);
+                      }
+                    }}
+                    required
+                  >
+                    <option value="" className="bg-zinc-900 text-gray-400">
+                      Select Accredited Organization...
+                    </option>
+                    {ACCREDITED_ORGANIZATIONS.map((org) => (
+                      <option key={org.name} value={org.name} className="bg-zinc-900">
+                        {org.name}
+                      </option>
+                    ))}
+                    <option value="Other" className="bg-zinc-900">
+                      Other / Unlisted Organization
+                    </option>
+                  </select>
+
+                  {selectedOrg === "Other" && (
+                    <input
+                      type="text"
+                      className="block w-full px-3 py-2 bg-black/40 border border-white/10 rounded-lg text-white placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-[#C41E3A]/50 text-sm"
+                      placeholder="Enter Accredited Organization Name"
+                      value={organizations}
+                      onChange={(e) => setOrganizations(e.target.value)}
+                      required
+                    />
+                  )}
+
+                  <select
+                    className="block w-full px-3 py-2 bg-black/40 border border-white/10 rounded-lg text-white appearance-none focus:outline-none focus:ring-1 focus:ring-[#C41E3A]/50 text-sm"
+                    value={officerPosition}
+                    onChange={(e) => setOfficerPosition(e.target.value)}
+                    required
+                  >
+                    {OFFICER_POSITIONS.map((pos) => (
+                      <option key={pos} value={pos} className="bg-zinc-900">
+                        Officer Position: {pos}
+                      </option>
+                    ))}
+                  </select>
+
+                  {(() => {
+                    const matched = ACCREDITED_ORGANIZATIONS.find(
+                      (o) => o.name === selectedOrg,
+                    );
+                    if (!matched) return null;
+                    return (
+                      <p className="text-[11px] text-amber-300/90 bg-amber-950/40 border border-amber-500/20 rounded-md px-2.5 py-1.5">
+                        Adviser: <strong>{matched.adviserName}</strong> ({matched.adviserEmail}) — your Dean / Adviser will verify your membership.
+                      </p>
+                    );
+                  })()}
+                </div>
+              )}
+
+              {role === "faculty" && (
                 <div>
                   <input
                     type="text"
                     className="block w-full px-3 py-2 bg-black/40 border border-white/10 rounded-lg text-white placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-[#C41E3A]/50 text-sm"
-                    placeholder="Organizations (comma-separated, optional)"
+                    placeholder="Organizations Advised (comma-separated, optional)"
                     value={organizations}
                     onChange={(e) => setOrganizations(e.target.value)}
                   />
                   <p className="text-[10px] text-gray-500 mt-1 ml-1">
-                    e.g. CS Council, Glee Club
+                    e.g. Association of Computer Studies Students (ACSS), UNC Glee Club
                   </p>
                 </div>
               )}

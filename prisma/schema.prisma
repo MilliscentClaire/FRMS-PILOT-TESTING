@@ -81,6 +81,10 @@ model Reservation {
   endorsedAdviserEmail  String?
   layoutFileUrl     String?  @db.LongText
   layoutDescription String?  @db.Text
+  specialConsideration String? @db.Text // VIP / reconsideration remarks from requester
+  reconsiderationStatus String? // null | requested | granted | declined
+  followUpCount     Int      @default(0)
+  lastFollowUpAt    DateTime?
   requestingOrg     String?  // e.g. "Glee Club" if the booking is made on behalf of an org
   agreedToGuidelines Boolean  @default(false)
   dates             String?  @db.Text // JSON array of selected date ISO strings
@@ -144,7 +148,8 @@ model Resource {
   condition   String   @default("good") // 'good', 'fair', 'damaged_under_maintenance', 'out_of_service'
   location    String?
   notes       String?
-  managedBy   String   @default("gbmo") // 'gbmo' | 'ict'
+  managedBy   String   @default("gbmo") // handler office: 'gbmo' | 'ict' | 'nstp' | 'osa' | ... (the office that edits condition/stock)
+  isShareable Boolean  @default(false) // shared with another office; only the owner approves
   minStockAlert Int?   // alert threshold (low stock warning)
   rentalFee   Float    @default(0)
   lastMaintained DateTime?
@@ -206,6 +211,11 @@ model ReservationPersonnel {
   reservationId String
   reservation   Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
   role          String      // e.g., "janitorial", "security"
+  minStaff      Int         @default(1)
+  maxStaff      Int?
+  assignedNames String?     @db.Text // JSON array of staff names assigned by the unit head (liability)
+  assignedBy    String?
+  assignedAt    DateTime?
 }
 
 model AuditLog {
@@ -220,4 +230,30 @@ model AuditLog {
 
   userId      String
   user        User     @relation(fields: [userId], references: [id])
+}
+
+
+// Notes attached to a reservation: post-approval heads-up, follow-ups, VIP / reconsideration remarks,
+// client affordability notices, and per-approver notes.
+model ReservationNote {
+  id            String   @id @default(uuid())
+  reservationId String
+  kind          String   // 'heads-up' | 'follow-up' | 'reconsideration' | 'affordability' | 'approver-note' | 'damage'
+  authorEmail   String
+  authorName    String
+  authorRole    String?
+  message       String   @db.Text
+  createdAt     DateTime @default(now())
+
+  @@index([reservationId])
+}
+
+// GBMO-maintained note on how many staff per unit are available (shown when requesters pick staff)
+model StaffCapacity {
+  id          String   @id @default(uuid())
+  role        String   @unique // 'janitorial', 'security', 'electrician', ...
+  available   Int      @default(0)
+  note        String?
+  updatedBy   String?
+  updatedAt   DateTime @updatedAt
 }

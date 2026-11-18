@@ -18,6 +18,7 @@ import { toast } from 'sonner';
 import type { User } from '../App';
 import { workflowEngine } from './WorkflowEngine';
 import { getInitialWorkflowStageStatus, INITIAL_OPERATIONAL_ROLE_TYPES } from '../lib/paymentBillingUtils';
+import { getInitialStageStatus } from '../lib/workflowRules';
 import { Step1ActivityDetails } from './request-form/Step1ActivityDetails';
 import { Step2VenueAttendees } from './request-form/Step2VenueAttendees';
 import { Step3ResourcesEquipment } from './request-form/Step3ResourcesEquipment';
@@ -158,6 +159,7 @@ export function RequestForm({ currentUser }: RequestFormProps) {
 
   // Step 4: Personnel Services
   const [selectedPersonnel, setSelectedPersonnel] = useState<{[key: string]: boolean}>({});
+  const [personnelCounts, setPersonnelCounts] = useState<Record<string, { min: number; max: number }>>({});
 
   // Additional Back-of-Sheet Fields
   const [adviserName, setAdviserName] = useState('');
@@ -165,6 +167,7 @@ export function RequestForm({ currentUser }: RequestFormProps) {
   const [isFundraising, setIsFundraising] = useState(false); // student-sponsored fundraising
   const [layoutFileUrl, setLayoutFileUrl] = useState('');
   const [layoutDescription, setLayoutDescription] = useState('');
+  const [specialConsideration, setSpecialConsideration] = useState('');
   const [agreedToGuidelines, setAgreedToGuidelines] = useState(false);
 
   // Availability State
@@ -463,10 +466,35 @@ export function RequestForm({ currentUser }: RequestFormProps) {
 
 
   const handlePersonnelToggle = (value: string) => {
+    const willCheck = !selectedPersonnel[value];
     setSelectedPersonnel(prev => ({
       ...prev,
-      [value]: !prev[value]
+      [value]: willCheck
     }));
+    if (willCheck) {
+      setPersonnelCounts(prev => prev[value] ? prev : { ...prev, [value]: { min: 1, max: 1 } });
+    }
+  };
+
+  const handleApplySuggestedDates = (isoDates: string[]) => {
+    const nextDates = isoDates
+      .map(iso => new Date(iso))
+      .filter(d => !Number.isNaN(d.getTime()))
+      .sort((a, b) => a.getTime() - b.getTime());
+    if (nextDates.length === 0) return;
+
+    const nextDateTimes: Record<string, { start: string; end: string }> = {};
+    nextDates.forEach((d, idx) => {
+      const oldDate = selectedDates[idx];
+      const existing = oldDate ? dateTimes[oldDate.toDateString()] : undefined;
+      nextDateTimes[d.toDateString()] = existing
+        ? { ...existing }
+        : { start: timeStart || '08:00', end: timeEnd || '17:00' };
+    });
+
+    setSelectedDates(nextDates);
+    setDateTimes(nextDateTimes);
+    toast.success('Event dates updated to suggested open slot');
   };
 
   const getVenueDisplay = (): string => {
@@ -725,6 +753,8 @@ const confirmSubmit = async () => {
       setTimeStart('');
       setTimeEnd('');
       setSelectedPersonnel({});
+      setPersonnelCounts({});
+      setSpecialConsideration('');
       setSelectedResources({});
       setSelectedICT({});
       setResourceQuantities({});
@@ -760,14 +790,11 @@ const confirmSubmit = async () => {
     });
     
     // Convert workflow chain to Prisma format using shared stage-gating rules
-    const hasInitialParallel = workflowChain.some((s) =>
-      INITIAL_OPERATIONAL_ROLE_TYPES.has(s.roleType),
-    );
     const approvalStages = workflowChain.map((stage, index) => ({
       stageOrder: index + 1,
       stageName: stage.stageName,
       roleType: stage.roleType,
-      status: getInitialWorkflowStageStatus(stage.roleType, hasInitialParallel),
+      status: getInitialStageStatus(stage.roleType, workflowChain),
     }));
 
     try {
@@ -807,7 +834,12 @@ const confirmSubmit = async () => {
           workflowStages: approvalStages,
           personnelNeeded: Object.entries(selectedPersonnel)
             .filter(([, checked]) => checked)
-            .map(([value]) => value),
+            .map(([role]) => {
+              const counts = personnelCounts[role] || { min: 1, max: 1 };
+              const min = Math.max(1, counts.min || 1);
+              const max = Math.max(min, counts.max || min);
+              return { role, min, max };
+            }),
           equipmentRequests: (() => {
             const reqs: Record<string, number> = {};
             physicalResources.forEach((r) => {
@@ -848,6 +880,7 @@ const confirmSubmit = async () => {
           adviserEmail,
           layoutFileUrl,
           layoutDescription,
+          specialConsideration: specialConsideration.trim() || null,
           agreedToGuidelines,
           isFundraising: !isGuestUser && activityType === 'student' && isFundraising,
         })
@@ -881,12 +914,12 @@ const confirmSubmit = async () => {
     }
   };
 
-  // 3-day lead time: disable dates within next 3 days from today
+  // 5-day lead time (General Guidelines Rule #2): disable dates within 5 days from today
   const getLeadTimeDisabled = (date: Date): boolean => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const leadTimeDate = new Date(today);
-    leadTimeDate.setDate(today.getDate() + 3);
+    leadTimeDate.setDate(today.getDate() + 5);
     return date < leadTimeDate;
   };
 
@@ -979,7 +1012,7 @@ const confirmSubmit = async () => {
               <div className="space-y-3">
                 <h4 className="font-semibold text-[#C41E3A]">1. Submission & Scheduling Protocols</h4>
                 <div className="ml-4 space-y-2">
-                  <p><span className="font-medium">Online Filing:</span> All requests must be submitted through the Facility Reservation Portal at least three (3) days prior to the event date. The system will automatically lock dates that do not meet this lead time.</p>
+                  <p><span className="font-medium">Online Filing (Rule 2):</span> Filing of the Activity / Facility Sheet must be done at least five (5) days prior to the start of the activity. The system automatically disables dates within 5 days from today.</p>
                   <p><span className="font-medium">Availability Check:</span> Users must check the system calendar for venue availability before proceeding. The system prevents double-booking; however, conflicts with major university events will be flagged during review.</p>
                   <p><span className="font-medium">Examination Ban:</span> Activities sponsored by student organizations are strictly prohibited ten (10) days prior to major examination periods. The system will disable booking during these dates.</p>
                 </div>
@@ -1053,6 +1086,12 @@ const confirmSubmit = async () => {
               expectedNumber={expectedNumber} setExpectedNumber={setExpectedNumber}
               conflict={getConflictForVenue()}
               checkVenueConflict={(v) => getConflictForVenue(v)}
+              selectedDates={selectedDates}
+              dateTimes={dateTimes}
+              timeStart={timeStart}
+              timeEnd={timeEnd}
+              facilityName={getVenueDisplay()}
+              onApplySuggestedDates={handleApplySuggestedDates}
             />
           )}
 
@@ -1085,7 +1124,9 @@ const confirmSubmit = async () => {
             <Step4PersonnelServices 
               isGuestUser={isGuestUser}
               selectedPersonnel={selectedPersonnel} 
-              handlePersonnelToggle={handlePersonnelToggle} 
+              handlePersonnelToggle={handlePersonnelToggle}
+              personnelCounts={personnelCounts}
+              setPersonnelCounts={setPersonnelCounts}
             />
           )}
 
@@ -1099,7 +1140,10 @@ const confirmSubmit = async () => {
               selectedResources={selectedResources} resourceQuantities={resourceQuantities}
               otherResource={otherResource} selectedICT={selectedICT} ictQuantities={ictQuantities}
               otherICT={otherICT} selectedPersonnel={selectedPersonnel}
+              personnelCounts={personnelCounts}
               catalogResources={catalogResources}
+              specialConsideration={specialConsideration}
+              setSpecialConsideration={setSpecialConsideration}
               agreedToGuidelines={agreedToGuidelines} setAgreedToGuidelines={setAgreedToGuidelines}
             />
           )}

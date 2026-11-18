@@ -1,6 +1,5 @@
 import { fetchWithAuth } from "../lib/apiClient";
 import { PageHeader } from "./PageHeader";
-import { parsePaymentMetadata, evaluateCrossReferenceMatch } from "../lib/paymentBillingUtils";
 import { useState, useEffect, type ReactNode } from "react";
 import {
   Card,
@@ -34,6 +33,8 @@ import {
   Search,
   Download,
   Ban,
+  Edit3,
+  HelpCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { User } from "../App";
@@ -116,6 +117,29 @@ const statusBadge = (status: string) => {
   );
 };
 
+interface NormalizedInvoiceItem {
+  name: string;
+  qty: number;
+  fee: number;
+  multiplier: number;
+}
+
+const parseInvoiceItems = (notes: string | null): NormalizedInvoiceItem[] => {
+  if (!notes) return [];
+  try {
+    const parsed = JSON.parse(notes);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((it: any) => ({
+      name: String(it.name || it.desc || "Item"),
+      qty: Number(it.qty) || 1,
+      fee: Number(it.fee ?? it.amount) || 0,
+      multiplier: Number(it.multiplier) || 1,
+    }));
+  } catch {
+    return [];
+  }
+};
+
 export function PaymentManagement({ currentUser }: PaymentManagementProps) {
   const isGBMO = currentUser.role === "admin" && currentUser.subtype === "gbmo";
   const isAccountant =
@@ -129,7 +153,6 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
     currentUser.role === "faculty";
 
   const [payments, setPayments] = useState<PaymentEntry[]>([]);
-  const [pendingBillingReservations, setPendingBillingReservations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
 
@@ -147,30 +170,26 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [rejectionReason, setRejectionReason] = useState("");
 
+  // Client affordability heads-up state
+  const [headsUpOpen, setHeadsUpOpen] = useState(false);
+  const [headsUpAction, setHeadsUpAction] = useState<"reduce" | "cancel">("reduce");
+  const [headsUpDropItems, setHeadsUpDropItems] = useState<string[]>([]);
+  const [headsUpMessage, setHeadsUpMessage] = useState("");
+  const [headsUpSaving, setHeadsUpSaving] = useState(false);
+
+  // Accountant revise invoice state
+  const [reviseOpen, setReviseOpen] = useState(false);
+  const [reviseItems, setReviseItems] = useState<NormalizedInvoiceItem[]>([]);
+  const [reviseNote, setReviseNote] = useState("");
+  const [reviseSaving, setReviseSaving] = useState(false);
+
   const fetchPayments = async () => {
     try {
       const url = isClient
         ? `/api/payments?userEmail=${currentUser.email}`
         : "/api/payments";
-      const [payRes, bookingsRes] = await Promise.all([
-        fetchWithAuth(url),
-        isClient ? fetchWithAuth("/api/bookings") : Promise.resolve(null),
-      ]);
-      const payData: PaymentEntry[] = payRes.ok ? await payRes.json() : [];
-      if (payRes.ok) setPayments(payData);
-
-      if (isClient && bookingsRes && bookingsRes.ok) {
-        const allBookings = await bookingsRes.json();
-        const paymentResIds = new Set(payData.map((p) => p.reservationId));
-        const awaiting = (Array.isArray(allBookings) ? allBookings : []).filter(
-          (b: any) =>
-            b.user?.email === currentUser.email &&
-            b.status === "pending" &&
-            !paymentResIds.has(b.id) &&
-            b.workflowStages?.some((s: any) => s.roleType === "accountant"),
-        );
-        setPendingBillingReservations(awaiting);
-      }
+      const res = await fetchWithAuth(url);
+      if (res.ok) setPayments(await res.json());
     } catch (e) {
       console.error(e);
     } finally {
@@ -270,6 +289,82 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
  </body></html>
  `);
     w.document.close();
+  };
+
+  const handleSubmitHeadsUp = async () => {
+    if (!selectedPayment) return;
+    setHeadsUpSaving(true);
+    try {
+      const res = await fetchWithAuth("/api/payments/heads-up", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          paymentId: selectedPayment.id,
+          action: headsUpAction,
+          dropItems: headsUpAction === "reduce" ? headsUpDropItems : undefined,
+          message: headsUpMessage.trim(),
+          userEmail: currentUser.email,
+        }),
+      });
+      if (res.ok) {
+        toast.success(
+          headsUpAction === "cancel"
+            ? "Reservation cancelled due to budget constraints."
+            : "Heads-up sent to the Accountant! They can revise your invoice.",
+        );
+        setHeadsUpOpen(false);
+        setHeadsUpDropItems([]);
+        setHeadsUpMessage("");
+        fetchPayments();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || "Failed to send heads-up");
+      }
+    } catch {
+      toast.error("Network error. Please try again.");
+    } finally {
+      setHeadsUpSaving(false);
+    }
+  };
+
+  const handleReviseInvoice = async () => {
+    if (!selectedPayment) return;
+    const valid = reviseItems.filter((i) => i.name.trim() && i.fee >= 0);
+    if (valid.length === 0) {
+      toast.error("Please include at least one valid line item.");
+      return;
+    }
+    setReviseSaving(true);
+    try {
+      const res = await fetchWithAuth("/api/payments/invoice", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reservationId: selectedPayment.reservationId,
+          items: valid.map((i) => ({
+            name: i.name.trim(),
+            qty: i.qty || 1,
+            fee: i.fee || 0,
+            multiplier: i.multiplier || 1,
+          })),
+          note: reviseNote.trim(),
+          userEmail: currentUser.email,
+        }),
+      });
+      if (res.ok) {
+        toast.success("Invoice revised and client notified!");
+        setReviseOpen(false);
+        setReviseNote("");
+        fetchPayments();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || "Failed to revise invoice");
+      }
+    } catch {
+      toast.error("Network error. Please try again.");
+    } finally {
+      setReviseSaving(false);
+    }
   };
 
   // SRS 3.1.5: GBMO staff verifies or rejects payment
@@ -403,43 +498,9 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
         </div>
       )}
 
-      {/* Pending Billing Requests (Awaiting Accountant OR & Equipment Pricing) */}
-      {isClient && pendingBillingReservations.length > 0 && (
-        <div className="space-y-3">
-          {pendingBillingReservations.map((resItem: any) => (
-            <Card key={resItem.id} className="border-amber-200 bg-amber-50/50">
-              <CardContent className="pt-4 space-y-2">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <p className="font-semibold text-gray-800">{resItem.purpose || "—"}</p>
-                    <p className="text-sm text-gray-600">
-                      {resItem.facility?.name} ·{" "}
-                      {resItem.timeStart
-                        ? new Date(resItem.timeStart).toLocaleDateString("en-PH", {
-                            year: "numeric",
-                            month: "short",
-                            day: "numeric",
-                          })
-                        : "—"}
-                    </p>
-                  </div>
-                  <Badge className="bg-amber-500 text-white text-xs flex items-center w-fit">
-                    <Clock className="w-3 h-3 mr-1" />
-                    Pending Accountant Billing
-                  </Badge>
-                </div>
-                <p className="text-xs text-amber-900 bg-amber-100/80 border border-amber-200 rounded px-3 py-2">
-                  Your reservation request has been forwarded to the Accountant. Once the Accountant inputs the OR Number and equipment pricing and approves the billing stage, your invoice will appear here so you can pay at the cashier and upload proof of payment.
-                </p>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
-
       {/* Payment List */}
       <div className="space-y-4">
-        {filtered.length === 0 && (!isClient || pendingBillingReservations.length === 0) ? (
+        {filtered.length === 0 ? (
           <Card>
             <CardContent className="py-12 text-center text-gray-500">
               <DollarSign className="w-10 h-10 mx-auto mb-3 opacity-30" />
@@ -538,51 +599,40 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
                     </div>
                   </div>
 
-                  {/* Itemized Fee Breakdown (Accountant Pricing + Multiplier) */}
-                  {(() => {
-                    const meta = parsePaymentMetadata(p);
-                    if (meta.items.length === 0 && !meta.invoiceOrNumber && !meta.accountantNotes) {
-                      return null;
-                    }
+                  {/* Itemized Fee Breakdown (if auto-generated from resource fees) */}
+                  {p.notes && (() => {
+                    const items = parseInvoiceItems(p.notes);
+                    if (items.length === 0) return null;
                     return (
-                      <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-sm space-y-2">
-                        <div className="flex items-center justify-between flex-wrap gap-2">
-                          <p className="font-semibold text-emerald-800 text-xs">
-                            Itemized Billing Breakdown (Accountant Assessment)
-                          </p>
-                          {meta.invoiceOrNumber && (
-                            <span className="text-xs font-medium text-emerald-900">
-                              Issued OR / Ref#: <strong>{meta.invoiceOrNumber}</strong>
-                            </span>
-                          )}
+                      <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-sm">
+                        <p className="font-semibold text-emerald-800 text-xs mb-2">📋 Itemized Breakdown</p>
+                        <div className="space-y-1">
+                          {items.map((item, i) => {
+                            const lineTotal = item.qty * item.fee * (item.multiplier || 1);
+                            return (
+                              <div key={i} className="flex justify-between gap-2 text-emerald-700">
+                                <span>
+                                  {item.name}{" "}
+                                  <span className="text-xs text-emerald-600">
+                                    ({item.qty} × ₱{item.fee.toLocaleString("en-PH", { minimumFractionDigits: 2 })} × {item.multiplier || 1})
+                                  </span>
+                                </span>
+                                <span className="font-medium shrink-0">
+                                  ₱{lineTotal.toLocaleString("en-PH", { minimumFractionDigits: 2 })}
+                                </span>
+                              </div>
+                            );
+                          })}
                         </div>
-                        {meta.items.length > 0 && (
-                          <>
-                            <div className="space-y-1">
-                              {meta.items.map((item, i) => (
-                                <div key={item.id || i} className="flex justify-between text-emerald-800 text-xs">
-                                  <span>
-                                    {item.name} × {item.qty} (@ ₱{item.unitPrice.toLocaleString("en-PH", { minimumFractionDigits: 2 })})
-                                  </span>
-                                  <span className="font-medium">
-                                    ₱{(item.unitPrice * item.qty).toLocaleString("en-PH", { minimumFractionDigits: 2 })}
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                            <div className="flex justify-between pt-2 border-t border-emerald-300 font-bold text-emerald-900 text-xs">
-                              <span>Total Amount Due</span>
-                              <span>
-                                ₱{p.amountDue.toLocaleString("en-PH", { minimumFractionDigits: 2 })}
-                              </span>
-                            </div>
-                          </>
-                        )}
-                        {meta.accountantNotes && (
-                          <p className="text-xs text-emerald-800 pt-1">
-                            <strong>Accountant Note:</strong> {meta.accountantNotes}
-                          </p>
-                        )}
+                        <div className="flex justify-between mt-2 pt-2 border-t border-emerald-300 font-bold text-emerald-900 text-xs">
+                          <span>Total</span>
+                          <span>
+                            ₱
+                            {items
+                              .reduce((s, i) => s + i.qty * i.fee * (i.multiplier || 1), 0)
+                              .toLocaleString("en-PH", { minimumFractionDigits: 2 })}
+                          </span>
+                        </div>
                       </div>
                     );
                   })()}
@@ -632,26 +682,76 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
                       p.reservation?.status !== "cancelled" &&
                       (p.paymentStatus === "unpaid" ||
                         p.paymentStatus === "rejected") && (
+                        <>
+                          <Button
+                            size="sm"
+                            className="bg-[#C41E3A] hover:bg-[#A01830]"
+                            onClick={() => {
+                              setSelectedPayment(p);
+                              setOrNumber(p.orNumber || "");
+                              setPaymentDate(
+                                p.paymentDate ? p.paymentDate.split("T")[0] : "",
+                              );
+                              setAmountPaid(
+                                p.amountPaid ? String(p.amountPaid) : "",
+                              );
+                              setReceiptFile(null);
+                              setUploadOpen(true);
+                            }}
+                          >
+                            <Upload className="w-4 h-4 mr-2" />
+                            {p.paymentStatus === "rejected"
+                              ? "Resubmit Proof of Payment"
+                              : "Submit Proof of Payment"}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="border-amber-400 text-amber-800 hover:bg-amber-50"
+                            onClick={() => {
+                              setSelectedPayment(p);
+                              setHeadsUpAction("reduce");
+                              setHeadsUpDropItems([]);
+                              setHeadsUpMessage("");
+                              setHeadsUpOpen(true);
+                            }}
+                          >
+                            <HelpCircle className="w-4 h-4 mr-2" />
+                            Can&apos;t afford this amount? (Heads-Up)
+                          </Button>
+                        </>
+                      )}
+                    {/* Accountant: Revise Invoice on non-verified invoices */}
+                    {isAccountant &&
+                      p.reservation?.status !== "cancelled" &&
+                      p.paymentStatus !== "verified" && (
                         <Button
                           size="sm"
-                          className="bg-[#C41E3A] hover:bg-[#A01830]"
+                          variant="outline"
+                          className="border-indigo-400 text-indigo-800 hover:bg-indigo-50"
                           onClick={() => {
                             setSelectedPayment(p);
-                            setOrNumber(p.receiptPhotoUrl ? p.orNumber || "" : "");
-                            setPaymentDate(
-                              p.paymentDate ? p.paymentDate.split("T")[0] : "",
+                            const parsed = parseInvoiceItems(p.notes);
+                            setReviseItems(
+                              parsed.length > 0
+                                ? parsed
+                                : [
+                                    {
+                                      name: p.reservation?.facility?.name
+                                        ? `${p.reservation.facility.name} Rental`
+                                        : "Facility Rental Fee",
+                                      qty: 1,
+                                      fee: p.amountDue || 0,
+                                      multiplier: 1,
+                                    },
+                                  ],
                             );
-                            setAmountPaid(
-                              p.amountPaid ? String(p.amountPaid) : "",
-                            );
-                            setReceiptFile(null);
-                            setUploadOpen(true);
+                            setReviseNote("");
+                            setReviseOpen(true);
                           }}
                         >
-                          <Upload className="w-4 h-4 mr-2" />
-                          {p.paymentStatus === "rejected"
-                            ? "Resubmit Proof of Payment"
-                            : "Submit Proof of Payment"}
+                          <Edit3 className="w-4 h-4 mr-2" />
+                          Revise Invoice
                         </Button>
                       )}
                     {/* SRS 3.1.2: Download billing invoice */}
@@ -825,9 +925,7 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
               3.1.5–3.1.6)
             </DialogDescription>
           </DialogHeader>
-          {selectedPayment && (() => {
-            const xref = evaluateCrossReferenceMatch(selectedPayment);
-            return (
+          {selectedPayment && (
             <div className="space-y-4 py-2">
               <div className="p-3 bg-gray-50 rounded-lg text-sm space-y-1">
                 <div className="flex justify-between">
@@ -841,12 +939,6 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
                   <span>{selectedPayment.reservation?.facility?.name}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-500">Accountant Issued OR#:</span>
-                  <span className="font-semibold">
-                    {xref.invoiceOrNumber || "—"}
-                  </span>
-                </div>
-                <div className="flex justify-between">
                   <span className="text-gray-500">Amount Due:</span>
                   <span className="font-semibold">
                     ₱
@@ -856,8 +948,8 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-500">Client Submitted OR#:</span>
-                  <span className={`font-semibold ${xref.orMatches ? "text-green-700" : "text-blue-700"}`}>
+                  <span className="text-gray-500">OR Number:</span>
+                  <span className="font-semibold text-blue-700">
                     {selectedPayment.orNumber || "—"}
                   </span>
                 </div>
@@ -907,8 +999,7 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
                 />
               </div>
             </div>
-            );
-          })()}
+          )}
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setVerifyOpen(false)}>
               Cancel
@@ -927,6 +1018,280 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
             >
               <CheckCircle className="w-4 h-4 mr-2" />
               Verify Payment
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Client Affordability Heads-Up Dialog */}
+      <Dialog open={headsUpOpen} onOpenChange={setHeadsUpOpen}>
+        <DialogContent className="sm:max-w-[520px]">
+          <DialogHeader>
+            <DialogTitle className="text-amber-800 flex items-center gap-2">
+              <HelpCircle className="w-5 h-5 text-amber-600" />
+              Can&apos;t Afford This Amount? (Heads-Up)
+            </DialogTitle>
+            <DialogDescription>
+              Let the Accountant know if you need a cost reduction or want to cancel due to budget constraints.
+            </DialogDescription>
+          </DialogHeader>
+          {selectedPayment && (
+            <div className="space-y-4 py-2">
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm flex justify-between items-center">
+                <span className="text-amber-900 font-medium">
+                  {selectedPayment.reservation?.facility?.name}
+                </span>
+                <span className="font-bold text-amber-900">
+                  ₱{selectedPayment.amountDue.toLocaleString("en-PH", { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setHeadsUpAction("reduce")}
+                  className={`p-3 rounded-lg border text-left text-sm transition ${
+                    headsUpAction === "reduce"
+                      ? "border-amber-500 bg-amber-50 ring-1 ring-amber-400"
+                      : "border-gray-200 hover:bg-gray-50"
+                  }`}
+                >
+                  <p className="font-semibold text-gray-900">Request Cost Reduction</p>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    Drop optional items or ask the Accountant to revise the invoice.
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHeadsUpAction("cancel")}
+                  className={`p-3 rounded-lg border text-left text-sm transition ${
+                    headsUpAction === "cancel"
+                      ? "border-red-500 bg-red-50 ring-1 ring-red-400"
+                      : "border-gray-200 hover:bg-gray-50"
+                  }`}
+                >
+                  <p className="font-semibold text-red-800">Cancel Reservation</p>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    Withdraw this reservation due to budget constraints.
+                  </p>
+                </button>
+              </div>
+
+              {headsUpAction === "reduce" && (() => {
+                const items = parseInvoiceItems(selectedPayment.notes);
+                if (items.length === 0) return null;
+                return (
+                  <div className="space-y-2">
+                    <Label className="text-xs font-semibold">
+                      Select optional items to drop (optional):
+                    </Label>
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto border rounded-lg p-2.5 bg-gray-50">
+                      {items.map((item, idx) => {
+                        const checked = headsUpDropItems.includes(item.name);
+                        const lineTotal = item.qty * item.fee * (item.multiplier || 1);
+                        return (
+                          <label
+                            key={idx}
+                            className="flex items-center justify-between gap-2 text-xs cursor-pointer py-1 px-1.5 rounded hover:bg-white"
+                          >
+                            <span className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setHeadsUpDropItems([...headsUpDropItems, item.name]);
+                                  } else {
+                                    setHeadsUpDropItems(
+                                      headsUpDropItems.filter((n) => n !== item.name),
+                                    );
+                                  }
+                                }}
+                              />
+                              <span>
+                                {item.name} ({item.qty} × ₱{item.fee.toFixed(2)} × {item.multiplier})
+                              </span>
+                            </span>
+                            <span className="font-medium text-gray-700">
+                              ₱{lineTotal.toLocaleString("en-PH", { minimumFractionDigits: 2 })}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold">
+                  {headsUpAction === "cancel"
+                    ? "Reason / Budget Notes (Optional)"
+                    : "Message to Accountant (Optional)"}
+                </Label>
+                <Textarea
+                  placeholder={
+                    headsUpAction === "cancel"
+                      ? "e.g. Budget was not approved for this event..."
+                      : "e.g. Can we remove the extra sound system or adjust to 1 day?"
+                  }
+                  value={headsUpMessage}
+                  onChange={(e) => setHeadsUpMessage(e.target.value)}
+                  rows={3}
+                />
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setHeadsUpOpen(false)}>
+              Close
+            </Button>
+            <Button
+              disabled={headsUpSaving}
+              className={
+                headsUpAction === "cancel"
+                  ? "bg-red-600 hover:bg-red-700"
+                  : "bg-amber-600 hover:bg-amber-700"
+              }
+              onClick={handleSubmitHeadsUp}
+            >
+              {headsUpSaving
+                ? "Sending..."
+                : headsUpAction === "cancel"
+                  ? "Confirm Cancellation"
+                  : "Send Cost Reduction Heads-Up"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Accountant Revise Invoice Dialog */}
+      <Dialog open={reviseOpen} onOpenChange={setReviseOpen}>
+        <DialogContent className="sm:max-w-[640px]">
+          <DialogHeader>
+            <DialogTitle className="text-indigo-900 flex items-center gap-2">
+              <Edit3 className="w-5 h-5 text-indigo-600" />
+              Revise Invoice
+            </DialogTitle>
+            <DialogDescription>
+              Edit line items (Qty × Rate × Days/Multiplier) and notify the client.
+            </DialogDescription>
+          </DialogHeader>
+          {selectedPayment && (
+            <div className="space-y-3 py-2 max-h-[65vh] overflow-y-auto px-1">
+              <div className="hidden sm:grid sm:grid-cols-12 gap-2 text-[11px] font-medium text-indigo-700 px-1">
+                <span className="col-span-4">Item Name</span>
+                <span className="col-span-2">Qty</span>
+                <span className="col-span-2">Fee (₱)</span>
+                <span className="col-span-2">Days/Mult</span>
+                <span className="col-span-2 text-right">Subtotal</span>
+              </div>
+              {reviseItems.map((item, idx) => (
+                <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                  <Input
+                    value={item.name}
+                    onChange={(e) => {
+                      const next = [...reviseItems];
+                      next[idx] = { ...next[idx], name: e.target.value };
+                      setReviseItems(next);
+                    }}
+                    placeholder="Item Name"
+                    className="sm:col-span-4"
+                  />
+                  <Input
+                    type="number"
+                    min="1"
+                    value={item.qty}
+                    onChange={(e) => {
+                      const next = [...reviseItems];
+                      next[idx] = { ...next[idx], qty: parseInt(e.target.value) || 1 };
+                      setReviseItems(next);
+                    }}
+                    placeholder="Qty"
+                    className="sm:col-span-2"
+                  />
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={item.fee}
+                    onChange={(e) => {
+                      const next = [...reviseItems];
+                      next[idx] = { ...next[idx], fee: parseFloat(e.target.value) || 0 };
+                      setReviseItems(next);
+                    }}
+                    placeholder="Fee"
+                    className="sm:col-span-2"
+                  />
+                  <Input
+                    type="number"
+                    min="1"
+                    value={item.multiplier}
+                    onChange={(e) => {
+                      const next = [...reviseItems];
+                      next[idx] = { ...next[idx], multiplier: parseInt(e.target.value) || 1 };
+                      setReviseItems(next);
+                    }}
+                    placeholder="Mult"
+                    className="sm:col-span-2"
+                  />
+                  <div className="sm:col-span-2 flex items-center justify-between gap-1">
+                    <span className="text-xs font-semibold text-indigo-900 truncate">
+                      ₱{((item.qty || 1) * (item.fee || 0) * (item.multiplier || 1)).toFixed(2)}
+                    </span>
+                    <Button
+                      variant="destructive"
+                      size="icon"
+                      className="h-8 w-8 shrink-0"
+                      onClick={() =>
+                        setReviseItems(reviseItems.filter((_, i) => i !== idx))
+                      }
+                    >
+                      <XCircle className="w-4 h-4" />
+                    </Button>
+                  </div>
+                </div>
+              ))}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  setReviseItems([
+                    ...reviseItems,
+                    { name: "", qty: 1, fee: 0, multiplier: 1 },
+                  ])
+                }
+              >
+                + Add Line Item
+              </Button>
+              <div className="text-right font-bold text-indigo-900 border-t pt-2">
+                New Total Due: ₱
+                {reviseItems
+                  .reduce((s, i) => s + (i.qty || 1) * (i.fee || 0) * (i.multiplier || 1), 0)
+                  .toLocaleString("en-PH", { minimumFractionDigits: 2 })}
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Revision Note to Client (Optional)</Label>
+                <Textarea
+                  placeholder="e.g. Removed optional sound system as requested..."
+                  value={reviseNote}
+                  onChange={(e) => setReviseNote(e.target.value)}
+                  rows={2}
+                />
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setReviseOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={reviseSaving}
+              className="bg-indigo-600 hover:bg-indigo-700"
+              onClick={handleReviseInvoice}
+            >
+              {reviseSaving ? "Saving..." : "Save Revised Invoice"}
             </Button>
           </DialogFooter>
         </DialogContent>

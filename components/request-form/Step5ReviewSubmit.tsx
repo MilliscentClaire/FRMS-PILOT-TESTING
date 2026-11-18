@@ -1,5 +1,7 @@
 import { DollarSign, AlertCircle } from "lucide-react";
 import { Checkbox } from "../ui/checkbox";
+import { Label } from "../ui/label";
+import { Textarea } from "../ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -40,7 +42,10 @@ interface Step5Props {
   ictQuantities: { [key: string]: string };
   otherICT: string;
   selectedPersonnel: { [key: string]: boolean };
+  personnelCounts?: Record<string, { min: number; max: number }>;
   catalogResources?: CatalogResourceItem[];
+  specialConsideration?: string;
+  setSpecialConsideration?: (val: string) => void;
   agreedToGuidelines?: boolean;
   setAgreedToGuidelines?: (val: boolean) => void;
 }
@@ -67,7 +72,10 @@ export function Step5ReviewSubmit({
   ictQuantities,
   otherICT,
   selectedPersonnel,
+  personnelCounts = {},
   catalogResources = [],
+  specialConsideration = "",
+  setSpecialConsideration,
   agreedToGuidelines,
   setAgreedToGuidelines,
 }: Step5Props) {
@@ -330,15 +338,24 @@ export function Step5ReviewSubmit({
             <div className="flex flex-wrap gap-2">
               {personnelServices
                 .filter((s) => selectedPersonnel[s.value])
-                .map((s) => (
-                  <Badge
-                    key={s.value}
-                    variant="secondary"
-                    className="bg-purple-100 text-purple-800"
-                  >
-                    {s.label}
-                  </Badge>
-                ))}
+                .map((s) => {
+                  const counts = personnelCounts[s.value];
+                  const rangeLabel = counts
+                    ? counts.min === counts.max
+                      ? ` (${counts.min})`
+                      : ` (${counts.min}–${counts.max})`
+                    : "";
+                  return (
+                    <Badge
+                      key={s.value}
+                      variant="secondary"
+                      className="bg-purple-100 text-purple-800"
+                    >
+                      {s.label}
+                      {rangeLabel}
+                    </Badge>
+                  );
+                })}
             </div>
           ) : (
             <p className="text-gray-500 italic">
@@ -347,6 +364,26 @@ export function Step5ReviewSubmit({
           )}
         </div>
       </div>
+
+      {setSpecialConsideration && (
+        <div className="space-y-2 pt-2">
+          <Label htmlFor="specialConsideration" className="text-sm font-medium text-gray-800">
+            Special Consideration / VIP / Exception Remarks{" "}
+            <span className="text-xs font-normal text-gray-500">(Optional)</span>
+          </Label>
+          <Textarea
+            id="specialConsideration"
+            value={specialConsideration}
+            onChange={(e) => setSpecialConsideration(e.target.value)}
+            placeholder="Note any VIP guests, urgent deadline exceptions, or special considerations for GBMO/approvers..."
+            rows={3}
+            className="resize-y"
+          />
+          <p className="text-xs text-gray-500">
+            If provided, your request will be flagged for special consideration during review.
+          </p>
+        </div>
+      )}
 
       {setAgreedToGuidelines && (
         <div className="pt-6 border-t mt-6 flex items-start space-x-3 bg-red-50 p-4 rounded-lg border border-red-100">

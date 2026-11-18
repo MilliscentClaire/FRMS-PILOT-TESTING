@@ -11,6 +11,7 @@ export interface ApproverInfo {
 
 export interface ApprovalStageDefinition {
   roleType:
+    | "organization-adviser"
     | "safety-officer"
     | "initial-faculty"
     | "venue-coordinator"
@@ -43,19 +44,41 @@ export interface RequestData {
  * Stage 2 — Dean / Department Head (Approved for Activity signatory)
  * Stage 3 — Venue Coordinator (GBMO initial staff)
  * Stage 4 — Grounds & Buildings Superintendent (Engr. Christian R. Encila)
- * Stage 5 — VP for Admin & Auxiliary Services (Engr. Leon B. Palmiero IV)
+ * Stage 5 — VP for Admin & Auxiliary Services (Engr. Leon B. Palmiano IV)
  *
- * Guest gets extra: after Stage 4 → Chief Financial Officer (payment) → VP (final)
+ * Students additionally start with the Organization Adviser (accountable signatory).
+ * Guests/fundraising add a parallel Accounting track (Accountant invoice -> client OR -> cross-reference)
+ * that runs simultaneously with the operational track; GBMO is locked until the initial
+ * operational approvers sign, and the VPAA unlocks only when both tracks are done.
+ * (Routing rules live in lib/workflowRules.js and are enforced server-side.)
  */
 export class WorkflowEngine {
   generateApprovalChain(requestData: RequestData): ApprovalStageDefinition[] {
     if (requestData.isGuest || requestData.activityType === "guest") {
       return this.generateGuestApprovalChain();
     }
-    if (requestData.isFundraising && requestData.activityType === "student") {
-      return this.generateStudentFundraisingChain(requestData.facility);
-    }
-    return this.generateInternalApprovalChain(requestData.facility);
+    const isStudent = requestData.activityType === "student";
+    const chain =
+      requestData.isFundraising && isStudent
+        ? this.generateStudentFundraisingChain(requestData.facility)
+        : this.generateInternalApprovalChain(requestData.facility);
+    // Students (organization requests) must be endorsed by their Organization Adviser first.
+    return isStudent ? [this.organizationAdviserStage(), ...chain] : chain;
+  }
+
+  /** Organization Adviser - initial approver for student-organization requests. */
+  private organizationAdviserStage(): ApprovalStageDefinition {
+    return {
+      roleType: "organization-adviser",
+      stageName: "Organization Adviser (Accountable Signatory)",
+      approver: {
+        id: "organization-adviser",
+        name: "Organization Adviser",
+        role: "Organization Adviser",
+        email: "adviser@unc.edu.ph",
+      },
+      priority: 0,
+    };
   }
 
   /** Standard 5-stage chain for students, faculty, university events */
@@ -129,7 +152,7 @@ export class WorkflowEngine {
         stageName: "VP for Administration & Auxiliary Services",
         approver: {
           id: "vp-admin",
-          name: "Engr. Leon B. Palmiero IV",
+          name: "Engr. Leon B. Palmiano IV",
           role: "VP for Administration & Auxiliary Services",
           email: "admin.vp@unc.edu.ph",
         },
@@ -203,7 +226,7 @@ export class WorkflowEngine {
       },
       {
         roleType: "accountant",
-        stageName: "Chief Financial Officer (Payment Verification)",
+        stageName: "Accountant (Fundraising Fee Clearance - Simultaneous)",
         approver: {
           id: "accountant",
           name: "Sheryl M. Bascuña",
@@ -217,7 +240,7 @@ export class WorkflowEngine {
         stageName: "VP for Administration & Auxiliary Services",
         approver: {
           id: "vp-admin",
-          name: "Engr. Leon B. Palmiero IV",
+          name: "Engr. Leon B. Palmiano IV",
           role: "VP for Administration & Auxiliary Services",
           email: "admin.vp@unc.edu.ph",
         },
@@ -226,12 +249,20 @@ export class WorkflowEngine {
     ];
   }
 
-  /** Guest 7-stage chain */
+  /**
+   * External-guest chain - two simultaneous tracks that converge at the VPAA.
+   *
+   *  Track A (Operations): Safety/Security Officer + Venue Coordinator (simultaneous)
+   *                        -> GBMO Superintendent (locked until both approve)
+   *  Track B (Accounting): Accountant issues Invoice (early) -> Client submits OR
+   *                        -> Accountant cross-references OR
+   *  Converge:             VPAA unlocks after Track A + Track B are approved.
+   */
   private generateGuestApprovalChain(): ApprovalStageDefinition[] {
     return [
       {
         roleType: "safety-officer",
-        stageName: "Safety Officer (Safety Compliance)",
+        stageName: "Safety / Security Officer (Safety Compliance)",
         approver: {
           id: "safety-officer",
           name: "Safety Officer",
@@ -249,51 +280,51 @@ export class WorkflowEngine {
           role: "Venue Coordinator",
           email: "coord.sportspalace@unc.edu.ph",
         },
-        priority: 1,
+        priority: 0,
+      },
+      {
+        roleType: "accountant",
+        stageName: "Accountant - Issue Invoice (Equipment x Rate x Duration)",
+        approver: {
+          id: "accountant",
+          name: "Sheryl M. Bascuña",
+          role: "University Accountant",
+          email: "accountant@unc.edu.ph",
+        },
+        priority: 0,
       },
       {
         roleType: "final-admin",
-        stageName: "Grounds and Buildings Superintendent (Initial Check)",
+        stageName: "Grounds and Buildings Superintendent (Operational Clearance)",
         approver: {
           id: "admin-gbmo",
           name: "Engr. Christian R. Encila",
           role: "Grounds and Buildings Superintendent",
           email: "admin.gbmo@unc.edu.ph",
         },
-        priority: 2,
-      },
-      {
-        roleType: "accountant",
-        stageName: "Accountant / CFO (Billing & OR Input)",
-        approver: {
-          id: "accountant",
-          name: "Sheryl M. Bascuña",
-          role: "Accountant / Chief Financial Officer",
-          email: "accountant@unc.edu.ph",
-        },
-        priority: 3,
+        priority: 1,
       },
       {
         roleType: "client-receipt-submission",
-        stageName: "Client Proof of Payment Submission",
+        stageName: "Client Receipt (OR) Submission",
         approver: {
           id: "client",
           name: "Client User",
           role: "Client",
           email: "client@unc.edu.ph",
         },
-        priority: 4,
+        priority: 1,
       },
       {
         roleType: "accountant-revalidation",
-        stageName: "Accountant Re-Validation (Cross-Reference Proof)",
+        stageName: "Accountant - Cross-Reference Official Receipt",
         approver: {
           id: "accountant",
           name: "Sheryl M. Bascuña",
-          role: "Accountant / Chief Financial Officer",
+          role: "University Accountant",
           email: "accountant@unc.edu.ph",
         },
-        priority: 5,
+        priority: 2,
       },
       {
         roleType: "vp-admin",
@@ -301,7 +332,7 @@ export class WorkflowEngine {
           "VP for Administration & Auxiliary Services (Final Confirmation)",
         approver: {
           id: "vp-admin",
-          name: "Engr. Leon B. Palmiero IV",
+          name: "Engr. Leon B. Palmiano IV",
           role: "VP for Administration & Auxiliary Services",
           email: "admin.vp@unc.edu.ph",
         },

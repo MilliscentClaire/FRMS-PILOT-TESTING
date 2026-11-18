@@ -6,10 +6,11 @@ import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { Badge } from './ui/badge';
+import { Switch } from './ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from './ui/dialog';
 import { 
-  Package, Plus, Edit2, Save, X, AlertTriangle, Trash2, Search
+  Package, Plus, Edit2, Save, X, AlertTriangle, Trash2, Search, Share2, Lock, Users
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { User } from '../App';
@@ -29,8 +30,20 @@ interface DBEquipment {
   location: string | null;
   notes: string | null;
   managedBy?: string;
+  isShareable?: boolean;
   minStockAlert?: number | null;
 }
+
+const STAFF_CAPACITY_ROLES = [
+  { role: 'janitorial', label: 'Janitorial' },
+  { role: 'security', label: 'Security' },
+  { role: 'electrician', label: 'Electrician' },
+  { role: 'technical', label: 'Technical Services' },
+  { role: 'sound_operator', label: 'Sound Operator' },
+  { role: 'generator_operator', label: 'Generator Operator' },
+  { role: 'ict_technician', label: 'ICT Technician' },
+  { role: 'operator', label: 'Operator' },
+];
 
 // Exported type used by RequestForm's equipment inventory
 export interface EquipmentItem {
@@ -80,13 +93,18 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
   const [editValues, setEditValues] = useState<Partial<DBEquipment>>({});
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [newItem, setNewItem] = useState({ 
-    name: '', category: categoryFilter || 'physical', quantity: 1, available: 1, condition: 'good', location: '', notes: '',
+    name: '', category: (currentUser.role === 'staff' && currentUser.subtype === 'ict_head') ? 'ict' : (categoryFilter || 'physical'), quantity: 1, available: 1, condition: 'good', location: '', notes: '', isShareable: false,
     breakdown: { good: 1, fair: 0, needs_repair: 0, damaged: 0, missing: 0 } as Record<string, number>
   });
   const [filter, setFilter] = useState(categoryFilter || 'all');
+  const [shareableOnly, setShareableOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [conditionFilter, setConditionFilter] = useState('all');
   const [locationFilter, setLocationFilter] = useState('all');
+  const [capacityDrafts, setCapacityDrafts] = useState<Record<string, { available: number; note: string }>>(() =>
+    Object.fromEntries(STAFF_CAPACITY_ROLES.map(r => [r.role, { available: 0, note: '' }]))
+  );
+  const [savingCapacityRole, setSavingCapacityRole] = useState<string | null>(null);
 
   // Traceability states
   const [traceItem, setTraceItem] = useState<any | null>(null);
@@ -96,14 +114,31 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
 
   // Role-based access
   const isICTHead = currentUser.role === 'staff' && currentUser.subtype === 'ict_head';
-  const isGBMOAdmin = currentUser.role === 'admin' && currentUser.subtype === 'gbmo';
+  const isGBMO = currentUser.role === 'admin' && (currentUser.subtype === 'gbmo' || !currentUser.subtype);
   const isTechnicalStaff = currentUser.role === 'staff' && currentUser.subtype === 'technical';
-  const canAdd = currentUser.role === 'admin' || isICTHead; // GBMO admin: all; ICT head: ICT items only
+  const canAdd = currentUser.role === 'admin' || isICTHead; // GBMO admin: GBMO items; ICT head: ICT items only
   const canEdit = currentUser.role === 'admin' || isICTHead || isTechnicalStaff;
   const canDelete = currentUser.role === 'admin' || isICTHead;
 
-  // ICT head can only manage ICT resources
-  const forcedCategory = isICTHead ? 'ict' : (categoryFilter || undefined);
+  // Ownership helpers
+  const isICTManagedItem = (item: DBEquipment) =>
+    item.managedBy === 'ict' || (!item.managedBy && item.category === 'ict') || item.category === 'ict';
+  const isGBMOManagedItem = (item: DBEquipment) =>
+    item.managedBy === 'gbmo' || (!item.managedBy && item.category !== 'ict');
+
+  const canEditItem = (item: DBEquipment) => {
+    if (isICTHead) return isICTManagedItem(item);
+    if (isGBMO) return isGBMOManagedItem(item) && !isICTManagedItem(item);
+    return canEdit;
+  };
+  const canDeleteItem = (item: DBEquipment) => {
+    if (isICTHead) return isICTManagedItem(item);
+    if (isGBMO) return isGBMOManagedItem(item) && !isICTManagedItem(item);
+    return canDelete;
+  };
+
+  // Only lock category view when explicit categoryFilter prop is passed
+  const forcedCategory = categoryFilter || undefined;
 
   const fetchEquipment = async () => {
     try {
@@ -141,9 +176,69 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
     }
   };
 
+  const fetchStaffCapacity = async () => {
+    if (!isGBMO) return;
+    try {
+      const res = await fetchWithAuth('/api/staff-capacity');
+      if (res.ok) {
+        const data = await res.json();
+        const next: Record<string, { available: number; note: string }> = Object.fromEntries(
+          STAFF_CAPACITY_ROLES.map(r => [r.role, { available: 0, note: '' }])
+        );
+        if (Array.isArray(data)) {
+          for (const row of data) {
+            if (row?.role) {
+              next[row.role] = {
+                available: Number(row.available) || 0,
+                note: row.note || '',
+              };
+            }
+          }
+        } else if (data && typeof data === 'object') {
+          for (const [role, val] of Object.entries(data as Record<string, any>)) {
+            next[role] = {
+              available: Number(val?.available) || 0,
+              note: val?.note || '',
+            };
+          }
+        }
+        setCapacityDrafts(next);
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleSaveStaffCapacity = async (role: string) => {
+    const draft = capacityDrafts[role] || { available: 0, note: '' };
+    setSavingCapacityRole(role);
+    try {
+      const res = await fetchWithAuth('/api/staff-capacity', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          role,
+          available: Number(draft.available) || 0,
+          note: draft.note || '',
+          userEmail: currentUser.email,
+        }),
+      });
+      if (res.ok) {
+        toast.success(`Updated ${role.replace(/_/g, ' ')} capacity`);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || 'Failed to save staff capacity');
+      }
+    } catch {
+      toast.error('Network error saving staff capacity');
+    } finally {
+      setSavingCapacityRole(null);
+    }
+  };
+
   useEffect(() => {
     setLoading(true);
-    Promise.all([fetchEquipment(), fetchRequests(), fetchFacilities()]).finally(() => setLoading(false));
+    Promise.all([fetchEquipment(), fetchRequests(), fetchFacilities(), fetchStaffCapacity()]).finally(() => setLoading(false));
   }, []);
 
   const handleAdd = async () => {
@@ -171,6 +266,8 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
           condition: newItem.condition,
           location: newItem.location,
           notes: newItem.notes,
+          managedBy: isICTHead ? 'ict' : (newItem.category === 'ict' ? 'ict' : 'gbmo'),
+          isShareable: newItem.isShareable,
           goodQuantity: newItem.breakdown.good || 0,
           fairQuantity: newItem.breakdown.fair || 0,
           underRepairQuantity: newItem.breakdown.needs_repair || 0,
@@ -182,7 +279,7 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
       if (res.ok) {
         toast.success(`"${newItem.name}" added to inventory`);
         setNewItem({ 
-          name: '', category: categoryFilter && categoryFilter !== 'all' ? categoryFilter : 'physical', quantity: 1, available: 1, condition: 'good', location: '', notes: '',
+          name: '', category: isICTHead ? 'ict' : (categoryFilter && categoryFilter !== 'all' ? categoryFilter : 'physical'), quantity: 1, available: 1, condition: 'good', location: '', notes: '', isShareable: false,
           breakdown: { good: 1, fair: 0, needs_repair: 0, damaged: 0, missing: 0 }
         });
         setIsAddOpen(false);
@@ -218,6 +315,7 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
           quantity,
           location: editValues.location,
           notes: editValues.notes,
+          isShareable: Boolean(editValues.isShareable),
           goodQuantity: breakdown.good || 0,
           fairQuantity: breakdown.fair || 0,
           underRepairQuantity: breakdown.needs_repair || 0,
@@ -350,6 +448,10 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
     filtered = filtered.filter(e => e.condition === conditionFilter);
   }
 
+  if (shareableOnly) {
+    filtered = filtered.filter(e => Boolean(e.isShareable));
+  }
+
   if (locationFilter !== 'all') {
     filtered = filtered.filter(e => e.location === locationFilter);
   }
@@ -404,6 +506,8 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                     <SelectContent>
                       {(isICTHead
                         ? CATEGORIES.filter(c => c.value === 'ict')
+                        : isGBMO
+                        ? CATEGORIES.filter(c => c.value !== 'ict')
                         : CATEGORIES
                       ).map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
                     </SelectContent>
@@ -453,6 +557,16 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                   </Select>
                 </div>
                 <div><Label>Notes</Label><Input value={newItem.notes} onChange={e => setNewItem(p => ({...p, notes: e.target.value}))} placeholder="Optional notes" /></div>
+                <div className="flex items-center justify-between rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5">
+                  <div>
+                    <Label className="text-xs font-semibold text-gray-800">Shareable — Approver-Gated</Label>
+                    <p className="text-[11px] text-gray-500">Allow other offices to request this item (requires owner approval)</p>
+                  </div>
+                  <Switch
+                    checked={newItem.isShareable}
+                    onCheckedChange={checked => setNewItem(p => ({ ...p, isShareable: checked }))}
+                  />
+                </div>
                 <Button className="w-full bg-[#C41E3A] hover:bg-[#A01830]" onClick={handleAdd}>Add to Inventory</Button>
               </div>
             </DialogContent>
@@ -479,11 +593,76 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
         </div>
       )}
 
+      {/* GBMO Staff Capacity Notes */}
+      {isGBMO && (
+        <Card className="border-zinc-200 shadow-sm">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-semibold flex items-center gap-2 text-gray-800">
+              <Users className="w-4 h-4 text-[#C41E3A]" />
+              Staff Capacity Notes
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Track available support personnel counts and shift notes across units.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {STAFF_CAPACITY_ROLES.map(({ role, label }) => {
+                const draft = capacityDrafts[role] || { available: 0, note: '' };
+                const isSaving = savingCapacityRole === role;
+                return (
+                  <div
+                    key={role}
+                    className="flex flex-wrap sm:flex-nowrap items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50/60 p-2.5"
+                  >
+                    <span className="text-xs font-semibold text-gray-700 w-32 flex-shrink-0 truncate">
+                      {label}
+                    </span>
+                    <Input
+                      type="number"
+                      min="0"
+                      value={draft.available}
+                      onChange={e =>
+                        setCapacityDrafts(prev => ({
+                          ...prev,
+                          [role]: { ...(prev[role] || { available: 0, note: '' }), available: parseInt(e.target.value) || 0 },
+                        }))
+                      }
+                      className="h-8 w-16 text-center text-xs bg-white flex-shrink-0"
+                      title="Available count"
+                    />
+                    <Input
+                      value={draft.note}
+                      onChange={e =>
+                        setCapacityDrafts(prev => ({
+                          ...prev,
+                          [role]: { ...(prev[role] || { available: 0, note: '' }), note: e.target.value },
+                        }))
+                      }
+                      placeholder="Shift / availability note..."
+                      className="h-8 text-xs bg-white flex-1 min-w-[120px]"
+                    />
+                    <Button
+                      size="sm"
+                      disabled={isSaving}
+                      onClick={() => handleSaveStaffCapacity(role)}
+                      className="h-8 px-2.5 text-xs bg-[#C41E3A] hover:bg-[#A01830] text-white flex-shrink-0"
+                    >
+                      {isSaving ? '...' : 'Save'}
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Filters Container */}
       <div className="bg-white p-4 rounded-xl border border-zinc-200 shadow-sm space-y-4">
         <div className="flex flex-col md:flex-row gap-4 justify-between items-start md:items-center">
           {/* Left: Category Tabs */}
-          {!categoryFilter && !isICTHead ? (
+          {!categoryFilter ? (
             <div className="flex gap-1.5 flex-wrap bg-zinc-100 p-1 rounded-lg border border-zinc-200">
               <Button 
                 variant="ghost" 
@@ -547,7 +726,23 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
             </SelectContent>
           </Select>
 
-          {(conditionFilter !== 'all' || locationFilter !== 'all' || searchQuery || filter !== 'all') && (
+          {/* Shareable Only Filter Chip */}
+          <Button
+            type="button"
+            variant={shareableOnly ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => setShareableOnly(prev => !prev)}
+            className={`h-8 text-xs ${
+              shareableOnly
+                ? 'bg-indigo-600 hover:bg-indigo-700 text-white border-indigo-600'
+                : 'bg-zinc-50 border-zinc-200 text-zinc-700 hover:bg-zinc-100'
+            }`}
+          >
+            <Share2 className="w-3.5 h-3.5 mr-1.5" />
+            Shareable Only ({equipment.filter(e => e.isShareable).length})
+          </Button>
+
+          {(conditionFilter !== 'all' || locationFilter !== 'all' || searchQuery || filter !== 'all' || shareableOnly) && (
             <Button 
               variant="ghost" 
               size="sm" 
@@ -557,6 +752,7 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                 setLocationFilter('all');
                 setSearchQuery('');
                 setFilter('all');
+                setShareableOnly(false);
               }}
             >
               Reset Filters
@@ -666,6 +862,17 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                           )}
                         </div>
 
+                        <div className="flex items-center justify-between rounded-lg border border-rose-100 bg-white px-3 py-2">
+                          <div>
+                            <Label className="text-xs font-semibold text-gray-800">Shareable — Approver-Gated</Label>
+                            <p className="text-[10px] text-gray-500">Allow other offices to request this item (requires owner approval)</p>
+                          </div>
+                          <Switch
+                            checked={Boolean(editValues.isShareable)}
+                            onCheckedChange={checked => setEditValues(p => ({ ...p, isShareable: checked }))}
+                          />
+                        </div>
+
                         <div className="flex gap-2 pt-1">
                           <Button size="sm" onClick={() => handleSave(item.id)} className="bg-[#C41E3A] hover:bg-[#A01830]"><Save className="w-3.5 h-3.5 mr-1" />Save</Button>
                           <Button size="sm" variant="outline" onClick={() => setEditingId(null)}><X className="w-3.5 h-3.5 mr-1" />Cancel</Button>
@@ -679,9 +886,14 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
               return (
                 <tr key={item.id} className={`hover:bg-gray-50 transition-colors ${item.available === 0 ? 'bg-red-50/40' : ''}`}>
                   <td className="py-3 pl-4 pr-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-sm font-medium text-gray-800">{item.name}</span>
                       <span className={`w-2 h-2 rounded-full flex-shrink-0 ${status.color}`} title={status.label} />
+                      {item.isShareable && (
+                        <Badge className="bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] px-1.5 py-0">
+                          <Share2 className="w-2.5 h-2.5 mr-1" />Shareable
+                        </Badge>
+                      )}
                     </div>
                     {item.notes && <p className="text-xs text-gray-400 mt-0.5 truncate max-w-[180px]">{item.notes}</p>}
                   </td>
@@ -758,6 +970,21 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                   <td className="py-3 px-2 text-xs text-gray-500 hidden md:table-cell">{item.location || '—'}</td>
                   {canEdit && (
                     <td className="py-3 pl-2 pr-4 text-right">
+                      {!canEditItem(item) ? (
+                        <div className="flex justify-end">
+                          {isICTHead ? (
+                            <Badge variant="outline" className="text-[10px] text-gray-600 bg-gray-100 border-gray-300 whitespace-nowrap">
+                              <Lock className="w-3 h-3 mr-1" />Managed by GBMO
+                            </Badge>
+                          ) : isGBMO ? (
+                            <Badge variant="outline" className="text-[10px] text-blue-700 bg-blue-50 border-blue-200 whitespace-nowrap">
+                              <Lock className="w-3 h-3 mr-1" />Managed by ICT Office (View Only)
+                            </Badge>
+                          ) : (
+                            <span className="text-xs text-gray-400">View Only</span>
+                          )}
+                        </div>
+                      ) : (
                       <div className="flex justify-end gap-1">
                         <Button variant="ghost" size="sm" onClick={() => {
                           setEditingId(item.id);
@@ -768,6 +995,7 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                             condition: item.condition,
                             location: item.location || '',
                             notes: item.notes || '',
+                            isShareable: Boolean(item.isShareable),
                             breakdown: {
                               good: item.goodQuantity ?? item.available ?? item.quantity,
                               fair: item.fairQuantity ?? 0,
@@ -777,10 +1005,11 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                             },
                           } as Partial<DBEquipment> & { breakdown: Record<string, number> });
                         }} className="h-7 px-2 text-[#C41E3A] hover:bg-rose-50"><Edit2 className="w-3.5 h-3.5" /></Button>
-                        {canAdd && (
+                        {canDeleteItem(item) && (
                           <Button variant="ghost" size="sm" onClick={() => handleDelete(item.id, item.name)} className="h-7 px-2 text-red-400 hover:bg-red-50"><Trash2 className="w-3.5 h-3.5" /></Button>
                         )}
                       </div>
+                      )}
                     </td>
                   )}
                 </tr>

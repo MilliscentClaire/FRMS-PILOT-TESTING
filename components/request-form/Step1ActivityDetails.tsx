@@ -571,7 +571,7 @@ export function Step1ActivityDetails({
             </PopoverContent>
           </Popover>
           <p className="text-xs text-gray-500 mt-1">
-            Requests must be submitted at least 3 days before the event.
+            Requests must be submitted at least 5 days before the event (per General Guidelines Rule #2).
           </p>
 
           {selectedDates.length > 0 && (

@@ -1,3 +1,4 @@
+import { getRoleLabel } from "../lib/roleLabels";
 import { fetchWithAuth } from "../lib/apiClient";
 import { PageHeader } from "./PageHeader";
 import { useState } from "react";
@@ -345,8 +346,8 @@ export function Profile({ currentUser }: ProfileProps) {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
             <div className="flex justify-between border-b pb-2 border-gray-100">
               <span className="text-gray-500">Account Role:</span>
-              <span className="capitalize font-medium text-gray-900">
-                {currentUser.role}
+              <span className="font-medium text-gray-900">
+                {getRoleLabel(currentUser)}
               </span>
             </div>
             <div className="flex justify-between border-b pb-2 border-gray-100">

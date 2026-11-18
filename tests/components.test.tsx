@@ -76,7 +76,7 @@ describe('UI Components', () => {
     expect(screen.getByText('Recent Requests')).toBeInTheDocument();
   });
 
-  it('renders Step3ResourcesEquipment permanent inclusions and Included with venue badges without emoji or lock icons', () => {
+  it('renders Step3ResourcesEquipment permanent inclusions and clickable BUNDLE badges without emoji or lock icons', () => {
     const { container } = render(
       <Step3ResourcesEquipment
         selectedFacility="Sports Palace"
@@ -96,7 +96,7 @@ describe('UI Components', () => {
     );
     expect(screen.getByText('Permanent Venue Inclusions (Sports Palace)')).toBeInTheDocument();
     expect(screen.queryByText('🏛️')).not.toBeInTheDocument();
-    expect(screen.getAllByText('Included with venue').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('BUNDLE').length).toBeGreaterThan(0);
     expect(container.querySelector('.lucide-lock')).toBeNull();
   });
 
@@ -1311,7 +1311,7 @@ describe('Resource Availability, Lifecycle & Future Catalog Items', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Safety Officer Overview' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'SAFETY / SECURITY OFFICER Overview' })).toBeInTheDocument();
     });
 
     const expectedHeadings = [
@@ -1321,7 +1321,7 @@ describe('Resource Availability, Lifecycle & Future Catalog Items', () => {
       'My Profile',
       'My Approvals',
       'Approval Management',
-      'Safety Officer Overview',
+      'SAFETY / SECURITY OFFICER Overview',
     ];
 
     for (const text of expectedHeadings) {

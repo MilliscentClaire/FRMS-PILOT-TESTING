@@ -1,3 +1,4 @@
+import { getRoleLabel } from "../lib/roleLabels";
 import { fetchWithAuth } from "../lib/apiClient";
 import { PageHeader } from "./PageHeader";
 import { useState, useEffect } from "react";
@@ -9,6 +10,9 @@ import {
   CardTitle,
 } from "./ui/card";
 import { Badge } from "./ui/badge";
+import { Input } from "./ui/input";
+import { Textarea } from "./ui/textarea";
+import { toast } from "sonner";
 import { Button } from "./ui/button";
 import {
   Bell,
@@ -20,6 +24,8 @@ import {
   Shield,
   AlertCircle,
   ChevronRight,
+  UserCheck,
+  MessageSquarePlus,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import type { User } from "../App";
@@ -44,13 +50,53 @@ const SUBTYPE_LABELS: Record<string, string> = {
   generator_operator: "Generator Set Operator",
 };
 
+const SUPPORT_UNIT_HEADS = new Set([
+  "janitorial",
+  "security",
+  "electrician",
+  "operator",
+  "sound_operator",
+  "generator_operator",
+  "ict_technician",
+  "technical",
+  "head_of_staff",
+]);
+
+function parseAssignedNames(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((v) => String(v).trim()).filter(Boolean);
+  }
+  if (typeof raw === "string" && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.map((v) => String(v).trim()).filter(Boolean);
+      }
+    } catch {
+      // Fallback to comma-separated text
+    }
+    return raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
 export function StaffDashboard({ currentUser }: StaffDashboardProps) {
   const [assignments, setAssignments] = useState<any[]>([]);
   const [pendingApprovals, setPendingApprovals] = useState<number>(0);
   const [loading, setLoading] = useState(true);
+  const [staffInputs, setStaffInputs] = useState<Record<string, string>>({});
+  const [savingPersonnelId, setSavingPersonnelId] = useState<string | null>(null);
+  const [openNoteReservationId, setOpenNoteReservationId] = useState<string | null>(null);
+  const [noteKind, setNoteKind] = useState<"heads-up" | "damage">("heads-up");
+  const [noteMessage, setNoteMessage] = useState("");
+  const [postingNote, setPostingNote] = useState(false);
   const navigate = useNavigate();
 
   const isSafetyOfficer = currentUser.subtype === "safety_officer";
+  const isSupportUnitHead = SUPPORT_UNIT_HEADS.has(currentUser.subtype || "");
 
   useEffect(() => {
     fetchWithAuth("/api/bookings")
@@ -93,15 +139,108 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
         } else {
           const mySubtype = currentUser.subtype;
           const relevant = data.filter((b: any) => {
-            if (!b.personnel || !Array.isArray(b.personnel)) return false;
+            if (!b.personnel || !Array.isArray(b.personnel) || b.personnel.length === 0) return false;
+            if (mySubtype === "head_of_staff") return true;
             return b.personnel.some((p: any) => p.role === mySubtype);
           });
           setAssignments(relevant);
+          const initialInputs: Record<string, string> = {};
+          for (const b of relevant) {
+            for (const p of b.personnel || []) {
+              const parsed = parseAssignedNames(p.assignedNames);
+              if (parsed.length > 0) {
+                initialInputs[p.id] = parsed.join(", ");
+              }
+            }
+          }
+          setStaffInputs(initialInputs);
         }
       })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [currentUser.subtype]);
+
+  const handleSaveAssignedStaff = async (personnelId: string) => {
+    const raw = staffInputs[personnelId] || "";
+    const names = raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    setSavingPersonnelId(personnelId);
+    try {
+      const res = await fetchWithAuth("/api/reservation-personnel", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: personnelId,
+          names,
+          userEmail: currentUser.email,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || "Failed to save assigned staff names");
+        return;
+      }
+      const updated = await res.json().catch(() => null);
+      setAssignments((prev) =>
+        prev.map((ev) => ({
+          ...ev,
+          personnel: Array.isArray(ev.personnel)
+            ? ev.personnel.map((p: any) =>
+                p.id === personnelId
+                  ? {
+                      ...p,
+                      assignedNames: updated?.assignedNames ?? JSON.stringify(names),
+                      assignedBy: updated?.assignedBy ?? currentUser.email,
+                      assignedAt: updated?.assignedAt ?? new Date().toISOString(),
+                    }
+                  : p,
+              )
+            : ev.personnel,
+        })),
+      );
+      toast.success("Assigned staff names saved");
+    } catch {
+      toast.error("Network error saving assigned staff");
+    } finally {
+      setSavingPersonnelId(null);
+    }
+  };
+
+  const handlePostHeadsUpNote = async (reservationId: string) => {
+    if (!noteMessage.trim()) {
+      toast.error("Please enter a note message");
+      return;
+    }
+    setPostingNote(true);
+    try {
+      const res = await fetchWithAuth("/api/reservation-notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reservationId,
+          kind: noteKind,
+          message: noteMessage.trim(),
+          userEmail: currentUser.email,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || "Failed to post note");
+        return;
+      }
+      toast.success("Heads-up note posted");
+      setNoteMessage("");
+      setNoteKind("heads-up");
+      setOpenNoteReservationId(null);
+    } catch {
+      toast.error("Network error posting note");
+    } finally {
+      setPostingNote(false);
+    }
+  };
 
   const now = new Date();
   const upcoming = assignments.filter(
@@ -111,7 +250,7 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
     (a) => new Date(a.timeEnd) < now && a.status === "approved",
   );
   const subtypeLabel =
-    SUBTYPE_LABELS[currentUser.subtype || ""] || "Support Staff";
+    getRoleLabel(currentUser);
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -662,6 +801,13 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
               {upcoming.map((event) => {
                 const start = new Date(event.timeStart);
                 const end = new Date(event.timeEnd);
+                const matchingPersonnel = (event.personnel || []).filter(
+                  (p: any) =>
+                    currentUser.subtype === "head_of_staff"
+                      ? true
+                      : p.role === currentUser.subtype,
+                );
+                const isNoteOpen = openNoteReservationId === event.id;
                 return (
                   <div
                     key={event.id}
@@ -709,6 +855,150 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
                           {event.expectedAttendees} attendees
                         </span>
                       </div>
+
+                      {isSupportUnitHead && (
+                        <div className="mt-3 pt-3 border-t border-gray-100 space-y-3">
+                          {matchingPersonnel.map((p: any) => {
+                            const assignedList = parseAssignedNames(p.assignedNames);
+                            const countText =
+                              p.maxStaff && p.maxStaff !== p.minStaff
+                                ? `${p.minStaff}–${p.maxStaff}`
+                                : `${p.minStaff || 1}`;
+                            return (
+                              <div
+                                key={p.id}
+                                className="rounded-lg bg-gray-50 border border-gray-200 p-3 space-y-2"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 text-xs font-semibold text-gray-800">
+                                    <UserCheck className="w-3.5 h-3.5 text-[#C41E3A]" />
+                                    <span>
+                                      {SUBTYPE_LABELS[p.role] || p.role.replace(/_/g, " ")} · Requested: {countText} staff
+                                    </span>
+                                  </div>
+                                  {p.assignedBy && (
+                                    <span className="text-[11px] text-gray-500">
+                                      Assigned by {p.assignedBy}
+                                    </span>
+                                  )}
+                                </div>
+
+                                {assignedList.length > 0 && (
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {assignedList.map((name, idx) => (
+                                      <Badge
+                                        key={`${p.id}-${idx}`}
+                                        variant="secondary"
+                                        className="bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs"
+                                      >
+                                        {name}
+                                      </Badge>
+                                    ))}
+                                  </div>
+                                )}
+
+                                <div className="space-y-1">
+                                  <label className="text-[11px] font-medium text-gray-600 block">
+                                    Assign Staff Names (for Liability) — comma-separated
+                                  </label>
+                                  <div className="flex gap-2">
+                                    <Input
+                                      value={staffInputs[p.id] ?? assignedList.join(", ")}
+                                      onChange={(e) =>
+                                        setStaffInputs((prev) => ({
+                                          ...prev,
+                                          [p.id]: e.target.value,
+                                        }))
+                                      }
+                                      placeholder="e.g. Juan Dela Cruz, Maria Santos"
+                                      className="h-8 text-xs bg-white"
+                                    />
+                                    <Button
+                                      size="sm"
+                                      disabled={savingPersonnelId === p.id}
+                                      onClick={() => handleSaveAssignedStaff(p.id)}
+                                      className="h-8 px-3 text-xs bg-[#C41E3A] hover:bg-[#a01830] text-white flex-shrink-0"
+                                    >
+                                      {savingPersonnelId === p.id ? "Saving..." : "Save"}
+                                    </Button>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+
+                          <div className="flex items-center justify-between">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                if (isNoteOpen) {
+                                  setOpenNoteReservationId(null);
+                                  setNoteMessage("");
+                                } else {
+                                  setOpenNoteReservationId(event.id);
+                                  setNoteKind("heads-up");
+                                  setNoteMessage("");
+                                }
+                              }}
+                              className="h-8 text-xs border-amber-300 text-amber-800 hover:bg-amber-50"
+                            >
+                              <MessageSquarePlus className="w-3.5 h-3.5 mr-1.5" />
+                              {isNoteOpen ? "Close Heads-Up Note" : "Post Heads-Up Note"}
+                            </Button>
+                          </div>
+
+                          {isNoteOpen && (
+                            <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 space-y-2.5">
+                              <div className="flex items-center gap-2">
+                                <label className="text-xs font-medium text-gray-700">
+                                  Note Type:
+                                </label>
+                                <select
+                                  value={noteKind}
+                                  onChange={(e) =>
+                                    setNoteKind(e.target.value as "heads-up" | "damage")
+                                  }
+                                  className="h-7 rounded-md border border-gray-300 bg-white px-2 text-xs"
+                                >
+                                  <option value="heads-up">Heads-Up Alert</option>
+                                  <option value="damage">Damage / Equipment Issue</option>
+                                </select>
+                              </div>
+                              <Textarea
+                                value={noteMessage}
+                                onChange={(e) => setNoteMessage(e.target.value)}
+                                placeholder="Alert GBMO or the requester about staffing or equipment issues before the event..."
+                                className="min-h-[70px] text-xs bg-white"
+                              />
+                              <div className="flex justify-end gap-2">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => {
+                                    setOpenNoteReservationId(null);
+                                    setNoteMessage("");
+                                  }}
+                                  className="h-7 text-xs"
+                                >
+                                  Cancel
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  disabled={postingNote}
+                                  onClick={() => handlePostHeadsUpNote(event.id)}
+                                  className="h-7 text-xs bg-amber-600 hover:bg-amber-700 text-white"
+                                >
+                                  {postingNote ? "Posting..." : "Send Note"}
+                                </Button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 );

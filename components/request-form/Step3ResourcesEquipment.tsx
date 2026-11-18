@@ -2,6 +2,7 @@
 // Only Section III (Resources Needed) and Section IV (ICT Resources)
 // Equipment inventory table has been removed per GBM engineer direction
 
+import { useState } from "react";
 import { Label } from "../ui/label";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
@@ -48,108 +49,119 @@ interface Step3Props {
   currentUserRole?: string;               // to conditionally show cost estimate
   bundledResourceIds?: Set<string>;       // IDs pre-checked and locked from venue
   selectedFacility?: string;              // Venue selected in Step 2 to filter resources
+  facilityBundleOverride?: FacilityBundle; // data-driven bundle (e.g. from Facility.bundledResources)
 }
 
-export const FACILITY_BUNDLED_INFO: Record<string, {
+export interface BundleItem {
+  label: string;
+  qty?: number;
+  resourceId?: string;
+  note?: string;
+}
+
+export interface FacilityBundle {
   name: string;
-  bundledList: string[];
-  lockedIds: string[];
-}> = {
+  items: BundleItem[];
+}
+
+const bi = (label: string, qty?: number, resourceId?: string, note?: string): BundleItem => ({ label, qty, resourceId, note });
+
+/**
+ * Default fallback bundles (used only when no Facility.bundledResources data is supplied).
+ * Prefer passing `facilityBundleOverride` built from the database.
+ */
+export const FACILITY_BUNDLED_INFO: Record<string, FacilityBundle> = {
   'Sports Palace': {
     name: 'Sports Palace',
-    bundledList: [
-      '16 Hanging Speakers',
-      'Integrated Sound System',
-      'LED Wall',
-      '6 Mako Fans',
-      '2 Shotclocks & 2 Scoreboards',
-      '2 Basketball Rings',
-      '1 Flat Screen TV',
-      'Permanent Stage',
-      'Monobloc Chairs'
+    items: [
+      bi('Hanging Speakers', 16), bi('Integrated Sound System', undefined, 'soundSystem'), bi('LED Wall', undefined, 'ledWall'),
+      bi('Mako Fans', 6, 'makoFan'), bi('Shotclocks & Scoreboards', 2), bi('Basketball Rings', 2),
+      bi('Flat Screen TV', 1), bi('Permanent Stage'), bi('Monobloc Chairs'),
     ],
-    lockedIds: ['soundSystem', 'ledWall', 'makoFan']
   },
   'Covered Court A': {
     name: 'Covered Court A',
-    bundledList: [
-      '2 Basketball Rings',
-      '1 Bleacher Set',
-      '1 Stage',
-      'Scoreboard',
-      'Monobloc Chairs'
-    ],
-    lockedIds: []
+    items: [bi('Basketball Rings', 2), bi('Bleacher Set', 1), bi('Stage', 1), bi('Scoreboard'), bi('Monobloc Chairs')],
   },
   'Covered Court B': {
     name: 'Covered Court B',
-    bundledList: [
-      '2 Basketball Rings',
-      '1 Bleacher Set',
-      '1 Stage',
-      'Scoreboard',
-      'Monobloc Chairs'
-    ],
-    lockedIds: []
+    items: [bi('Basketball Rings', 2), bi('Bleacher Set', 1), bi('Stage', 1), bi('Scoreboard'), bi('Monobloc Chairs')],
   },
   'Combined Covered Court': {
     name: 'Combined Covered Court A & B',
-    bundledList: [
-      '4 Basketball Rings',
-      '2 Bleachers',
-      '1 Stage',
-      '2 Scoreboards',
-      'Monobloc Chairs (up to 1,000 capacity)'
-    ],
-    lockedIds: []
+    items: [bi('Basketball Rings', 4), bi('Bleachers', 2), bi('Stage', 1), bi('Scoreboards', 2), bi('Monobloc Chairs', undefined, undefined, 'Up to 1,000 capacity')],
   },
   'Student Pavilion': {
     name: 'Student Pavilion',
-    bundledList: [
-      '8 Aeratron Fans',
-      '4 Ceiling Fans',
-      '2 Flood Lights & Fluorescent Lights',
-      '1 Mako Fan',
-      'Permanent Stage',
-      'Whiteboard',
-      'Monobloc Chairs'
+    items: [
+      bi('Aeratron Fans', 8, 'aeratron'), bi('Ceiling Fans', 4), bi('Flood Lights & Fluorescent Lights', 2),
+      bi('Mako Fan', 1, 'makoFan'), bi('Permanent Stage'), bi('Whiteboard'), bi('Monobloc Chairs'),
     ],
-    lockedIds: ['aeratron', 'makoFan']
   },
   'Chapel': {
     name: 'University Chapel',
-    bundledList: [
-      '4 Wall Speakers',
-      '1 Microphone',
-      'Integrated Sound System',
-      '5 Stand Fans',
-      '2 Industrial Fans',
-      '4 Wall Fans',
-      'Fixed Church Pews'
+    items: [
+      bi('Wall Speakers', 4), bi('Microphone', 1, 'microphone'), bi('Integrated Sound System', undefined, 'soundSystem'),
+      bi('Stand Fans', 5), bi('Industrial Fans', 2), bi('Wall Fans', 4), bi('Fixed Church Pews'),
     ],
-    lockedIds: ['soundSystem', 'microphone']
   },
   'Social Hall': {
     name: 'Social Hall',
-    bundledList: [
-      'Built-in Stage',
-      'Approx. 150 Monobloc Chairs',
-      'Air-conditioning Units',
-      'Dedicated Rostrum [RP]'
+    items: [
+      bi('Built-in Stage'), bi('Monobloc Chairs', 150, undefined, 'Approximate count'),
+      bi('Air-conditioning Units', undefined, 'aircon'), bi('Dedicated Rostrum [RP]', undefined, 'rostrum'),
     ],
-    lockedIds: ['aircon', 'rostrum']
   },
   'E-Library': {
     name: 'University E-Library',
-    bundledList: [
-      '5 Air-Conditioning Units',
-      '8 Wall Fans',
-      'Reading Tables & Chairs',
-      'Assigned Security Personnel'
-    ],
-    lockedIds: ['aircon']
-  }
+    items: [bi('Air-Conditioning Units', 5, 'aircon'), bi('Wall Fans', 8), bi('Reading Tables & Chairs'), bi('Assigned Security Personnel')],
+  },
 };
+
+/**
+ * Parse Facility.bundledResources. Accepts a JSON array of strings or objects,
+ * or falls back to comma/newline separated text.
+ */
+export function parseBundledResources(raw: string | null | undefined): BundleItem[] {
+  if (raw === null || raw === undefined) return [];
+  const text = String(raw).trim();
+  if (!text) return [];
+  const fromString = (s: string): BundleItem => {
+    const m = s.trim().match(/^(\d+)\s*[x×]?\s+(.+)$/i);
+    return m ? { label: m[2].trim(), qty: parseInt(m[1], 10) } : { label: s.trim() };
+  };
+  try {
+    const parsed = JSON.parse(text);
+    const arr = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.items) ? parsed.items : null;
+    if (arr) {
+      return arr
+        .map((entry: any): BundleItem | null => {
+          if (typeof entry === 'string') return entry.trim() ? fromString(entry) : null;
+          if (entry && typeof entry === 'object') {
+            const label = String(entry.label ?? entry.name ?? '').trim();
+            if (!label) return null;
+            const q = entry.qty ?? entry.quantity;
+            const qty = q === undefined || q === null || q === '' || Number.isNaN(Number(q)) ? undefined : Number(q);
+            return {
+              label,
+              qty,
+              resourceId: entry.resourceId ? String(entry.resourceId) : undefined,
+              note: entry.note ? String(entry.note) : undefined,
+            };
+          }
+          return null;
+        })
+        .filter((x: BundleItem | null): x is BundleItem => !!x);
+    }
+  } catch {
+    /* not JSON - fall through to text parsing */
+  }
+  return text
+    .split(/[\r\n,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map(fromString);
+}
 
 // ── Row component for a checkbox resource item ──────────────────────────────
 function ResourceRow({
@@ -164,6 +176,8 @@ function ResourceRow({
   rentalFee,
   isGuest,
   isLocked,
+  optedOut,
+  onBundleToggle,
 }: {
   id: string;
   label: string;
@@ -175,29 +189,37 @@ function ResourceRow({
   availableQty?: number;
   rentalFee?: number;
   isGuest?: boolean;
-  isLocked?: boolean;
+  isLocked?: boolean;   // true when the row belongs to the venue bundle (no charge)
+  optedOut?: boolean;   // bundled row the requester removed
+  onBundleToggle?: () => void;
 }) {
+  const bundled = !!isLocked;
+  const showChecked = bundled ? !optedOut : checked;
   return (
-    <div className={`flex items-center gap-3 py-2.5 px-3 border-b border-gray-100 last:border-0 transition-colors ${isLocked ? 'bg-gray-50 opacity-75' : 'hover:bg-gray-50'
+    <div className={`flex items-center gap-3 py-2.5 px-3 border-b border-gray-100 last:border-0 transition-colors ${bundled ? (optedOut ? 'bg-gray-50' : 'bg-rose-50/40') : 'hover:bg-gray-50'
       }`}>
       <Checkbox
         id={id}
-        checked={checked || isLocked}
-        onCheckedChange={isLocked ? undefined : onToggle}
-        className={`flex-shrink-0 ${isLocked ? 'cursor-not-allowed opacity-60' : ''}`}
-        disabled={availableQty === 0 || isLocked}
+        checked={showChecked}
+        onCheckedChange={bundled ? () => onBundleToggle?.() : onToggle}
+        className="flex-shrink-0"
+        disabled={!bundled && availableQty === 0}
+        title={bundled ? (optedOut ? 'Re-include bundle item' : 'Opt out of bundle item') : undefined}
       />
       <div className="flex-1 min-w-0">
         <label
           htmlFor={id}
-          className={`text-sm select-none ${isLocked ? 'text-gray-400 cursor-not-allowed' : 'cursor-pointer'
-            } ${availableQty === 0 && !isLocked ? 'text-gray-400' : ''}`}
+          className={`text-sm select-none cursor-pointer ${bundled && optedOut ? 'text-gray-400 line-through' : ''
+            } ${availableQty === 0 && !bundled ? 'text-gray-400' : ''}`}
         >
           {label}
         </label>
-        {isLocked && (
-          <span className="ml-2 inline-flex items-center text-xs font-semibold text-gray-500 bg-gray-100 border border-gray-200 px-1.5 py-0.5 rounded">
-            Included with venue
+        {bundled && (
+          <span
+            className={`ml-2 inline-flex items-center text-xs font-semibold border px-1.5 py-0.5 rounded ${optedOut ? 'text-gray-500 bg-gray-100 border-gray-200' : 'text-[#C41E3A] bg-rose-100 border-rose-200'}`}
+            title={optedOut ? 'Opt out of bundle item' : 'Included in venue bundle - no extra charge'}
+          >
+            {optedOut ? 'BUNDLE - removed' : 'BUNDLE'}
           </span>
         )}
         {!isLocked && availableQty !== undefined && (
@@ -216,7 +238,7 @@ function ResourceRow({
       </div>
       {unit && (
         <div className="w-36 flex-shrink-0 flex flex-col justify-center">
-          {checked ? (
+          {checked && !bundled ? (
             <>
               <Input
                 type="number"
@@ -279,19 +301,88 @@ export function Step3ResourcesEquipment({
   currentUserRole,
   bundledResourceIds = new Set(),
   selectedFacility = "",
+  facilityBundleOverride,
 }: Step3Props) {
-  // Find facility profile
+  // Find facility profile: data-driven override first, else default fallback by venue name
   const matchedFacilityKey = Object.keys(FACILITY_BUNDLED_INFO).find((k) =>
     selectedFacility && selectedFacility.toLowerCase().includes(k.toLowerCase())
   );
-  const facilityBundled = matchedFacilityKey
-    ? FACILITY_BUNDLED_INFO[matchedFacilityKey]
-    : null;
+  const facilityBundled: FacilityBundle | null =
+    facilityBundleOverride && facilityBundleOverride.items
+      ? facilityBundleOverride
+      : matchedFacilityKey
+        ? FACILITY_BUNDLED_INFO[matchedFacilityKey]
+        : null;
+
+  const [optedOutBundleIds, setOptedOutBundleIds] = useState<Set<string>>(new Set());
+  const [expandedBundleIdx, setExpandedBundleIdx] = useState<number | null>(null);
+
+  const allFrontendRows = [
+    ...physicalResources.map((r) => ({ ...r, domPrefix: "resource" })),
+    ...quantityResources.map((r) => ({ ...r, domPrefix: "resource" })),
+    ...ictResources.map((r) => ({ ...r, domPrefix: "ict" })),
+    ...ictQuantityResources.map((r) => ({ ...r, domPrefix: "ict" })),
+  ] as { id: string; label: string; domPrefix: string }[];
+
+  // Resolve a bundle item to a frontend row id (if any) and catalog record (if any)
+  const resolveBundleItem = (item: BundleItem) => {
+    const explicitRow = item.resourceId ? allFrontendRows.find((r) => r.id === item.resourceId) : undefined;
+    const catalogItem =
+      (item.resourceId ? resolveResourceRecord(item.resourceId, catalogResources) : null) ||
+      resolveResourceRecord(item.label, catalogResources) ||
+      null;
+    let row = explicitRow;
+    if (!row && catalogItem) {
+      row = allFrontendRows.find((r) => {
+        const c = resolveResourceRecord(r.id, catalogResources) || resolveResourceRecord(r.label, catalogResources);
+        return c && String(c.id) === String(catalogItem.id);
+      });
+    }
+    let domId: string | undefined;
+    if (row) domId = `${row.domPrefix}-${row.id}`;
+    else if (catalogItem) {
+      const ict = catalogItem.category === "ict" || catalogItem.managedBy === "ict";
+      domId = `${ict ? "ict" : "resource"}-db-${catalogItem.id}`;
+    }
+    return { row, catalogItem, domId };
+  };
+
+  const bundleResolutions = (facilityBundled?.items || []).map(resolveBundleItem);
 
   const effectiveLockedIds = new Set(bundledResourceIds);
-  if (facilityBundled) {
-    facilityBundled.lockedIds.forEach((id) => effectiveLockedIds.add(id));
-  }
+  bundleResolutions.forEach((res) => {
+    if (res.row) effectiveLockedIds.add(res.row.id);
+    else if (res.catalogItem) effectiveLockedIds.add(`db:${res.catalogItem.id}`);
+  });
+
+  const toggleBundleOptOut = (id: string) =>
+    setOptedOutBundleIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const bundleRowProps = (id: string) => ({
+    isLocked: effectiveLockedIds.has(id),
+    optedOut: optedOutBundleIds.has(id),
+    onBundleToggle: () => toggleBundleOptOut(id),
+  });
+
+  const flashRow = (domId?: string) => {
+    if (!domId || typeof document === "undefined") return;
+    const el = document.getElementById(domId);
+    if (!el) return;
+    const target = (el.closest("div.flex") as HTMLElement) || el;
+    if (typeof target.scrollIntoView === "function") target.scrollIntoView({ behavior: "smooth", block: "center" });
+    const ring = ["ring-2", "ring-[#C41E3A]", "ring-inset", "bg-amber-50"];
+    target.classList.add(...ring);
+    window.setTimeout(() => target.classList.remove(...ring), 1500);
+  };
+
+  const handleBundleChipClick = (idx: number) => {
+    setExpandedBundleIdx((cur) => (cur === idx ? null : idx));
+    flashRow(bundleResolutions[idx]?.domId);
+  };
 
   // Match hardcoded rows to live DB catalog records and find any newly added/dynamic DB resources
   const mappedCatalogIds = new Set<string>();
@@ -391,15 +482,43 @@ export function Step3ResourcesEquipment({
             The following equipment is permanently installed at this venue and included in your reservation at no extra charge:
           </p>
           <div className="flex flex-wrap gap-1.5 pt-0.5">
-            {facilityBundled.bundledList.map((item, idx) => (
-              <span
-                key={idx}
-                className="inline-flex items-center text-xs px-2.5 py-1 bg-white border border-rose-200/80 text-gray-800 rounded-md font-medium shadow-2xs"
-              >
-                {item}
-              </span>
-            ))}
+            {facilityBundled.items.map((item, idx) => {
+              const expanded = expandedBundleIdx === idx;
+              return (
+                <button
+                  type="button"
+                  key={idx}
+                  aria-expanded={expanded}
+                  onClick={() => handleBundleChipClick(idx)}
+                  className={`inline-flex items-center text-xs px-2.5 py-1 border rounded-md font-medium shadow-2xs cursor-pointer transition-colors ${expanded ? 'bg-rose-100 border-[#C41E3A] text-[#C41E3A]' : 'bg-white border-rose-200/80 text-gray-800 hover:bg-rose-50'}`}
+                >
+                  {item.qty !== undefined ? `${item.qty} ` : ''}{item.label}
+                </button>
+              );
+            })}
           </div>
+          {expandedBundleIdx !== null && facilityBundled.items[expandedBundleIdx] && (() => {
+            const item = facilityBundled.items[expandedBundleIdx];
+            const res = bundleResolutions[expandedBundleIdx];
+            const avail = res.catalogItem
+              ? getAvailability(res.row?.id || String(res.catalogItem.id), res.row?.label || item.label, res.catalogItem)
+              : res.row
+                ? getAvailability(res.row.id, res.row.label, null)
+                : undefined;
+            return (
+              <div data-testid="bundle-detail" className="bg-white border border-rose-200 rounded-lg p-3 text-xs text-gray-700 space-y-1">
+                <div className="font-semibold text-sm text-gray-900">{item.label}</div>
+                {item.qty !== undefined && <div>Quantity: {item.qty}</div>}
+                <div className="text-[#C41E3A] font-medium">Included in venue bundle - no extra charge</div>
+                {item.note && <div>Note: {item.note}</div>}
+                {avail !== undefined && (
+                  <div>Live availability: {avail > 0 ? `${avail} available` : 'Not available'}</div>
+                )}
+                {res.catalogItem?.condition && <div>Condition: {res.catalogItem.condition}</div>}
+                {res.catalogItem?.managedBy && <div>Handled by: {String(res.catalogItem.managedBy).toUpperCase()}</div>}
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -432,7 +551,7 @@ export function Step3ResourcesEquipment({
                   availableQty={getAvailability(r.id, r.label, catItem)}
                   rentalFee={resolveFee(r.id, r.label, catItem)}
                   isGuest={currentUserRole === "guest"}
-                  isLocked={effectiveLockedIds.has(r.id)}
+                  {...bundleRowProps(r.id)}
                 />
               );
             })}
@@ -457,7 +576,7 @@ export function Step3ResourcesEquipment({
                   availableQty={getAvailability(r.id, r.label, catItem)}
                   rentalFee={resolveFee(r.id, r.label, catItem)}
                   isGuest={currentUserRole === "guest"}
-                  isLocked={effectiveLockedIds.has(r.id)}
+                  {...bundleRowProps(r.id)}
                 />
               );
             })}
@@ -483,6 +602,7 @@ export function Step3ResourcesEquipment({
                       availableQty={getAvailability(dynKey, item.name, item)}
                       rentalFee={resolveFee(dynKey, item.name, item)}
                       isGuest={currentUserRole === "guest"}
+                      {...bundleRowProps(dynKey)}
                     />
                   );
                 })}
@@ -551,7 +671,7 @@ export function Step3ResourcesEquipment({
                   availableQty={getAvailability(r.id, r.label, catItem)}
                   rentalFee={resolveFee(r.id, r.label, catItem)}
                   isGuest={currentUserRole === "guest"}
-                  isLocked={effectiveLockedIds.has(r.id)}
+                  {...bundleRowProps(r.id)}
                 />
               );
             })}
@@ -576,7 +696,7 @@ export function Step3ResourcesEquipment({
                   availableQty={getAvailability(r.id, r.label, catItem)}
                   rentalFee={resolveFee(r.id, r.label, catItem)}
                   isGuest={currentUserRole === "guest"}
-                  isLocked={effectiveLockedIds.has(r.id)}
+                  {...bundleRowProps(r.id)}
                 />
               );
             })}
@@ -602,6 +722,7 @@ export function Step3ResourcesEquipment({
                       availableQty={getAvailability(dynKey, item.name, item)}
                       rentalFee={resolveFee(dynKey, item.name, item)}
                       isGuest={currentUserRole === "guest"}
+                      {...bundleRowProps(dynKey)}
                     />
                   );
                 })}

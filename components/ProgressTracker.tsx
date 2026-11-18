@@ -1,5 +1,13 @@
-import { Check, Clock, X, Circle, AlertCircle, Ban } from "lucide-react";
+import { Check, Clock, X, Circle, AlertCircle, Ban, Lock } from "lucide-react";
 import type { ApprovalStageData } from "../App";
+import {
+  GBMO_ROLE,
+  VPAA_ROLE,
+  CLIENT_RECEIPT_ROLE,
+  ACCOUNTANT_REVALIDATION_ROLE,
+  isInitialOperationalRole,
+  isTrackBRole,
+} from "../lib/workflowRules";
 
 interface ProgressTrackerProps {
   stages: ApprovalStageData[];
@@ -70,30 +78,260 @@ export function ProgressTracker({
     }
   };
 
-  const getStatusLabel = (status: string, roleType?: string) => {
+  const getStatusLabel = (status: string) => {
     switch (status) {
-      case "approved":
-        return roleType === "client-receipt-submission" ? "Submitted & Checked ✓" : "Approved ✓";
+      case "approved": return "Approved ✓";
       case "rejected": return "Rejected ✗";
       case "cancelled": return "Cancelled by User";
       case "expired": return "Expired";
-      case "pending":
-        return roleType === "client-receipt-submission" ? "Action Required (Upload Proof)" : "Awaiting Action";
+      case "pending": return "Awaiting Action";
       case "waiting": return "Not Yet Active";
       default: return "Waiting";
     }
   };
 
-  // Identify which stages are "parallel" (initial operational reviewers) vs billing/sequential stages
-  const terminalRoles = new Set(["final-admin", "final-admin-final", "vp-admin", "accountant-revalidation", "client-receipt-submission", "accountant"]);
-  const parallelStages = stages.filter((s) => !terminalRoles.has(s.roleType || ""));
-  const terminalStagesList = stages.filter((s) => terminalRoles.has(s.roleType || ""));
+  // ── Dual-track grouping (see lib/workflowRules.js) ──────────────────────────
+  //  Box A: initial operational approvers (simultaneous) -> GBMO (locked until all approve)
+  //  Box B: Accounting & payment (simultaneous with Box A, sequential inside)
+  //  Final: VPAA unlocks only after Box A and Box B are complete
+  const initialStages = stages.filter((s) => isInitialOperationalRole(s.roleType));
+  const gbmoStages = stages.filter((s) => s.roleType === GBMO_ROLE);
+  const trackBStages = stages.filter((s) => isTrackBRole(s.roleType));
+  const finalStages = stages.filter((s) => s.roleType === VPAA_ROLE);
 
-  const allParallelApproved = parallelStages.every((s) => s.status === "approved");
-  const approvedParallelCount = parallelStages.filter((s) => s.status === "approved").length;
+  const approvedCount = (list: ApprovalStageData[]) =>
+    list.filter((s) => s.status === "approved").length;
+  const allApproved = (list: ApprovalStageData[]) =>
+    list.length > 0 && list.every((s) => s.status === "approved");
   const rejectedAny = stages.some((s) => s.status === "rejected");
   const cancelledAny = stages.some((s) => s.status === "cancelled");
-  const expiredAny = stages.some((s) => s.status === "expired");
+  const initialDone = allApproved(initialStages);
+  const trackBDone = trackBStages.length === 0 || allApproved(trackBStages);
+  const trackADone = initialDone && (gbmoStages.length === 0 || allApproved(gbmoStages));
+
+  const rowClass = (status: string) =>
+    status === "approved"
+      ? "bg-green-50 border-green-200"
+      : status === "rejected"
+        ? "bg-red-50 border-red-200"
+        : status === "cancelled"
+          ? "bg-slate-100 border-slate-300"
+          : status === "expired"
+            ? "bg-zinc-100 border-zinc-300"
+            : status === "pending"
+              ? "bg-amber-50 border-amber-300"
+              : "bg-gray-50 border-gray-200 opacity-60";
+
+  const lockHint = (stage: ApprovalStageData): string | null => {
+    if (stage.status !== "waiting") return null;
+    if (stage.roleType === GBMO_ROLE)
+      return "Locked until Safety/Security Officer & Venue Coordinator approve";
+    if (stage.roleType === CLIENT_RECEIPT_ROLE)
+      return "Opens once the Accountant issues the invoice";
+    if (stage.roleType === ACCOUNTANT_REVALIDATION_ROLE)
+      return "Opens once the client submits the Official Receipt";
+    if (stage.roleType === VPAA_ROLE)
+      return "Opens only after Operational AND Accounting tracks are approved";
+    return null;
+  };
+
+  const StageRow = ({
+    stage,
+    detailed,
+  }: {
+    stage: ApprovalStageData;
+    detailed: boolean;
+  }) => {
+    const hint = lockHint(stage);
+    return (
+      <div
+        className={`flex items-start gap-2 px-2.5 py-1.5 rounded-md border text-xs ${rowClass(stage.status)}`}
+      >
+        <div
+          className={`mt-0.5 w-5 h-5 rounded flex items-center justify-center flex-shrink-0 border ${getStageColor(stage.status)}`}
+        >
+          {getStageIcon(stage.status)}
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span
+              className={`font-medium ${stage.status === "waiting" ? "text-gray-400" : "text-gray-700"}`}
+            >
+              {stage.stageName}
+            </span>
+            <span
+              className={`text-[10px] px-1.5 py-0.5 rounded ${getStatusBadgeClass(stage.status)}`}
+            >
+              {getStatusLabel(stage.status)}
+            </span>
+          </div>
+          {hint && (
+            <p className="text-[10px] text-gray-400 mt-0.5 flex items-center gap-1">
+              <Lock className="w-2.5 h-2.5" /> {hint}
+            </p>
+          )}
+          {stage.approvedAt && stage.status === "approved" && (
+            <p className="text-[10px] text-gray-500 mt-0.5">
+              {detailed
+                ? `Reviewed: ${new Date(stage.approvedAt).toLocaleString()}`
+                : new Date(stage.approvedAt).toLocaleDateString()}
+            </p>
+          )}
+          {detailed && stage.comments && (
+            <p className="text-xs text-gray-600 mt-1 italic">"{stage.comments}"</p>
+          )}
+          {detailed && stage.rejectionReason && (
+            <p className="text-xs text-red-600 mt-1">
+              Reason: {stage.rejectionReason}
+            </p>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const boxBadge = (done: boolean, label: string) => (
+    <span
+      className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${done ? "bg-green-100 text-green-700" : rejectedAny ? "bg-red-100 text-red-700" : cancelledAny ? "bg-slate-200 text-slate-700" : "bg-amber-50 text-amber-700"}`}
+    >
+      {label}
+    </span>
+  );
+
+  const renderTracks = (detailed: boolean) => (
+    <div className="space-y-3" data-testid="progress-tracker-tracks">
+      <div
+        className={`grid gap-3 ${trackBStages.length > 0 ? "md:grid-cols-2" : "grid-cols-1"}`}
+      >
+        {/* BOX A — Operational clearance */}
+        <div
+          className="border rounded-lg overflow-hidden bg-white"
+          data-testid="track-a"
+        >
+          <div className="bg-slate-50 px-3 py-2 border-b flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-600 uppercase tracking-wide">
+              Track A · Operational Clearance
+            </span>
+            {boxBadge(
+              trackADone,
+              trackADone
+                ? "Cleared"
+                : `${approvedCount(initialStages)}/${initialStages.length} initial`,
+            )}
+          </div>
+          <div className="p-2.5 space-y-2">
+            {initialStages.length > 0 && (
+              <div>
+                <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wide mb-1">
+                  Initial Approvals — Simultaneous
+                </p>
+                <div className="grid grid-cols-1 gap-1">
+                  {initialStages.map((st) => (
+                    <StageRow
+                      key={st.id || st.stageOrder}
+                      stage={st}
+                      detailed={detailed}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+            {gbmoStages.length > 0 && (
+              <div>
+                <div className="flex items-center gap-2 my-1.5">
+                  <div className="h-px flex-1 bg-gray-200" />
+                  <span className="text-[10px] text-gray-400 font-medium">
+                    then (after all above approve)
+                  </span>
+                  <div className="h-px flex-1 bg-gray-200" />
+                </div>
+                <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wide mb-1">
+                  GBMO Clearance — Sequential
+                </p>
+                {gbmoStages.map((st) => (
+                  <StageRow
+                    key={st.id || st.stageOrder}
+                    stage={st}
+                    detailed={detailed}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* BOX B — Accounting & payment (runs simultaneously with Box A) */}
+        {trackBStages.length > 0 && (
+          <div
+            className="border rounded-lg overflow-hidden bg-white border-indigo-200"
+            data-testid="track-b"
+          >
+            <div className="bg-indigo-50 px-3 py-2 border-b border-indigo-200 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-indigo-700 uppercase tracking-wide">
+                Track B · Accounting &amp; Payment
+              </span>
+              {boxBadge(
+                trackBDone,
+                trackBDone
+                  ? "Cleared"
+                  : `${approvedCount(trackBStages)}/${trackBStages.length} steps`,
+              )}
+            </div>
+            <div className="p-2.5 space-y-1.5">
+              <p className="text-[10px] text-indigo-500">
+                Runs simultaneously with Track A so the client sees the invoice early.
+              </p>
+              {trackBStages.map((st, i) => (
+                <div key={st.id || st.stageOrder} className="flex items-start gap-1.5">
+                  <span className="mt-1.5 text-[10px] font-bold text-indigo-400 w-3">
+                    {i + 1}
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <StageRow stage={st} detailed={detailed} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* FINAL — convergence */}
+      {finalStages.length > 0 && (
+        <div
+          className="border rounded-lg overflow-hidden bg-white"
+          data-testid="track-final"
+        >
+          <div className="bg-gray-50 px-3 py-2 border-b flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-gray-600 uppercase tracking-wide">
+              Final Approval · Converges after Track A
+              {trackBStages.length > 0 ? " + Track B" : ""}
+            </span>
+            {boxBadge(
+              allApproved(finalStages),
+              trackADone && trackBDone ? "Unlocked" : "Locked",
+            )}
+          </div>
+          <div className="p-2.5 grid grid-cols-1 gap-1">
+            {finalStages.map((st) => (
+              <StageRow
+                key={st.id || st.stageOrder}
+                stage={st}
+                detailed={detailed}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {!detailed && (
+        <div className="text-[11px] text-gray-400 flex items-center gap-1">
+          <AlertCircle className="w-3 h-3" />
+          {approvedCount(stages)} of {stages.length} total approvals received
+        </div>
+      )}
+    </div>
+  );
 
   // ── Non-admin (student) simplified view ─────────────────────────────────────
   if (!isAdmin) {
@@ -144,206 +382,6 @@ export function ProgressTracker({
     );
   }
 
-  // ── Admin compact view ───────────────────────────────────────────────────────
-  if (variant === "compact") {
-    return (
-      <div className="space-y-3">
-        {/* Parallel Approvals Block */}
-        {parallelStages.length > 0 && (
-          <div>
-            <div className="flex items-center gap-2 mb-2">
-              <span className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">
-                Initial Approvals (Simultaneous)
-              </span>
-              <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${allParallelApproved ? "bg-green-100 text-green-700" : rejectedAny ? "bg-red-100 text-red-700" : cancelledAny ? "bg-slate-200 text-slate-700" : "bg-amber-50 text-amber-700"}`}>
-                {approvedParallelCount}/{parallelStages.length} cleared
-              </span>
-            </div>
-            <div className="grid grid-cols-1 gap-1">
-              {parallelStages.map((stage) => (
-                <div
-                  key={stage.id || stage.stageOrder}
-                  className={`flex items-center gap-2 px-2.5 py-1.5 rounded-md border text-xs ${
-                    stage.status === "approved"
-                      ? "bg-green-50 border-green-200"
-                      : stage.status === "rejected"
-                        ? "bg-red-50 border-red-200"
-                        : stage.status === "cancelled"
-                          ? "bg-slate-100 border-slate-300"
-                          : stage.status === "expired"
-                            ? "bg-zinc-100 border-zinc-300"
-                            : stage.status === "pending"
-                              ? "bg-amber-50 border-amber-300"
-                              : "bg-gray-50 border-gray-200 opacity-60"
-                  }`}
-                >
-                  {/* Checkbox-style icon */}
-                  <div
-                    className={`w-5 h-5 rounded flex items-center justify-center flex-shrink-0 border ${getStageColor(stage.status)}`}
-                  >
-                    {getStageIcon(stage.status)}
-                  </div>
-                  <span className={`flex-1 font-medium ${stage.status === "waiting" ? "text-gray-400" : "text-gray-700"}`}>
-                    {stage.stageName}
-                  </span>
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded ${getStatusBadgeClass(stage.status)}`}>
-                    {getStatusLabel(stage.status, stage.roleType)}
-                  </span>
-                  {stage.approvedAt && stage.status === "approved" && (
-                    <span className="text-[10px] text-gray-400 hidden lg:inline">
-                      {new Date(stage.approvedAt).toLocaleDateString()}
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Terminal / Sequential Stages */}
-        {terminalStagesList.length > 0 && (
-          <div>
-            {parallelStages.length > 0 && (
-              <div className="flex items-center gap-2 mb-2">
-                <div className="h-px flex-1 bg-gray-200" />
-                <span className="text-[10px] text-gray-400 font-medium">then</span>
-                <div className="h-px flex-1 bg-gray-200" />
-              </div>
-            )}
-            <div className="flex items-center gap-2 mb-2">
-              <span className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">
-                Final Approvals (Sequential)
-              </span>
-            </div>
-            <div className="grid grid-cols-1 gap-1">
-              {terminalStagesList.map((stage) => (
-                <div
-                  key={stage.id || stage.stageOrder}
-                  className={`flex items-center gap-2 px-2.5 py-1.5 rounded-md border text-xs ${
-                    stage.status === "approved"
-                      ? "bg-green-50 border-green-200"
-                      : stage.status === "rejected"
-                        ? "bg-red-50 border-red-200"
-                        : stage.status === "cancelled"
-                          ? "bg-slate-100 border-slate-300"
-                          : stage.status === "expired"
-                            ? "bg-zinc-100 border-zinc-300"
-                            : stage.status === "pending"
-                              ? "bg-amber-50 border-amber-300"
-                              : "bg-gray-50 border-gray-200 opacity-60"
-                  }`}
-                >
-                  <div
-                    className={`w-5 h-5 rounded flex items-center justify-center flex-shrink-0 border ${getStageColor(stage.status)}`}
-                  >
-                    {getStageIcon(stage.status)}
-                  </div>
-                  <span className={`flex-1 font-medium ${stage.status === "waiting" ? "text-gray-400" : "text-gray-700"}`}>
-                    {stage.stageName}
-                  </span>
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded ${getStatusBadgeClass(stage.status)}`}>
-                    {getStatusLabel(stage.status, stage.roleType)}
-                  </span>
-                  {stage.approvedAt && stage.status === "approved" && (
-                    <span className="text-[10px] text-gray-400 hidden lg:inline">
-                      {new Date(stage.approvedAt).toLocaleDateString()}
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Overall summary */}
-        <div className="text-[11px] text-gray-400 flex items-center gap-1">
-          <AlertCircle className="w-3 h-3" />
-          {approvedParallelCount} of {stages.length} total approvals received
-        </div>
-      </div>
-    );
-  }
-
-  // ── Detailed variant ─────────────────────────────────────────────────────────
-  return (
-    <div className="space-y-4">
-      {/* Parallel stages section */}
-      {parallelStages.length > 0 && (
-        <div className="border rounded-lg overflow-hidden">
-          <div className="bg-gray-50 px-4 py-2 border-b flex items-center justify-between">
-            <span className="text-xs font-semibold text-gray-600 uppercase tracking-wide">
-              ⚡ Simultaneous Initial Approvals
-            </span>
-            <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${allParallelApproved ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"}`}>
-              {approvedParallelCount}/{parallelStages.length} approved
-            </span>
-          </div>
-          <div className="divide-y">
-            {parallelStages.map((stage) => (
-              <div key={stage.id || stage.stageOrder} className="flex items-start gap-3 px-4 py-3">
-                <div className={`mt-0.5 w-6 h-6 rounded flex items-center justify-center flex-shrink-0 border-2 ${getStageColor(stage.status)}`}>
-                  {getStageIcon(stage.status)}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-medium text-gray-800">{stage.stageName}</span>
-                    <span className={`text-xs px-2 py-0.5 rounded ${getStatusBadgeClass(stage.status)}`}>
-                      {getStatusLabel(stage.status, stage.roleType)}
-                    </span>
-                  </div>
-                  {stage.approvedAt && (
-                    <p className="text-xs text-gray-500 mt-0.5">
-                      Reviewed: {new Date(stage.approvedAt).toLocaleString()}
-                    </p>
-                  )}
-                  {stage.comments && (
-                    <p className="text-xs text-gray-600 mt-1 italic">"{stage.comments}"</p>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Terminal stages */}
-      {terminalStagesList.length > 0 && (
-        <div className="border rounded-lg overflow-hidden">
-          <div className="bg-gray-50 px-4 py-2 border-b">
-            <span className="text-xs font-semibold text-gray-600 uppercase tracking-wide">
-              🔒 Final Sequential Approvals
-            </span>
-          </div>
-          <div className="divide-y">
-            {terminalStagesList.map((stage) => (
-              <div key={stage.id || stage.stageOrder} className="flex items-start gap-3 px-4 py-3">
-                <div className={`mt-0.5 w-6 h-6 rounded flex items-center justify-center flex-shrink-0 border-2 ${getStageColor(stage.status)}`}>
-                  {getStageIcon(stage.status)}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-medium text-gray-800">{stage.stageName}</span>
-                    <span className={`text-xs px-2 py-0.5 rounded ${getStatusBadgeClass(stage.status)}`}>
-                      {getStatusLabel(stage.status, stage.roleType)}
-                    </span>
-                  </div>
-                  {stage.approvedAt && (
-                    <p className="text-xs text-gray-500 mt-0.5">
-                      Reviewed: {new Date(stage.approvedAt).toLocaleString()}
-                    </p>
-                  )}
-                  {stage.comments && (
-                    <p className="text-xs text-gray-600 mt-1 italic">"{stage.comments}"</p>
-                  )}
-                  {stage.rejectionReason && (
-                    <p className="text-xs text-red-600 mt-1">Reason: {stage.rejectionReason}</p>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
+  // ── Admin views ──────────────────────────────────────────────────────────────
+  return renderTracks(variant !== "compact");
 }

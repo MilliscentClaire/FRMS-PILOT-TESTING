@@ -11,6 +11,7 @@ import { AdminApprovals } from "./components/AdminApprovals";
 import { FacultyApprovals } from "./components/FacultyApprovals";
 import { Reports } from "./components/Reports";
 import { UserManagement } from "./components/UserManagement";
+import { canManageUsers } from "./lib/accreditedOrgs";
 import { FacilityBlocking } from "./components/FacilityBlocking";
 import { FacilityManagement } from "./components/FacilityManagement";
 import { EquipmentManagement } from "./components/EquipmentManagement";
@@ -466,7 +467,7 @@ function App() {
               : <Navigate to="/dashboard" replace />
           } />
           <Route path="/users" element={
-            currentUser.role === 'admin'
+            canManageUsers(currentUser)
               ? <UserManagement currentUser={currentUser} />
               : <Navigate to="/dashboard" replace />
           } />

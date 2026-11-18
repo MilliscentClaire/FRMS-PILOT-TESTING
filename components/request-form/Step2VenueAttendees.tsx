@@ -6,7 +6,7 @@ import { Input } from '../ui/input';
 import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
 import { Badge } from '../ui/badge';
-import { Plus, Trash2, AlertTriangle, ChevronDown, Check, Search } from 'lucide-react';
+import { Plus, Trash2, AlertTriangle, ChevronDown, Check, Search, Sparkles, Calendar as CalendarIcon, Building2 } from 'lucide-react';
 import { venueCategories, VENUE_MAX_PAX, CLASSROOM_BUILDINGS, CLASSROOM_ROOMS } from './constants';
 import { formatConflictMessage, type ConflictDetail } from '../../lib/conflictUtils';
 
@@ -20,6 +20,20 @@ interface FacilityProfile {
   description?: string;
   amenities?: string;
   imageUrl?: string;
+}
+
+interface SuggestedVenue {
+  id: string | number;
+  name: string;
+  capacity: number;
+  type: string;
+  rentalFee?: number | null;
+}
+
+interface SuggestedDateOption {
+  shiftDays: number;
+  dates: string[];
+  label: string;
 }
 
 interface Step2Props {
@@ -42,6 +56,12 @@ interface Step2Props {
   setExpectedNumber: (val: string) => void;
   conflict?: ConflictDetail | null;
   checkVenueConflict?: (venueName: string) => ConflictDetail | null;
+  selectedDates?: Date[];
+  dateTimes?: Record<string, { start: string; end: string }>;
+  timeStart?: string;
+  timeEnd?: string;
+  facilityName?: string;
+  onApplySuggestedDates?: (isoDates: string[]) => void;
 }
 
 // ── Searchable Dropdown (Combobox) ──────────────────────────────────────────
@@ -150,10 +170,21 @@ export function Step2VenueAttendees({
   expectedNumber, setExpectedNumber,
   conflict,
   checkVenueConflict,
+  selectedDates = [],
+  dateTimes = {},
+  timeStart = '',
+  timeEnd = '',
+  facilityName = '',
+  onApplySuggestedDates,
 }: Step2Props) {
 
   const cat = venueCategories.find(c => c.value === venueCategory);
   const [facilities, setFacilities] = useState<FacilityProfile[]>([]);
+  const [suggestions, setSuggestions] = useState<{ venues: SuggestedVenue[]; dates: SuggestedDateOption[] }>({
+    venues: [],
+    dates: [],
+  });
+  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
 
   useEffect(() => {
     const loadFacilities = async () => {
@@ -243,6 +274,88 @@ export function Step2VenueAttendees({
       }
     }
   }, [maxPax, expectedNumber, setExpectedNumber]);
+
+  // Fetch smart venue & date suggestions whenever a schedule conflict is detected
+  const activeFacilityName = facilityName || venueNameForWarning || selectedVenue;
+  const serializedDates = JSON.stringify(selectedDates.map(d => d.toISOString()));
+  const serializedDateTimes = JSON.stringify(dateTimes);
+
+  useEffect(() => {
+    if (!conflict || !activeFacilityName || selectedDates.length === 0) {
+      setSuggestions({ venues: [], dates: [] });
+      setLoadingSuggestions(false);
+      return;
+    }
+
+    let cancelled = false;
+    const fetchSuggestions = async () => {
+      setLoadingSuggestions(true);
+      try {
+        const firstDate = selectedDates[0];
+        const lastDate = selectedDates[selectedDates.length - 1];
+        const startStr = dateTimes[firstDate.toDateString()]?.start || timeStart || '00:00';
+        const endStr = dateTimes[lastDate.toDateString()]?.end || timeEnd || '23:59';
+
+        const startObj = new Date(firstDate.getTime());
+        startObj.setHours(parseInt(startStr.split(':')[0] || '0', 10), parseInt(startStr.split(':')[1] || '0', 10), 0, 0);
+        const endObj = new Date(lastDate.getTime());
+        endObj.setHours(parseInt(endStr.split(':')[0] || '0', 10), parseInt(endStr.split(':')[1] || '0', 10), 0, 0);
+
+        const params = new URLSearchParams({
+          facilityName: activeFacilityName,
+          dates: serializedDates,
+          dateTimes: serializedDateTimes,
+          timeStart: startObj.toISOString(),
+          timeEnd: endObj.toISOString(),
+          attendees: expectedNumber || '0',
+        });
+
+        const res = await fetchWithAuth(`/api/suggestions?${params.toString()}`);
+        if (!res.ok) {
+          if (!cancelled) setSuggestions({ venues: [], dates: [] });
+          return;
+        }
+        const data = await res.json();
+        if (!cancelled) {
+          setSuggestions({
+            venues: Array.isArray(data.venues) ? data.venues : [],
+            dates: Array.isArray(data.dates) ? data.dates : [],
+          });
+        }
+      } catch (err) {
+        console.error('Failed to load smart suggestions', err);
+        if (!cancelled) setSuggestions({ venues: [], dates: [] });
+      } finally {
+        if (!cancelled) setLoadingSuggestions(false);
+      }
+    };
+
+    fetchSuggestions();
+    return () => {
+      cancelled = true;
+    };
+  }, [conflict, activeFacilityName, serializedDates, serializedDateTimes, timeStart, timeEnd, expectedNumber]);
+
+  const handleSwitchVenue = (venue: SuggestedVenue) => {
+    const t = (venue.type || '').toLowerCase();
+    if (t === 'court' || (t === 'sports' && venue.name.toLowerCase().includes('covered court'))) {
+      setVenueCategory('court');
+      setSelectedCourts([venue.name]);
+      setSelectedVenue('');
+    } else if (t === 'lobby') {
+      setVenueCategory('lobby');
+      setLobbyBldg(venue.name);
+      setSelectedVenue('');
+    } else if (t === 'grounds') {
+      setVenueCategory('grounds');
+      setFrontBldg(venue.name);
+      setSelectedVenue('');
+    } else {
+      setVenueCategory(t || 'events');
+      setSelectedCourts([]);
+      setSelectedVenue(venue.name);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -463,11 +576,106 @@ export function Step2VenueAttendees({
 
       {/* Schedule Conflict Warning Banner */}
       {conflict && (
-        <div className="flex items-start gap-2.5 p-3.5 bg-red-50 border border-red-200 rounded-lg text-sm text-red-800">
-          <AlertTriangle className="w-4 h-4 text-red-600 flex-shrink-0 mt-0.5" />
-          <div>
-            <p className="font-semibold text-red-900">Venue Unavailable (Schedule Conflict)</p>
-            <p className="mt-0.5">{formatConflictMessage(conflict)}</p>
+        <div className="space-y-3">
+          <div className="flex items-start gap-2.5 p-3.5 bg-red-50 border border-red-200 rounded-lg text-sm text-red-800">
+            <AlertTriangle className="w-4 h-4 text-red-600 flex-shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold text-red-900">Venue Unavailable (Schedule Conflict)</p>
+              <p className="mt-0.5">{formatConflictMessage(conflict)}</p>
+            </div>
+          </div>
+
+          {/* Smart Suggestions (Available Alternatives) */}
+          <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-lg space-y-4">
+            <div className="flex items-center gap-2 text-amber-900">
+              <Sparkles className="w-4 h-4 text-amber-600 flex-shrink-0" />
+              <h4 className="font-semibold text-sm">Smart Suggestions (Available Alternatives)</h4>
+            </div>
+
+            {loadingSuggestions ? (
+              <p className="text-xs text-amber-800">Finding available venues and open dates…</p>
+            ) : suggestions.venues.length === 0 && suggestions.dates.length === 0 ? (
+              <p className="text-xs text-amber-800">
+                No alternative venues or open dates were found within the next 3 weeks.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Alternative Venues */}
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-gray-700 flex items-center gap-1.5">
+                    <Building2 className="w-3.5 h-3.5 text-[#C41E3A]" />
+                    Alternative Venues (Same Date &amp; Time)
+                  </p>
+                  {suggestions.venues.length === 0 ? (
+                    <p className="text-xs text-gray-500 italic">No alternative venues available for this slot.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {suggestions.venues.map((v) => (
+                        <div
+                          key={v.id}
+                          className="flex items-center justify-between gap-2 p-2.5 bg-white border border-amber-200/80 rounded-md text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-medium text-gray-900 truncate">{v.name}</p>
+                            <p className="text-gray-500">
+                              Capacity: {v.capacity.toLocaleString()} pax
+                              {v.type ? ` · ${v.type}` : ''}
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleSwitchVenue(v)}
+                            className="h-7 px-2.5 text-xs border-[#C41E3A]/40 text-[#C41E3A] hover:bg-rose-50 flex-shrink-0"
+                          >
+                            Switch to Venue
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Nearest Open Dates */}
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-gray-700 flex items-center gap-1.5">
+                    <CalendarIcon className="w-3.5 h-3.5 text-[#C41E3A]" />
+                    Nearest Open Dates (Same Venue)
+                  </p>
+                  {suggestions.dates.length === 0 ? (
+                    <p className="text-xs text-gray-500 italic">No open dates found within 21 days.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {suggestions.dates.map((d, idx) => (
+                        <div
+                          key={`${d.shiftDays}-${idx}`}
+                          className="flex items-center justify-between gap-2 p-2.5 bg-white border border-amber-200/80 rounded-md text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-medium text-gray-900 truncate">{d.label}</p>
+                            <p className="text-gray-500">
+                              {d.shiftDays > 0 ? `+${d.shiftDays}` : d.shiftDays} day(s) from selected
+                            </p>
+                          </div>
+                          {onApplySuggestedDates && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => onApplySuggestedDates(d.dates)}
+                              className="h-7 px-2.5 text-xs border-[#C41E3A]/40 text-[#C41E3A] hover:bg-rose-50 flex-shrink-0"
+                            >
+                              Use These Dates
+                            </Button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -12,8 +12,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { PrismaClient } from '@prisma/client';
+import { withNotificationMailer, sendEmail, getSmtpConfig } from '../lib/mailer.js';
 import { expireOverduePendingReservations, isReservationExpired } from '../lib/expirationUtils.js';
 import { cancelReservation } from '../lib/cancellationUtils.js';
+import { registerCollaborationRoutes } from './features/collaboration.js';
+import { getUnlockableStages, isWorkflowComplete, getInitialStageStatus } from '../lib/workflowRules.js';
 import {
   authenticatePasswordUser,
   ensureDemoGuestAccounts,
@@ -27,16 +30,12 @@ import {
   resolveRequestedResources,
   validateResourceAvailability,
 } from '../lib/resourceAvailabilityUtils.js';
-import {
-  computeStageTransitionsAfterApproval,
-  normalizeInitialWorkflowStages,
-  serializePaymentNotes,
-} from '../lib/paymentBillingUtils.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const prisma = new PrismaClient();
+const rawPrisma = new PrismaClient();
+const prisma = withNotificationMailer(rawPrisma);
 const app = express();
 const PORT = process.env.PORT || 3001;
 const JWT_SECRET = process.env.JWT_SECRET || 'freas-unc-secret-key-2026';
@@ -226,6 +225,12 @@ app.post('/api/users', async (req, res) => {
       if (normalizedRole === 'staff') subtype = 'technical';
     }
 
+    // Student/internal self-signups start unverified until verified by their Dean / Org Adviser / Unit Head
+    const effectiveVerified =
+      typeof isVerified === 'boolean'
+        ? isVerified
+        : normalizedRole === 'guest';
+
     // Create the user
     const newUser = await prisma.user.create({
       data: {
@@ -237,7 +242,7 @@ app.post('/api/users', async (req, res) => {
         department: department || 'Unassigned',
         ...(idNumber !== undefined && { idNumber: idNumber || null }),
         ...(organizations !== undefined && { organizations: organizations || null }),
-        ...(typeof isVerified === 'boolean' && { isVerified }),
+        isVerified: effectiveVerified,
       }
     });
 
@@ -460,14 +465,19 @@ app.post('/api/endorsements', authenticateToken, async (req, res) => {
       },
     });
 
-    // Compose email payload (and send via SMTP if configured in .env, otherwise return Gmail dispatch link + preview)
+    // Compose email payload and dispatch via Gmail SMTP if configured in .env
     const emailSubject = `[UNC F.R.M.S.] Temporary Approval Endorsement Code from ${delegator.name}`;
     const emailBody = `Hello ${assignedUser.name},\n\nYou have been officially assigned and endorsed by ${delegator.name} (${delegator.department || delegator.role}) to review and approve facility/resource reservation requests on their behalf in the UNC Facility Reservation Management System (F.R.M.S.).\n\n=== YOUR TEMPORARY APPROVAL CREDENTIALS ===\nAssigned Email: ${assignedUser.endorsedTargetEmail || assignedUser.email}\nEndorsement Code: ${temporaryCode}\nDelegating Official: ${delegator.name}\nExpires At: ${codeExpiresAt.toLocaleString()}\n\nHow to Access Your Temporary Dashboard:\n1. Go to the F.R.M.S. Sign In portal (http://localhost:5173)\n2. Select the "Endorsement Code" tab\n3. Enter your assigned email (${assignedUser.endorsedTargetEmail || assignedUser.email}) and Endorsement Code: ${temporaryCode}\n4. You will be logged directly into the Temporary Approval Dashboard for ${delegator.name}.\n\nThank you,\nUNC Facility Reservation Management System`;
+
+    const recipientAddr = assignedUser.endorsedTargetEmail || assignedUser.email;
+    const mailResult = await sendEmail({ to: recipientAddr, subject: emailSubject, text: emailBody });
 
     res.json({
       success: true,
       temporaryCode,
       codeExpiresAt,
+      smtpDispatched: mailResult.sent,
+      smtpReason: mailResult.reason || null,
       assignedUser: {
         id: assignedUser.id,
         name: assignedUser.name,
@@ -789,6 +799,18 @@ app.post('/api/bookings', async (req, res) => {
       });
     }
 
+    // General Guidelines Rule #2: Filing must be done at least five (5) days prior to the start of the activity
+    const startDateOnly = new Date(timeStart);
+    startDateOnly.setHours(0, 0, 0, 0);
+    const minLeadDate = new Date();
+    minLeadDate.setHours(0, 0, 0, 0);
+    minLeadDate.setDate(minLeadDate.getDate() + 5);
+    if (!Number.isNaN(startDateOnly.getTime()) && startDateOnly < minLeadDate) {
+      return res.status(400).json({
+        error: 'Per General Guidelines for University Activities (Rule #2), filing must be done at least five (5) days prior to the start of the activity.',
+      });
+    }
+
     // Find the facility, or create it if it's a dynamic venue (e.g. "Classroom 101")
     let facility = await prisma.facility.findUnique({ where: { name: facilityName } });
     if (!facility) {
@@ -864,11 +886,16 @@ app.post('/api/bookings', async (req, res) => {
     }
 
     // Build workflow stages data
-    const stagesData = (workflowStages || []).map((stage) => ({
+    const rawStages = (workflowStages || []).map((stage) => ({
       stageOrder: stage.stageOrder,
       stageName: stage.stageName,
       roleType: stage.roleType,
-      status: stage.status || 'waiting',
+    }));
+    // Initial status comes from the shared routing rules: simultaneous initial approvers (and the
+    // Accountant invoice) start pending; GBMO, client receipt, cross-reference and VPAA stay locked.
+    const stagesData = rawStages.map((stage) => ({
+      ...stage,
+      status: getInitialStageStatus(stage.roleType, rawStages),
     }));
 
     // Ensure NSTP Coordinator stage exists whenever LED Wall is requested
@@ -899,32 +926,16 @@ app.post('/api/bookings', async (req, res) => {
 
     // Build personnel data
     const personnelNeeded = req.body.personnelNeeded || [];
-    const personnelData = personnelNeeded.map((role) => ({
-      role: role
-    }));
+    // Each entry is either a role string or { role, min, max } (required staff headcount range)
+    const personnelData = personnelNeeded.map((entry) => {
+      if (typeof entry === 'string') return { role: entry };
+      const min = Math.max(1, parseInt(entry.min ?? entry.minStaff, 10) || 1);
+      const maxRaw = parseInt(entry.max ?? entry.maxStaff, 10);
+      const max = Number.isNaN(maxRaw) ? null : Math.max(min, maxRaw);
+      return { role: String(entry.role), minStaff: min, maxStaff: max };
+    });
 
-    // Enforce deterministic stage ordering and initial statuses (no premature activation of receipt/revalidation/VP stages)
-    const normalizedStagesData = normalizeInitialWorkflowStages(
-      [...stagesData].sort((a, b) => {
-        const rank = (r) => {
-          if (r === 'client-receipt-submission') return 90;
-          if (r === 'accountant-revalidation') return 91;
-          if (r === 'vp-admin' || r === 'final-admin-final') return 99;
-          return 10;
-        };
-        const ra = rank(a.roleType);
-        const rb = rank(b.roleType);
-        if (ra !== rb) return ra - rb;
-        return (a.stageOrder || 0) - (b.stageOrder || 0);
-      })
-    ).map((stage, idx) => ({
-      stageOrder: idx + 1,
-      stageName: stage.stageName,
-      roleType: stage.roleType,
-      status: stage.status,
-    }));
-
-    // Create the reservation (without auto-creating/auto-pricing any Payment invoice)
+    // Create the reservation
     const requesterDept = user.department || req.body.requestingOrg || null;
     const reservation = await prisma.reservation.create({
       data: {
@@ -939,7 +950,9 @@ app.post('/api/bookings', async (req, res) => {
         dateTimes: dateTimes || null,
         userId: user.id,
         facilityId: facility.id,
-        workflowStages: { create: normalizedStagesData },
+        specialConsideration: req.body.specialConsideration ? String(req.body.specialConsideration) : null,
+        reconsiderationStatus: req.body.specialConsideration ? 'requested' : null,
+        workflowStages: { create: stagesData },
         personnel: { create: personnelData },
         resourceRequests: resourceData.length > 0 ? { create: resourceData } : undefined,
       },
@@ -950,6 +963,50 @@ app.post('/api/bookings', async (req, res) => {
         personnel: true,
       },
     });
+
+    // Auto-create initial billing invoice/payment record for guest users upon booking submission
+    if (activityType === 'guest' || user.role === 'guest') {
+      try {
+        // Draft invoice: every line is Quantity x Unit Rate x Duration multiplier (days).
+        // The Accountant confirms / edits these figures early (Track B) while operational approvals run.
+        let eventDays = 1;
+        try {
+          const parsedDates = typeof dates === 'string' ? JSON.parse(dates) : dates;
+          if (Array.isArray(parsedDates) && parsedDates.length > 0) eventDays = parsedDates.length;
+        } catch { /* keep 1 */ }
+        let totalFee = 3500 * eventDays; // Base guest venue fee per day
+        const items = [{ name: `${facility.name} Venue Rental`, qty: 1, fee: 3500, multiplier: eventDays }];
+        
+        if (resourceData.length > 0) {
+          const reqResources = await prisma.resource.findMany({
+            where: { id: { in: resourceData.map(r => r.resourceId) } }
+          });
+          const resMap = new Map(reqResources.map(r => [r.id, r]));
+          for (const rd of resourceData) {
+            const resObj = resMap.get(rd.resourceId);
+            const fee = resObj?.rentalFee || 50;
+            items.push({ name: resObj?.name || 'Resource', qty: rd.quantityRequested, fee, multiplier: eventDays });
+            totalFee += (fee * rd.quantityRequested * eventDays);
+          }
+        }
+
+        const paymentDeadline = new Date();
+        paymentDeadline.setHours(paymentDeadline.getHours() + 48);
+
+        await prisma.payment.create({
+          data: {
+            reservationId: reservation.id,
+            amountDue: totalFee,
+            amountPaid: 0,
+            paymentStatus: 'unpaid',
+            notes: JSON.stringify(items),
+            paymentDeadline,
+          }
+        });
+      } catch (payErr) {
+        console.error('Auto payment creation error:', payErr);
+      }
+    }
     await prisma.notification.create({
       data: {
         type: 'submission',
@@ -964,7 +1021,8 @@ app.post('/api/bookings', async (req, res) => {
     // Notify ALL approving offices simultaneously upon submission
     const allApproverIds = new Set();
     for (const stage of reservation.workflowStages) {
-      const approverUsers = await findApproversByStage(stage, requesterDept);
+      if (stage.roleType === 'client-receipt-submission') continue; // handled by the client, not an approver
+      const approverUsers = await findApproversByStage(stage, requesterDept, reservation);
       for (const approver of approverUsers) {
         if (!allApproverIds.has(approver.id)) {
           allApproverIds.add(approver.id);
@@ -1065,7 +1123,12 @@ app.patch('/api/bookings', async (req, res) => {
       await prisma.reservationPersonnel.deleteMany({ where: { reservationId: id } });
       if (personnelNeeded.length > 0) {
         await prisma.reservationPersonnel.createMany({
-          data: personnelNeeded.map(role => ({ reservationId: id, role }))
+          data: personnelNeeded.map((entry) => {
+            if (typeof entry === 'string') return { reservationId: id, role: entry };
+            const min = Math.max(1, parseInt(entry.min ?? entry.minStaff, 10) || 1);
+            const maxRaw = parseInt(entry.max ?? entry.maxStaff, 10);
+            return { reservationId: id, role: String(entry.role), minStaff: min, maxStaff: Number.isNaN(maxRaw) ? null : Math.max(min, maxRaw) };
+          })
         });
       }
     }
@@ -1200,23 +1263,6 @@ app.post('/api/approve', async (req, res) => {
       }
     }
 
-    if (action === 'approve' && (stage.roleType === 'vp-admin' || stage.roleType === 'final-admin-final')) {
-      const revalidationStage = allStages.find((s) => s.roleType === 'accountant-revalidation');
-      if (revalidationStage && revalidationStage.status !== 'approved') {
-        return res.status(400).json({
-          error: 'Cannot approve yet. Accountant cross-reference re-validation must be completed after the client submits proof of payment before VPAA can give final approval.',
-        });
-      }
-      const unfinishedEarlier = allStages.filter(
-        (s) => s.id !== stageId && s.roleType !== 'vp-admin' && s.roleType !== 'final-admin-final' && s.status !== 'approved'
-      );
-      if (unfinishedEarlier.length > 0) {
-        return res.status(400).json({
-          error: `Cannot approve yet. Waiting for earlier stage(s) to finish: ${unfinishedEarlier.map((s) => s.stageName).join(', ')}`,
-        });
-      }
-    }
-
     if (action === 'approve') {
       // Prevent approving if another reservation for the same venue and overlapping schedule is already approved/confirmed
       const existingApproved = await prisma.reservation.findMany({
@@ -1268,54 +1314,37 @@ app.post('/api/approve', async (req, res) => {
         data: { status: 'approved', comments, approvedAt: new Date() },
       });
 
-      // Mark Payment verified when Accountant approves cross-reference re-validation
-      if (stage.roleType === 'accountant-revalidation') {
-        const paymentRecord = await prisma.payment.findFirst({
-          where: { reservationId: reservation.id },
-          orderBy: { createdAt: 'desc' },
-        });
-        if (paymentRecord) {
-          await prisma.payment.update({
-            where: { id: paymentRecord.id },
-            data: {
-              paymentStatus: 'verified',
-              verifiedBy: userEmail,
-              verifiedAt: new Date(),
-              rejectionReason: null,
-            },
-          });
-        }
-      }
-
+      // Re-read stage statuses and unlock any stage whose prerequisites are now approved
+      // (GBMO waits for Safety + Venue Coordinator, client receipt waits for the invoice, etc.)
       const refreshedStages = await prisma.workflowStage.findMany({
         where: { reservationId: reservation.id },
         orderBy: { stageOrder: 'asc' },
       });
+      const unlockable = getUnlockableStages(refreshedStages);
 
-      const { stagesToActivate, isFullyApproved } = computeStageTransitionsAfterApproval({
-        allStages: refreshedStages,
-        approvedStageId: stageId,
-        approvedRoleType: stage.roleType,
-      });
-
-      for (const nextStage of stagesToActivate) {
-        await prisma.workflowStage.update({
-          where: { id: nextStage.id },
-          data: { status: 'pending' },
-        });
-
-        if (nextStage.roleType === 'client-receipt-submission') {
-          await prisma.notification.create({
-            data: {
-              type: 'payment',
-              title: 'Action Required: Submit Your Proof of Payment',
-              message: `The Accountant has finalized your billing for "${reservation.facility.name}" and approved your request billing stage. Please pay at the University Cashier and upload your proof of payment in the Payments tab.`,
-              userId: reservation.userId,
-              reservationId: reservation.id,
-            },
+      if (unlockable.length > 0) {
+        for (const nextStage of unlockable) {
+          await prisma.workflowStage.update({
+            where: { id: nextStage.id },
+            data: { status: 'pending' },
           });
-        } else {
-          const nextApprovers = await findApproversByStage(nextStage, requesterDept);
+          nextStage.status = 'pending';
+
+          if (nextStage.roleType === 'client-receipt-submission') {
+            await prisma.notification.create({
+              data: {
+                type: 'payment',
+                title: 'Invoice Issued - Submit Your Official Receipt',
+                message: `The Accountant has issued your invoice for "${reservation.facility.name}". Please review the total, pay at the UNC Cashier, then submit your Official Receipt (OR). If the amount is more than you can afford, use "Can't afford this amount?" on the Payments page to ask for a cost reduction or cancel.`,
+                userId: reservation.userId,
+                reservationId: reservation.id,
+              },
+            });
+            continue;
+          }
+
+          // Notify the next approver(s)
+          const nextApprovers = await findApproversByStage(nextStage, requesterDept, reservation);
           for (const approver of nextApprovers) {
             await prisma.notification.create({
               data: {
@@ -1328,22 +1357,21 @@ app.post('/api/approve', async (req, res) => {
             });
           }
         }
-      }
 
-      if (stage.roleType === 'accountant-revalidation') {
+        // Notify requester of progress
         await prisma.notification.create({
           data: {
             type: 'approval',
-            title: 'Payment Proof Cross-Referenced & Verified',
-            message: `The Accountant verified your proof of payment for "${reservation.facility.name}" against the issued invoice. It is now routed to VPAA for final approval.`,
+            title: `Approvals Progressing`,
+            message: `Your reservation for "${reservation.facility.name}" has been approved by ${stage.stageName}. Now pending: ${unlockable.map((u) => u.stageName).join(', ')}.`,
             userId: reservation.userId,
             reservationId: reservation.id,
           },
         });
-      }
-
-      if (isFullyApproved) {
-        // Final stage (VPAA) - fully approved
+      } else if (isWorkflowComplete(refreshedStages)) {
+        {
+          // Final stage - fully approved
+        // Final stage - fully approved
         await prisma.reservation.update({
           where: { id: reservation.id },
           data: { status: 'approved' },
@@ -1423,34 +1451,35 @@ app.post('/api/approve', async (req, res) => {
         const personnelReqs = await prisma.reservationPersonnel.findMany({
           where: { reservationId: reservation.id }
         });
-
+        
         if (personnelReqs.length > 0) {
           const requestedRoles = personnelReqs.map(p => p.role);
+            const rangeByRole = new Map(personnelReqs.map(p => [p.role, p.maxStaff && p.maxStaff !== p.minStaff ? `${p.minStaff}-${p.maxStaff}` : `${p.minStaff}`]));
+          // Find staff whose subtype matches the requested roles
           const staffToNotify = await prisma.user.findMany({
             where: { role: 'staff', subtype: { in: requestedRoles } }
           });
-
+          
           for (const staff of staffToNotify) {
             await prisma.notification.create({
               data: {
                 type: 'pending',
                 title: 'Support Service Required',
-                message: `You have been assigned to provide support (${staff.subtype}) for an approved event at "${reservation.facility.name}".`,
+                message: `Support (${staff.subtype}) is required for an approved event at "${reservation.facility.name}": ${rangeByRole.get(staff.subtype) || 1} staff needed. Unit heads: please open the request and enter the NAMES of the staff you assign (for liability). If anything changes before the event (absence, shortage), post a heads-up note.`,
                 userId: staff.id,
                 reservationId: reservation.id,
               },
             });
           }
         }
-      } else if (stagesToActivate.every((s) => s.roleType !== 'client-receipt-submission') && stage.roleType !== 'accountant-revalidation') {
-        const nextStageSummary = stagesToActivate.length > 0
-          ? `Now pending: ${stagesToActivate.map((s) => s.stageName).join(', ')}.`
-          : 'Waiting for remaining offices.';
+        }
+      } else {
+        // Other offices / tracks are still pending, so just notify the requester of this stage's approval
         await prisma.notification.create({
           data: {
             type: 'approval',
-            title: 'Stage Approved',
-            message: `Your reservation for "${reservation.facility.name}" was approved by ${stage.stageName}. ${nextStageSummary}`,
+            title: `Stage Approved`,
+            message: `Your reservation for "${reservation.facility.name}" has been approved by ${stage.stageName}. Still waiting for other offices.`,
             userId: reservation.userId,
             reservationId: reservation.id,
           },
@@ -1846,125 +1875,65 @@ app.get('/api/payments', async (req, res) => {
   } catch (error) { res.status(500).json({ error: 'Failed to fetch payments' }); }
 });
 
-// POST /api/payments — Create or update Accountant billing/invoice record
+// POST /api/payments — Create payment record (GBMO triggers for approved guest reservations)
 app.post('/api/payments', async (req, res) => {
   try {
-    const {
-      reservationId,
-      amountDue,
-      notes,
-      orNumber,
-      items,
-      issuedBy,
-      accountantNotes,
-      paymentDeadlineHours = 48,
-      skipNotification = false,
-    } = req.body;
+    const { reservationId, amountDue, notes, paymentDeadlineHours = 48 } = req.body;
     if (!reservationId || amountDue === undefined)
       return res.status(400).json({ error: 'reservationId and amountDue required' });
 
+    // SRS 3.1.7: Set payment deadline
     const paymentDeadline = new Date();
     paymentDeadline.setHours(paymentDeadline.getHours() + paymentDeadlineHours);
 
-    const serializedNotes = Array.isArray(items)
-      ? serializePaymentNotes({
-          invoiceOrNumber: orNumber || '',
-          issuedBy: issuedBy || '',
-          items,
-          accountantNotes: accountantNotes || '',
-        })
-      : (notes || null);
-
-    const existing = await prisma.payment.findFirst({
-      where: { reservationId },
-      orderBy: { createdAt: 'desc' },
+    const payment = await prisma.payment.create({
+      data: {
+        reservationId,
+        amountDue: parseFloat(amountDue),
+        notes,
+        paymentDeadline,
+      },
+      include: {
+        reservation: {
+          include: {
+            user: { select: { name: true, email: true } },
+            facility: { select: { name: true } },
+          },
+        },
+      },
     });
 
-    const paymentData = {
-      amountDue: parseFloat(amountDue),
-      amountPaid: existing ? existing.amountPaid : 0,
-      paymentStatus: existing && existing.paymentStatus === 'verified' ? 'verified' : 'unpaid',
-      orNumber: orNumber !== undefined ? (String(orNumber).trim() || null) : existing?.orNumber || null,
-      notes: serializedNotes,
-      paymentDeadline,
-    };
-
-    const payment = existing
-      ? await prisma.payment.update({
-          where: { id: existing.id },
-          data: paymentData,
-          include: {
-            reservation: {
-              include: {
-                user: { select: { name: true, email: true } },
-                facility: { select: { name: true } },
-              },
-            },
-          },
-        })
-      : await prisma.payment.create({
-          data: {
-            reservationId,
-            ...paymentData,
-          },
-          include: {
-            reservation: {
-              include: {
-                user: { select: { name: true, email: true } },
-                facility: { select: { name: true } },
-              },
-            },
-          },
-        });
-
-    if (!skipNotification) {
-      const reservation = await prisma.reservation.findUnique({
-        where: { id: reservationId },
-        include: { user: true, facility: true }
+    // SRS 4.1.1: Notify client that payment is required
+    const reservation = await prisma.reservation.findUnique({
+      where: { id: reservationId },
+      include: { user: true, facility: true }
+    });
+    if (reservation) {
+      await prisma.notification.create({
+        data: {
+          type: 'payment',
+          title: 'Payment Required to Confirm Booking',
+          message: `Your reservation for "${reservation.facility.name}" is approved. Please pay ₱${parseFloat(amountDue).toFixed(2)} and submit your receipt by ${paymentDeadline.toLocaleString('en-PH')}. (SRS 3.1.7)`,
+          userId: reservation.userId,
+          reservationId: reservation.id,
+        }
       });
-      if (reservation) {
-        await prisma.notification.create({
-          data: {
-            type: 'payment',
-            title: 'Billing Invoice Ready — Submit Proof of Payment',
-            message: `Your billing for "${reservation.facility.name}" (${orNumber ? `Ref/OR#: ${orNumber}, ` : ''}Amount Due: ₱${parseFloat(amountDue).toFixed(2)}) has been prepared by the Accountant. Please pay at the University Cashier and submit your receipt by ${paymentDeadline.toLocaleString('en-PH')}.`,
-            userId: reservation.userId,
-            reservationId: reservation.id,
-          }
-        });
-      }
     }
-    res.status(existing ? 200 : 201).json(payment);
-  } catch (error) {
-    console.error('POST /api/payments error:', error);
-    res.status(500).json({ error: 'Failed to create payment' });
-  }
+    res.status(201).json(payment);
+  } catch (error) { res.status(500).json({ error: 'Failed to create payment' }); }
 });
 
-// PATCH /api/payments — Client submits proof OR Accountant updates payment details
+// PATCH /api/payments — External client submits proof (SRS 3.1.3–3.1.4)
 app.patch('/api/payments', async (req, res) => {
   try {
-    const {
-      id,
-      orNumber,
-      amountPaid,
-      amountDue,
-      paymentDate,
-      receiptPhotoUrl,
-      paymentStatus,
-      notes,
-      performedBy,
-    } = req.body;
+    const { id, orNumber, amountPaid, paymentDate, receiptPhotoUrl, paymentStatus, performedBy } = req.body;
     if (!id) return res.status(400).json({ error: 'Payment ID required' });
-
     const data = {};
     if (orNumber !== undefined) data.orNumber = orNumber;
     if (amountPaid !== undefined) data.amountPaid = parseFloat(amountPaid);
-    if (amountDue !== undefined) data.amountDue = parseFloat(amountDue);
     if (paymentDate) data.paymentDate = new Date(paymentDate);
     if (receiptPhotoUrl !== undefined) data.receiptPhotoUrl = receiptPhotoUrl;
     if (paymentStatus) data.paymentStatus = paymentStatus;
-    if (notes !== undefined) data.notes = notes;
 
     const payment = await prisma.payment.update({
       where: { id },
@@ -1979,49 +1948,58 @@ app.patch('/api/payments', async (req, res) => {
       },
     });
 
-    // When client submits proof of payment, mark client receipt stage checked ('approved')
-    // and activate Accountant cross-reference re-validation ('pending')
+    // SRS 4.1.2: Alert GBMO staff when client submits payment proof
     if (paymentStatus === 'pending_verification') {
+      // Auto-advance workflow Stage 5 (Client Receipt Submission) to approved
       try {
         const stages = await prisma.workflowStage.findMany({
           where: { reservationId: payment.reservationId },
           orderBy: { stageOrder: 'asc' }
         });
         const stage5 = stages.find(s => s.roleType === 'client-receipt-submission');
-        const stage6 = stages.find(s => s.roleType === 'accountant-revalidation');
 
-        if (stage5 && stage5.status !== 'approved') {
+        if (stage5 && stage5.status === 'pending') {
           await prisma.workflowStage.update({
             where: { id: stage5.id },
-            data: {
-              status: 'approved',
-              comments: `Proof of payment submitted by client (OR#: ${orNumber || 'N/A'}, Amount: ₱${amountPaid ?? '0'}).`,
-              approvedAt: new Date()
-            }
+            data: { status: 'approved', comments: 'Receipt submitted by client.', approvedAt: new Date() }
           });
+          stage5.status = 'approved';
         }
-        if (stage6 && stage6.status === 'waiting') {
-          await prisma.workflowStage.update({
-            where: { id: stage6.id },
-            data: { status: 'pending' }
-          });
+        // Unlock the Accountant's cross-referencing stage (and anything else now unblocked)
+        for (const next of getUnlockableStages(stages)) {
+          await prisma.workflowStage.update({ where: { id: next.id }, data: { status: 'pending' } });
+          if (next.roleType === 'accountant-revalidation') {
+            const accountants = await prisma.user.findMany({ where: { role: 'staff', subtype: 'accountant' } });
+            for (const acc of accountants) {
+              await prisma.notification.create({
+                data: {
+                  type: 'payment',
+                  title: 'Official Receipt Ready for Cross-Referencing',
+                  message: `The client submitted an Official Receipt for "${payment.reservation.facility.name}". Please cross-reference it against the issued invoice.`,
+                  userId: acc.id,
+                  reservationId: payment.reservationId,
+                },
+              });
+            }
+          }
         }
       } catch (wfErr) {
         console.error('Failed to advance client-receipt-submission stage:', wfErr);
       }
 
-      const accountants = await prisma.user.findMany({ where: { role: 'staff', subtype: 'accountant' } });
-      for (const acc of accountants) {
+      const gbmoUsers = await prisma.user.findMany({ where: { role: 'admin', subtype: 'gbmo' } });
+      for (const gbmo of gbmoUsers) {
         await prisma.notification.create({
           data: {
             type: 'payment',
-            title: 'Proof of Payment Ready for Cross-Reference',
-            message: `${payment.reservation.user.name} submitted proof of payment for "${payment.reservation.facility.name}" (OR#: ${orNumber || 'N/A'}, Paid: ₱${parseFloat(amountPaid || 0).toFixed(2)}). Please cross-reference against your issued invoice in Approval Management.`,
-            userId: acc.id,
+            title: 'New Payment Proof Submitted',
+            message: `A payment receipt for "${payment.reservation.facility.name}" by ${payment.reservation.user.name} has been submitted for verification. OR#: ${orNumber || 'N/A'}`,
+            userId: gbmo.id,
             reservationId: payment.reservationId,
           },
         });
       }
+      // SRS Non-Functional 6: Audit log
       if (performedBy) {
         const performer = await prisma.user.findUnique({ where: { email: performedBy } });
         if (performer) {
@@ -2039,13 +2017,10 @@ app.patch('/api/payments', async (req, res) => {
       }
     }
     res.json(payment);
-  } catch (error) {
-    console.error('PATCH /api/payments error:', error);
-    res.status(500).json({ error: 'Failed to update payment' });
-  }
+  } catch (error) { res.status(500).json({ error: 'Failed to update payment' }); }
 });
 
-// POST /api/payments/verify — Accountant/GBMO verifies (cross-references) or rejects payment proof
+// POST /api/payments/verify — GBMO verifies or rejects (SRS 3.1.5–3.1.6)
 app.post('/api/payments/verify', async (req, res) => {
   try {
     const { id, action, rejectionReason, verifiedBy, performedBy } = req.body;
@@ -2055,11 +2030,7 @@ app.post('/api/payments/verify', async (req, res) => {
       where: { id },
       include: {
         reservation: {
-          include: {
-            user: true,
-            facility: true,
-            workflowStages: { orderBy: { stageOrder: 'asc' } },
-          }
+          include: { user: true, facility: true }
         }
       }
     });
@@ -2076,88 +2047,23 @@ app.post('/api/payments/verify', async (req, res) => {
       },
     });
 
-    const stages = payment.reservation.workflowStages || [];
-    const stage5 = stages.find(s => s.roleType === 'client-receipt-submission');
-    const stage6 = stages.find(s => s.roleType === 'accountant-revalidation');
-
+    // SRS 3.1.6: Change reservation status from 'approved' → 'confirmed' when verified
     if (action === 'verified') {
-      if (stage6 && stage6.status !== 'approved') {
-        await prisma.workflowStage.update({
-          where: { id: stage6.id },
-          data: {
-            status: 'approved',
-            comments: 'Proof of payment cross-referenced against invoice and verified.',
-            approvedAt: new Date(),
-          },
-        });
-      }
-
-      const refreshedStages = await prisma.workflowStage.findMany({
-        where: { reservationId: payment.reservationId },
-        orderBy: { stageOrder: 'asc' },
+      await prisma.reservation.update({
+        where: { id: payment.reservationId },
+        data: { status: 'confirmed' },
       });
-      const { stagesToActivate, isFullyApproved } = computeStageTransitionsAfterApproval({
-        allStages: refreshedStages,
-        approvedStageId: stage6?.id || '',
-        approvedRoleType: 'accountant-revalidation',
-      });
-
-      for (const nextStage of stagesToActivate) {
-        await prisma.workflowStage.update({
-          where: { id: nextStage.id },
-          data: { status: 'pending' },
-        });
-        const nextApprovers = await findApproversByStage(nextStage, payment.reservation.user?.department || '');
-        for (const approver of nextApprovers) {
-          await prisma.notification.create({
-            data: {
-              type: 'pending',
-              title: 'Final Approval Required (VPAA)',
-              message: `Payment proof for "${payment.reservation.facility.name}" has been verified by the Accountant. Final VPAA approval is now required.`,
-              userId: approver.id,
-              reservationId: payment.reservationId,
-            },
-          });
-        }
-      }
-
-      if (isFullyApproved) {
-        await prisma.reservation.update({
-          where: { id: payment.reservationId },
-          data: { status: 'confirmed' },
-        });
-      }
-    } else if (action === 'rejected') {
-      if (stage5) {
-        await prisma.workflowStage.update({
-          where: { id: stage5.id },
-          data: {
-            status: 'pending',
-            comments: `Proof of payment mismatch/rejected: ${rejectionReason || 'Please resubmit valid receipt'}.`,
-            approvedAt: null,
-          },
-        });
-      }
-      if (stage6) {
-        await prisma.workflowStage.update({
-          where: { id: stage6.id },
-          data: {
-            status: 'waiting',
-            comments: 'Waiting for client to resubmit corrected proof of payment.',
-            approvedAt: null,
-          },
-        });
-      }
     }
 
+    // SRS 4.1.3: Notify client of verification result
     const notifMessage = action === 'verified'
-      ? `Your proof of payment for "${payment.reservation.facility.name}" was verified against the invoice by ${verifiedBy || 'Accountant'} and forwarded to VPAA for final approval.`
-      : `Your proof of payment for "${payment.reservation.facility.name}" was flagged for resubmission. Reason: ${rejectionReason}. Please upload an updated receipt.`;
+      ? `Your payment for "${payment.reservation.facility.name}" has been verified by ${verifiedBy}. Your reservation is now CONFIRMED. 🎉`
+      : `Your payment proof for "${payment.reservation.facility.name}" was rejected. Reason: ${rejectionReason}. Please resubmit.`;
 
     await prisma.notification.create({
       data: {
         type: 'payment',
-        title: action === 'verified' ? 'Payment Proof Verified — Forwarded to VPAA' : 'Payment Proof Returned — Resubmission Required',
+        title: action === 'verified' ? 'Payment Verified — Booking Confirmed!' : 'Payment Rejected — Action Required',
         message: notifMessage,
         userId: payment.reservation.userId,
         reservationId: payment.reservationId,
@@ -2467,10 +2373,22 @@ function formatConflictMessage(conflict) {
   return `"${conflict.facilityName}" is already booked and approved on ${conflict.dateLabel} from ${start12} to ${end12}. Please select a different venue, date, or time.`;
 }
 
-async function findApproversByStage(stage, requesterDept = '') {
+async function findApproversByStage(stage, requesterDept = '', reservation = null) {
   const name = (stage.stageName || '').toLowerCase();
   const roleType = (stage.roleType || '').toLowerCase();
 
+  if (roleType === 'organization-adviser' || name.includes('organization adviser')) {
+    const advisers = await prisma.user.findMany({ where: { role: 'faculty', subtype: 'advisor' } });
+    const named = reservation?.adviserEmail
+      ? advisers.filter((a) => a.email === reservation.adviserEmail)
+      : [];
+    if (named.length > 0) return named;
+    const org = (reservation?.requestingOrg || requesterDept || '').toLowerCase();
+    const byOrg = org
+      ? advisers.filter((a) => (a.organizations || '').toLowerCase().includes(org) || isSameDepartment(a.department, requesterDept))
+      : [];
+    return byOrg.length > 0 ? byOrg : advisers;
+  }
   if (name.includes('safety') || roleType === 'safety-officer') {
     return prisma.user.findMany({ where: { role: 'staff', subtype: 'safety_officer' } });
   }
@@ -2515,24 +2433,25 @@ async function findApproversByStage(stage, requesterDept = '') {
   if (name.includes('gbmo') || name.includes('final') || name.includes('administrator') || roleType === 'final-admin') {
     return prisma.user.findMany({ where: { role: 'admin', subtype: 'gbmo' } });
   }
-  if (roleType === 'client-receipt-submission') {
-    return [];
-  }
-  if (roleType === 'nstp-coordinator' || name.includes('nstp')) {
-    return prisma.user.findMany({ where: { department: 'NSTP' } });
-  }
-  if (roleType === 'ict-director' || name.includes('ict')) {
-    return prisma.user.findMany({
-      where: {
-        OR: [{ subtype: 'ict_head' }, { department: 'ICT' }],
-      },
-    });
-  }
-  if (name.includes('accountant') || name.includes('cfo') || name.includes('re-validation') || roleType === 'accountant' || roleType === 'accountant-revalidation') {
+  if (name.includes('accountant') || name.includes('cfo') || roleType === 'accountant' || roleType === 'accountant-revalidation') {
     return prisma.user.findMany({ where: { role: 'staff', subtype: 'accountant' } });
   }
   return prisma.user.findMany({ where: { role: 'admin' } });
 }
+
+// Post-defense feature routes (notes / follow-up / invoice / staff capacity / suggestions)
+registerCollaborationRoutes(app, {
+  prisma,
+  findApproversByStage,
+  findBookingConflict,
+  cancelReservation,
+});
+
+// Mailer status check (tells UI/devs whether Gmail SMTP is active in .env)
+app.get('/api/system/mail-status', (_req, res) => {
+  const cfg = getSmtpConfig();
+  res.json({ configured: cfg.configured, host: cfg.host, port: cfg.port, sender: cfg.user ? cfg.user : null });
+});
 
 // ============================================================
 // CATCH-ALL: Serve React frontend for any non-API route

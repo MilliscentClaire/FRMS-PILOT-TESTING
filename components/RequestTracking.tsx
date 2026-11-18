@@ -52,6 +52,9 @@ import {
   Loader2,
   CalendarIcon,
   Ban,
+  Bell,
+  Sparkles,
+  MessageSquare,
 } from "lucide-react";
 import { ProgressTracker } from "./ProgressTracker";
 import { Button } from "./ui/button";
@@ -71,6 +74,82 @@ const facilitiesList = [
   "AVR-EA",
 ];
 
+interface ReservationNoteItem {
+  id: string;
+  reservationId: string;
+  kind: string;
+  authorEmail: string;
+  authorName: string;
+  authorRole: string;
+  message: string;
+  createdAt: string;
+}
+
+function ReservationAdvisories({
+  reservationId,
+  refreshKey = 0,
+}: {
+  reservationId: string;
+  refreshKey?: number;
+}) {
+  const [notes, setNotes] = useState<ReservationNoteItem[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetchWithAuth(
+      `/api/reservation-notes?reservationId=${encodeURIComponent(reservationId)}`,
+    )
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (active) setNotes(Array.isArray(data) ? data : []);
+      })
+      .catch((err) => console.error(err));
+    return () => {
+      active = false;
+    };
+  }, [reservationId, refreshKey]);
+
+  if (notes.length === 0) return null;
+
+  return (
+    <div
+      className="bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-2"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-900">
+        <MessageSquare className="w-3.5 h-3.5 text-amber-700" />
+        Heads-Up Notes & Advisories ({notes.length})
+      </div>
+      <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+        {notes.map((note) => (
+          <div
+            key={note.id}
+            className="bg-white/90 border border-amber-200 rounded p-2 text-xs space-y-0.5"
+          >
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="font-medium text-gray-900">
+                {note.authorName}{" "}
+                <span className="text-gray-500 font-normal">
+                  ({note.authorRole})
+                </span>
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Badge variant="outline" className="text-[10px] py-0">
+                  {note.kind}
+                </Badge>
+                <span className="text-[10px] text-gray-400">
+                  {new Date(note.createdAt).toLocaleString()}
+                </span>
+              </div>
+            </div>
+            <p className="text-gray-700 whitespace-pre-wrap">{note.message}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 interface RequestTrackingProps {
   currentUser: User;
 }
@@ -85,6 +164,15 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
   const [requestToCancel, setRequestToCancel] = useState<any | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [requests, setRequests] = useState<any[]>([]);
+  const [notesRefreshKey, setNotesRefreshKey] = useState(0);
+  const [showFollowUpDialog, setShowFollowUpDialog] = useState(false);
+  const [followUpTarget, setFollowUpTarget] = useState<any | null>(null);
+  const [followUpMessage, setFollowUpMessage] = useState("");
+  const [isSendingFollowUp, setIsSendingFollowUp] = useState(false);
+  const [showReconsiderDialog, setShowReconsiderDialog] = useState(false);
+  const [reconsiderTarget, setReconsiderTarget] = useState<any | null>(null);
+  const [reconsiderMessage, setReconsiderMessage] = useState("");
+  const [isSendingReconsider, setIsSendingReconsider] = useState(false);
 
   const formatTrackedBooking = (b: any) => ({
     ...b,
@@ -204,6 +292,125 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
     navigate("/request", { state: { requestToEdit: request } });
   };
 
+  const getReconsiderationBadge = (status?: string | null) => {
+    if (!status) return null;
+    switch (status) {
+      case "requested":
+        return (
+          <Badge className="bg-amber-100 text-amber-900 border border-amber-300">
+            Reconsideration: Requested
+          </Badge>
+        );
+      case "granted":
+        return (
+          <Badge className="bg-emerald-100 text-emerald-900 border border-emerald-300">
+            Reconsideration: Granted
+          </Badge>
+        );
+      case "declined":
+        return (
+          <Badge className="bg-rose-100 text-rose-900 border border-rose-300">
+            Reconsideration: Declined
+          </Badge>
+        );
+      default:
+        return (
+          <Badge variant="outline" className="capitalize">
+            Reconsideration: {status}
+          </Badge>
+        );
+    }
+  };
+
+  const openFollowUpDialog = (request: any) => {
+    setFollowUpTarget(request);
+    setFollowUpMessage(
+      request.status === "approved"
+        ? "Checking in on this approved reservation (assigned crew, setup readiness, or schedule confirmation). Thank you!"
+        : "Following up on this pending reservation request. Thank you!"
+    );
+    setShowFollowUpDialog(true);
+  };
+
+  const submitFollowUp = async () => {
+    if (!followUpTarget || !followUpMessage.trim()) {
+      toast.error("Please enter a follow-up message.");
+      return;
+    }
+    setIsSendingFollowUp(true);
+    try {
+      const res = await fetchWithAuth("/api/reservation-notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reservationId: followUpTarget.id,
+          kind: "follow-up",
+          message: followUpMessage.trim(),
+          userEmail: currentUser.email,
+        }),
+      });
+      if (res.ok) {
+        toast.success(
+          followUpTarget.status === "approved"
+            ? "Post-approval follow-up sent to the venue/equipment handlers."
+            : "Follow-up sent to the current approver(s)."
+        );
+        setShowFollowUpDialog(false);
+        setFollowUpTarget(null);
+        setFollowUpMessage("");
+        setNotesRefreshKey((k) => k + 1);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || "Could not send follow-up.");
+      }
+    } catch (e) {
+      toast.error("Network error. Could not send follow-up.");
+    } finally {
+      setIsSendingFollowUp(false);
+    }
+  };
+
+  const openReconsiderDialog = (request: any) => {
+    setReconsiderTarget(request);
+    setReconsiderMessage("");
+    setShowReconsiderDialog(true);
+  };
+
+  const submitReconsideration = async () => {
+    if (!reconsiderTarget || !reconsiderMessage.trim()) {
+      toast.error("Please enter a reason for reconsideration / VIP exception.");
+      return;
+    }
+    setIsSendingReconsider(true);
+    try {
+      const res = await fetchWithAuth("/api/reservation-notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reservationId: reconsiderTarget.id,
+          kind: "reconsideration",
+          message: reconsiderMessage.trim(),
+          userEmail: currentUser.email,
+        }),
+      });
+      if (res.ok) {
+        toast.success("Reconsideration request submitted.");
+        setShowReconsiderDialog(false);
+        setReconsiderTarget(null);
+        setReconsiderMessage("");
+        setNotesRefreshKey((k) => k + 1);
+        loadRequests();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || "Could not submit reconsideration request.");
+      }
+    } catch (e) {
+      toast.error("Network error. Could not submit reconsideration request.");
+    } finally {
+      setIsSendingReconsider(false);
+    }
+  };
+
   const confirmCancelRequest = async () => {
     if (!requestToCancel) return;
     setIsCancelling(true);
@@ -256,42 +463,73 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
             style={{ cursor: "pointer" }}
             aria-label={`View details for ${request.facility} request on ${new Date(request.date).toLocaleDateString()}`}
           >
-            <CardTitle className="flex items-center gap-2">
+            <CardTitle className="flex items-center gap-2 flex-wrap">
               <span>{request.facility}</span>
               {getStatusBadge(request.status)}
+              {getReconsiderationBadge((request as any).reconsiderationStatus)}
             </CardTitle>
             <CardDescription className="mt-1">
               {request.requestingDepartment}
             </CardDescription>
           </div>
-          {/* Action Buttons - Only for pending requests */}
-          {request.status === "pending" && (
-            <div className="flex items-center gap-2 w-full sm:w-auto sm:ml-4 justify-end sm:justify-start">
+          {/* Action Buttons */}
+          {(request.status === "pending" || request.status === "rejected" || request.status === "approved") && (
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:ml-4 justify-end sm:justify-start">
+              {(request.status === "pending" || request.status === "approved") && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openFollowUpDialog(request);
+                  }}
+                  className="flex items-center gap-1 text-blue-700 border-blue-600 hover:bg-blue-600 hover:text-white"
+                >
+                  <Bell className="w-3.5 h-3.5" />
+                  Follow Up
+                </Button>
+              )}
+              {request.status === "pending" && (
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleEditRequest(request);
+                    }}
+                    className="flex items-center gap-1 text-[#C41E3A] border-[#C41E3A] hover:bg-[#C41E3A] hover:text-white"
+                    aria-label={`Edit request for ${request.facility} on ${new Date(request.date).toLocaleDateString()}`}
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                    Edit
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleCancelRequest(request);
+                    }}
+                    className="flex items-center gap-1 text-red-600 border-red-600 hover:bg-red-600 hover:text-white"
+                    aria-label={`Cancel request for ${request.facility} on ${new Date(request.date).toLocaleDateString()}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Cancel
+                  </Button>
+                </>
+              )}
               <Button
                 variant="outline"
                 size="sm"
                 onClick={(e) => {
                   e.stopPropagation();
-                  handleEditRequest(request);
+                  openReconsiderDialog(request);
                 }}
-                className="flex items-center gap-1 text-[#C41E3A] border-[#C41E3A] hover:bg-[#C41E3A] hover:text-white"
-                aria-label={`Edit request for ${request.facility} on ${new Date(request.date).toLocaleDateString()}`}
+                className="flex items-center gap-1 text-amber-700 border-amber-600 hover:bg-amber-600 hover:text-white"
               >
-                <Edit2 className="w-3.5 h-3.5" />
-                Edit
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleCancelRequest(request);
-                }}
-                className="flex items-center gap-1 text-red-600 border-red-600 hover:bg-red-600 hover:text-white"
-                aria-label={`Cancel request for ${request.facility} on ${new Date(request.date).toLocaleDateString()}`}
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Cancel
+                <Sparkles className="w-3.5 h-3.5" />
+                Request Reconsideration (VIP / Exception)
               </Button>
             </div>
           )}
@@ -467,6 +705,12 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
             </p>
           </div>
         )}
+
+        {/* Heads-Up Notes & Advisories */}
+        <ReservationAdvisories
+          reservationId={request.id}
+          refreshKey={notesRefreshKey}
+        />
 
         <div className="text-xs text-gray-500 pt-2 border-t">
           Submitted: {new Date(request.createdAt || request.submittedAt).toLocaleString()}
@@ -697,10 +941,19 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
             {selectedRequest && (
               <div className="space-y-6 py-2">
                 {/* Status Badge */}
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between flex-wrap gap-2">
                   <h3 className="font-medium">Status</h3>
-                  {getStatusBadge(selectedRequest.status)}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {getStatusBadge(selectedRequest.status)}
+                    {getReconsiderationBadge(selectedRequest.reconsiderationStatus)}
+                  </div>
                 </div>
+
+                {/* Heads-Up Notes & Advisories */}
+                <ReservationAdvisories
+                  reservationId={selectedRequest.id}
+                  refreshKey={notesRefreshKey}
+                />
 
                 {/* Approval Progress */}
                 <div className="bg-gray-50 p-4 rounded-lg">
@@ -898,7 +1151,37 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
             )}
           </div>
 
-          <DialogFooter className="p-6 pt-3 shrink-0 border-t border-gray-100 bg-white">
+          <DialogFooter className="p-6 pt-3 shrink-0 border-t border-gray-100 bg-white flex-wrap gap-2">
+            {selectedRequest &&
+              (selectedRequest.status === "pending" ||
+                selectedRequest.status === "rejected") && (
+                <Button
+                  variant="outline"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowDetailsDialog(false);
+                    openReconsiderDialog(selectedRequest);
+                  }}
+                  className="flex items-center gap-2 text-amber-700 border-amber-600 hover:bg-amber-600 hover:text-white"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  Request Reconsideration (VIP / Exception)
+                </Button>
+              )}
+            {selectedRequest && (selectedRequest.status === "pending" || selectedRequest.status === "approved") && (
+              <Button
+                variant="outline"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowDetailsDialog(false);
+                  openFollowUpDialog(selectedRequest);
+                }}
+                className="flex items-center gap-2 text-blue-700 border-blue-600 hover:bg-blue-600 hover:text-white"
+              >
+                <Bell className="w-4 h-4" />
+                Follow Up
+              </Button>
+            )}
             {selectedRequest && selectedRequest.status === "pending" && (
               <>
                 <Button
@@ -1047,6 +1330,94 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
               {isCancelling ? "Cancelling..." : "Cancel Request"}
             </Button>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Follow Up Dialog */}
+      <Dialog open={showFollowUpDialog} onOpenChange={setShowFollowUpDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-blue-700">
+              <Bell className="w-5 h-5" />
+              Send Follow-Up Reminder
+            </DialogTitle>
+            <DialogDescription>
+              {followUpTarget
+                ? `Nudge the current approver(s) for your ${followUpTarget.facility} request.`
+                : "Send a polite follow-up to the current approver(s)."}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <Label htmlFor="follow-up-message">Message</Label>
+            <Textarea
+              id="follow-up-message"
+              value={followUpMessage}
+              onChange={(e) => setFollowUpMessage(e.target.value)}
+              placeholder="Write a brief follow-up message..."
+              rows={3}
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setShowFollowUpDialog(false)}
+              disabled={isSendingFollowUp}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={submitFollowUp}
+              disabled={isSendingFollowUp || !followUpMessage.trim()}
+              className="bg-blue-600 hover:bg-blue-700"
+            >
+              {isSendingFollowUp ? "Sending..." : "Send Follow-Up"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Request Reconsideration (VIP / Exception) Dialog */}
+      <Dialog open={showReconsiderDialog} onOpenChange={setShowReconsiderDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-amber-700">
+              <Sparkles className="w-5 h-5" />
+              Request Reconsideration (VIP / Exception)
+            </DialogTitle>
+            <DialogDescription>
+              {reconsiderTarget
+                ? `Explain why your ${reconsiderTarget.facility} request should be granted special consideration or reconsidered.`
+                : "Provide justification for special consideration or VIP exception."}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <Label htmlFor="reconsideration-message">
+              Justification / Special Consideration Details
+            </Label>
+            <Textarea
+              id="reconsideration-message"
+              value={reconsiderMessage}
+              onChange={(e) => setReconsiderMessage(e.target.value)}
+              placeholder="Describe the VIP guest, urgent institutional need, or exception details..."
+              rows={4}
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setShowReconsiderDialog(false)}
+              disabled={isSendingReconsider}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={submitReconsideration}
+              disabled={isSendingReconsider || !reconsiderMessage.trim()}
+              className="bg-amber-600 hover:bg-amber-700 text-white"
+            >
+              {isSendingReconsider ? "Submitting..." : "Submit Request"}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

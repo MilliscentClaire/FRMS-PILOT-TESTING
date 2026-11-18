@@ -37,6 +37,9 @@ import {
   Shield,
   Info,
   Ban,
+  MessageSquare,
+  Send,
+  AlertTriangle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ProgressTracker } from "./ProgressTracker";
@@ -54,6 +57,142 @@ const parseArrayField = (field: any) => {
     return [];
   }
 };
+
+interface ReservationNoteItem {
+  id: string;
+  reservationId: string;
+  kind: string;
+  authorEmail: string;
+  authorName: string;
+  authorRole: string;
+  message: string;
+  createdAt: string;
+}
+
+function ReservationNotesSection({
+  reservationId,
+  currentUserEmail,
+}: {
+  reservationId: string;
+  currentUserEmail: string;
+}) {
+  const [notes, setNotes] = useState<ReservationNoteItem[]>([]);
+  const [noteMessage, setNoteMessage] = useState("");
+  const [isPosting, setIsPosting] = useState(false);
+
+  const loadNotes = async () => {
+    try {
+      const res = await fetchWithAuth(
+        `/api/reservation-notes?reservationId=${encodeURIComponent(reservationId)}`,
+      );
+      if (res.ok) {
+        const data = await res.json();
+        setNotes(Array.isArray(data) ? data : []);
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  useEffect(() => {
+    loadNotes();
+  }, [reservationId]);
+
+  const handlePostNote = async () => {
+    const trimmed = noteMessage.trim();
+    if (!trimmed) {
+      toast.error("Please enter a heads-up or approver note");
+      return;
+    }
+    setIsPosting(true);
+    try {
+      const res = await fetchWithAuth("/api/reservation-notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reservationId,
+          kind: "heads-up",
+          message: trimmed,
+          userEmail: currentUserEmail,
+        }),
+      });
+      if (res.ok) {
+        const created = await res.json();
+        setNotes((prev) => [created, ...prev]);
+        setNoteMessage("");
+        toast.success("Heads-up note posted");
+      } else {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || "Failed to post note");
+      }
+    } catch (e) {
+      toast.error("Network error while posting note");
+    } finally {
+      setIsPosting(false);
+    }
+  };
+
+  return (
+    <div className="border rounded-lg p-3 bg-gray-50/70 space-y-3">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold text-gray-700 flex items-center gap-1.5">
+          <MessageSquare className="w-3.5 h-3.5 text-gray-500" />
+          Heads-Up & Approver Notes ({notes.length})
+        </span>
+      </div>
+
+      {notes.length > 0 && (
+        <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+          {notes.map((note) => (
+            <div
+              key={note.id}
+              className="text-xs bg-white border border-gray-200 rounded p-2 space-y-1"
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="font-medium text-gray-900">
+                  {note.authorName}{" "}
+                  <span className="text-gray-500 font-normal">
+                    ({note.authorRole})
+                  </span>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <Badge variant="outline" className="text-[10px] py-0">
+                    {note.kind}
+                  </Badge>
+                  <span className="text-[10px] text-gray-400">
+                    {new Date(note.createdAt).toLocaleString()}
+                  </span>
+                </div>
+              </div>
+              <p className="text-gray-700 whitespace-pre-wrap">{note.message}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="flex gap-2 items-start">
+        <Textarea
+          value={noteMessage}
+          onChange={(e) => setNoteMessage(e.target.value)}
+          placeholder="Post a heads-up or approver note (e.g., damaged equipment, venue advisory)..."
+          rows={2}
+          className="text-xs bg-white resize-none"
+        />
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={handlePostNote}
+          disabled={isPosting || !noteMessage.trim()}
+          className="shrink-0"
+        >
+          <Send className="w-3.5 h-3.5 mr-1" />
+          {isPosting ? "Posting..." : "Post Heads-Up"}
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 interface FacultyApprovalsProps {
   currentUser: UserType;
@@ -87,6 +226,8 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
   }, []);
 
   // Determine if the current user is a venue coordinator (staff), safety officer (staff), Sports Dev Office, ICT head, or faculty
+  const isOrgAdviser =
+    currentUser.role === "faculty" && currentUser.subtype === "advisor";
   const isVenueCoord =
     currentUser.role === "staff" && currentUser.subtype === "venue_coordinator";
   const isSportsDevOffice =
@@ -102,6 +243,47 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
   // Helper context checks — strictly separated by role/subtype
   const getMyStage = (request: any, requirePending = false) => {
     const stages = request.workflowStages || [];
+    if (isOrgAdviser) {
+      const stage = stages.find(
+        (s: any) =>
+          (requirePending ? s.status === "pending" : true) &&
+          (s.roleType === "organization-adviser" ||
+            (s.stageName || "").toLowerCase().includes("organization adviser")),
+      );
+      if (!stage) return undefined;
+      if (request.adviserEmail) {
+        return request.adviserEmail.toLowerCase() ===
+          (currentUser.email || "").toLowerCase()
+          ? stage
+          : undefined;
+      }
+      const adviserOrgs = parseArrayField(currentUser.organizations)
+        .map((o: any) => String(o).toLowerCase().trim())
+        .filter(Boolean);
+      if (adviserOrgs.length === 0) {
+        return stage;
+      }
+      const reqOrg = (
+        request.requestingOrg ||
+        request.user?.organization ||
+        ""
+      ).toLowerCase();
+      const approverDept =
+        currentUser.endorsedByDepartment || currentUser.department;
+      const requesterDept = getRequesterDepartment(request);
+      const matchesOrg = Boolean(
+        reqOrg &&
+          adviserOrgs.some(
+            (o: string) => reqOrg.includes(o) || o.includes(reqOrg),
+          ),
+      );
+      const matchesDept = Boolean(
+        approverDept &&
+          requesterDept &&
+          isSameDepartment(approverDept, requesterDept),
+      );
+      return matchesOrg || matchesDept ? stage : undefined;
+    }
     if (isSportsDevOffice) {
       return stages.find(
         (s: any) =>
@@ -301,6 +483,8 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
 
   const getStageTypeLabel = (roleType: string) => {
     switch (roleType) {
+      case "organization-adviser":
+        return "Organization Adviser (Stage 1)";
       case "initial-faculty":
         return "‍ Faculty Approval";
       case "venue-coordinator":
@@ -316,6 +500,7 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
 
   const getMyRole = () => {
     const baseRole = (() => {
+      if (isOrgAdviser) return "Organization Adviser";
       if (isSportsDevOffice) return "Sports Development Office (Sports Palace)";
       if (isVenueCoord) return "Venue Coordinator";
       if (isSafetyOfficer) return "Safety Officer";
@@ -360,6 +545,11 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
                     Your Turn
                   </Badge>
                 )}
+                {request.specialConsideration && (
+                  <Badge className="bg-amber-100 text-amber-900 border-amber-300">
+                    Special Consideration
+                  </Badge>
+                )}
               </CardTitle>
               <div className="mt-1 text-sm text-gray-600">
                 <div className="flex items-center gap-4 flex-wrap">
@@ -377,6 +567,25 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
+          {request.specialConsideration && (
+            <div className="bg-amber-50 border border-amber-300 rounded-lg p-3 flex items-start gap-2.5 text-sm text-amber-900">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <div className="font-medium flex items-center gap-2 flex-wrap">
+                  <span>Special Consideration / VIP Note</span>
+                  {request.reconsiderationStatus && (
+                    <Badge variant="outline" className="text-xs capitalize border-amber-400 text-amber-900">
+                      {request.reconsiderationStatus}
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-xs text-amber-800 whitespace-pre-wrap">
+                  {request.specialConsideration}
+                </p>
+              </div>
+            </div>
+          )}
+
           {myStage && (
             <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 flex items-start gap-3 text-sm text-blue-900">
               <Shield className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
@@ -569,6 +778,12 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
               </div>
             </div>
           )}
+
+          {/* Heads-Up & Approver Notes */}
+          <ReservationNotesSection
+            reservationId={request.id}
+            currentUserEmail={currentUser.email}
+          />
 
           {/* View Details Button */}
           <div className="pt-2">

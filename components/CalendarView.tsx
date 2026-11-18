@@ -82,14 +82,34 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
   const isStaff = currentUser.role === "staff";
   const canReviewApprovals =
     currentUser.role === "admin" ||
-    (currentUser.role === "faculty" && currentUser.subtype !== "advisor") ||
+    currentUser.role === "faculty" ||
     (currentUser.role === "staff" &&
       ["accountant", "safety_officer", "venue_coordinator", "sports_development_office"].includes(currentUser.subtype || ""));
 
   const canActOnStage = (stage: any, booking?: any): boolean => {
     if (booking?.status && !["pending", "confirmed"].includes(booking.status)) return false;
     if (stage.status !== "pending") return false;
-    if (currentUser.role === "faculty" && currentUser.subtype !== "advisor") {
+    if (currentUser.role === "faculty") {
+      if (currentUser.subtype === "advisor") {
+        if (stage.roleType !== "organization-adviser") return false;
+        if (booking?.adviserEmail) {
+          return booking.adviserEmail.toLowerCase() === (currentUser.email || "").toLowerCase();
+        }
+        let adviserOrgs: string[] = [];
+        try {
+          const parsed = currentUser.organizations ? JSON.parse(currentUser.organizations) : [];
+          if (Array.isArray(parsed)) {
+            adviserOrgs = parsed.map((o: any) => String(o).toLowerCase().trim()).filter(Boolean);
+          }
+        } catch {}
+        if (adviserOrgs.length === 0) return true;
+        const reqOrg = (booking?.requestingOrg || booking?.user?.organization || "").toLowerCase();
+        const approverDept = currentUser.endorsedByDepartment || currentUser.department;
+        const requesterDept = getRequesterDepartment(booking);
+        const matchesOrg = Boolean(reqOrg && adviserOrgs.some((o) => reqOrg.includes(o) || o.includes(reqOrg)));
+        const matchesDept = Boolean(approverDept && requesterDept && isSameDepartment(approverDept, requesterDept));
+        return matchesOrg || matchesDept;
+      }
       const approverDept = currentUser.endorsedByDepartment || currentUser.department;
       const requesterDept = getRequesterDepartment(booking);
       return stage.roleType === "initial-faculty" && isSameDepartment(approverDept, requesterDept);

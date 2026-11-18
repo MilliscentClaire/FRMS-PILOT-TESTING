@@ -36,17 +36,13 @@ import {
   Wrench,
   Layers,
   Ban,
+  MessageSquare,
+  Sparkles,
+  Send,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ProgressTracker } from "./ProgressTracker";
 import { RequestDetailsDialog } from "./RequestDetailsDialog";
-import {
-  buildInitialInvoiceItems,
-  calculateInvoiceTotal,
-  evaluateCrossReferenceMatch,
-  parsePaymentMetadata,
-  type InvoiceLineItem,
-} from "../lib/paymentBillingUtils";
 import type { User as UserType, FacilityRequest } from "../App";
 
 const parseArrayField = (field: any) => {
@@ -81,52 +77,23 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
   >(null);
   const [adviserProceedReason, setAdviserProceedReason] = useState("");
   const [adviserProceedSaving, setAdviserProceedSaving] = useState(false);
-  // Accountant manual billing & OR state keyed by reservation ID (shared between tab inline form & dialog)
-  const [draftBillingByRequest, setDraftBillingByRequest] = useState<
-    Record<string, { orNumber: string; items: InvoiceLineItem[]; notes: string }>
-  >({});
-  const [showMismatchDialog, setShowMismatchDialog] = useState(false);
-  const [mismatchReason, setMismatchReason] = useState("");
-  const [mismatchSaving, setMismatchSaving] = useState(false);
-
-  const buildDefaultBillingDraft = (request: any) => {
-    const existingPayment = request?.payments?.[0];
-    if (existingPayment) {
-      const meta = parsePaymentMetadata(existingPayment);
-      return {
-        orNumber: meta.invoiceOrNumber || existingPayment.orNumber || "",
-        items:
-          meta.items.length > 0
-            ? meta.items
-            : buildInitialInvoiceItems(request),
-        notes: meta.accountantNotes || "",
-      };
-    }
-    return {
-      orNumber: "",
-      items: buildInitialInvoiceItems(request),
-      notes: "",
-    };
-  };
-
-  const getDraftBilling = (request: any) => {
-    if (!request?.id) return { orNumber: "", items: [], notes: "" };
-    return draftBillingByRequest[request.id] || buildDefaultBillingDraft(request);
-  };
-
-  const updateDraftBilling = (
-    request: any,
-    updater: (prev: { orNumber: string; items: InvoiceLineItem[]; notes: string }) => {
-      orNumber: string;
-      items: InvoiceLineItem[];
-      notes: string;
-    },
-  ) => {
-    setDraftBillingByRequest((prev) => {
-      const current = prev[request.id] || buildDefaultBillingDraft(request);
-      return { ...prev, [request.id]: updater(current) };
-    });
-  };
+  // Accountant payment fields
+  const [paymentOrNumber, setPaymentOrNumber] = useState("");
+  const [paymentAmountPaid, setPaymentAmountPaid] = useState("");
+  const [paymentDate, setPaymentDate] = useState("");
+  // Invoice items for Accountant Stage (Track B)
+  const [invoiceItems, setInvoiceItems] = useState<
+    { desc: string; qty: number; amount: number; multiplier: number }[]
+  >([{ desc: "Facility Rental Fee", qty: 1, amount: 0, multiplier: 1 }]);
+  // Heads-up notes & VIP reconsideration state
+  const [reservationNotes, setReservationNotes] = useState<any[]>([]);
+  const [notesLoading, setNotesLoading] = useState(false);
+  const [showNotesDialog, setShowNotesDialog] = useState(false);
+  const [newNoteKind, setNewNoteKind] = useState<"heads-up" | "approver-note">("heads-up");
+  const [newNoteMessage, setNewNoteMessage] = useState("");
+  const [postingNote, setPostingNote] = useState(false);
+  const [reconsiderationRemarks, setReconsiderationRemarks] = useState<Record<string, string>>({});
+  const [reconsiderationSaving, setReconsiderationSaving] = useState<string | null>(null);
 
   const fetchBookings = async () => {
     try {
@@ -287,15 +254,195 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
     return currentStage?.roleType === "accountant-revalidation";
   };
 
+  const fetchReservationNotes = async (reservationId: string) => {
+    setNotesLoading(true);
+    try {
+      const res = await fetchWithAuth(
+        `/api/reservation-notes?reservationId=${encodeURIComponent(reservationId)}`,
+      );
+      if (res.ok) {
+        const data = await res.json();
+        setReservationNotes(Array.isArray(data) ? data : []);
+      } else {
+        setReservationNotes([]);
+      }
+    } catch (e) {
+      console.error(e);
+      setReservationNotes([]);
+    } finally {
+      setNotesLoading(false);
+    }
+  };
+
+  const postReservationNote = async (reservationId: string) => {
+    if (!newNoteMessage.trim()) {
+      toast.error("Please enter a note message.");
+      return;
+    }
+    setPostingNote(true);
+    try {
+      const res = await fetchWithAuth("/api/reservation-notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reservationId,
+          kind: newNoteKind,
+          message: newNoteMessage.trim(),
+          userEmail: currentUser.email,
+        }),
+      });
+      if (res.ok) {
+        toast.success("Note posted and participants notified.");
+        setNewNoteMessage("");
+        await fetchReservationNotes(reservationId);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || "Failed to post note");
+      }
+    } catch {
+      toast.error("Network error while posting note");
+    } finally {
+      setPostingNote(false);
+    }
+  };
+
+  const handleReconsiderationDecision = async (
+    reservationId: string,
+    decision: "grant" | "decline",
+  ) => {
+    setReconsiderationSaving(reservationId);
+    try {
+      const res = await fetchWithAuth("/api/reservations/reconsideration", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reservationId,
+          decision,
+          remarks: (reconsiderationRemarks[reservationId] || "").trim(),
+          userEmail: currentUser.email,
+        }),
+      });
+      if (res.ok) {
+        toast.success(
+          decision === "grant"
+            ? "Special consideration granted — request returned to approval queue."
+            : "Special consideration declined.",
+        );
+        fetchBookings();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || "Failed to process decision");
+      }
+    } catch {
+      toast.error("Network error");
+    } finally {
+      setReconsiderationSaving(null);
+    }
+  };
+
+  const getVPLockInfo = (request: any) => {
+    const stages = request?.workflowStages || [];
+    const hasTrackB = stages.some((s: any) =>
+      ["accountant", "client-receipt-submission", "accountant-revalidation"].includes(
+        s.roleType,
+      ),
+    );
+    if (hasTrackB) {
+      const blocking = stages.filter(
+        (s: any) =>
+          s.roleType !== "vp-admin" &&
+          s.roleType !== "final-admin-final" &&
+          s.status !== "approved",
+      );
+      return {
+        isLocked: blocking.length > 0,
+        blockingStages: blocking,
+      };
+    }
+    const revalidationStage = stages.find(
+      (s: any) => s.roleType === "accountant-revalidation",
+    );
+    return {
+      isLocked: Boolean(
+        revalidationStage && revalidationStage.status !== "approved",
+      ),
+      blockingStages:
+        revalidationStage && revalidationStage.status !== "approved"
+          ? [revalidationStage]
+          : [],
+    };
+  };
+
   const handleApprove = (request: any) => {
     setSelectedRequest(request);
     setApprovalComments("");
-    if (isAccountantStaff && !draftBillingByRequest[request.id]) {
-      setDraftBillingByRequest((prev) => ({
-        ...prev,
-        [request.id]: buildDefaultBillingDraft(request),
-      }));
+    setNewNoteMessage("");
+    fetchReservationNotes(request.id);
+
+    let days = 1;
+    try {
+      if (request.dates) {
+        const parsed = JSON.parse(request.dates);
+        if (Array.isArray(parsed) && parsed.length > 0) days = parsed.length;
+      }
+    } catch (e) {}
+
+    // Pre-populate invoiceItems for Accountant (Track B)
+    const existingPayment = request.payments?.[0];
+    let loadedItems: {
+      desc: string;
+      qty: number;
+      amount: number;
+      multiplier: number;
+    }[] = [];
+    if (existingPayment?.notes) {
+      try {
+        const parsed = JSON.parse(existingPayment.notes);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          loadedItems = parsed.map((it: any) => ({
+            desc: it.name || it.desc || "Fee",
+            qty: Number(it.qty) || 1,
+            amount: Number(it.fee ?? it.amount) || 0,
+            multiplier: Number(it.multiplier) || 1,
+          }));
+        }
+      } catch (e) {}
     }
+
+    if (loadedItems.length === 0) {
+      loadedItems = [
+        {
+          desc: request.facility?.name
+            ? `${request.facility.name} Rental`
+            : "Facility Rental Fee",
+          qty: 1,
+          amount: request.facility?.rentalFee || 3500,
+          multiplier: days,
+        },
+        ...(Array.isArray(request.resourceRequests)
+          ? request.resourceRequests.map((rr: any) => ({
+              desc: rr.resource?.name || "Resource",
+              qty: rr.quantityRequested || 1,
+              amount: rr.feeSnapshot || rr.resource?.rentalFee || 50,
+              multiplier: days,
+            }))
+          : []),
+      ];
+    }
+
+    setInvoiceItems(loadedItems);
+
+    // Pre-populate OR fields if in accountant-revalidation
+    setPaymentOrNumber(existingPayment?.orNumber || "");
+    setPaymentAmountPaid(
+      existingPayment?.amountPaid ? String(existingPayment.amountPaid) : "",
+    );
+    setPaymentDate(
+      existingPayment?.paymentDate
+        ? String(existingPayment.paymentDate).slice(0, 16)
+        : "",
+    );
+
     setShowApproveDialog(true);
   };
 
@@ -305,97 +452,74 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
     setShowRejectDialog(true);
   };
 
-  const handleFlagMismatch = (request: any) => {
-    setSelectedRequest(request);
-    setMismatchReason("");
-    setShowMismatchDialog(true);
-  };
-
-  const confirmMismatch = async () => {
-    const payment = selectedRequest?.payments?.[0];
-    if (!payment || !mismatchReason.trim()) {
-      toast.error("Please enter the reason why the proof of payment did not match.");
-      return;
-    }
-    setMismatchSaving(true);
-    try {
-      const res = await fetchWithAuth("/api/payments/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: payment.id,
-          action: "rejected",
-          rejectionReason: mismatchReason.trim(),
-          verifiedBy: currentUser.name,
-          performedBy: currentUser.email,
-        }),
-      });
-      if (res.ok) {
-        toast.success("Client notified to resubmit corrected proof of payment.");
-        setShowMismatchDialog(false);
-        setSelectedRequest(null);
-        fetchBookings();
-      } else {
-        const err = await res.json().catch(() => ({}));
-        toast.error(err.error || "Failed to flag mismatch");
-      }
-    } catch {
-      toast.error("Network error");
-    } finally {
-      setMismatchSaving(false);
-    }
-  };
-
   const confirmApprove = async () => {
     if (!selectedRequest) return;
     const stage = getMyStage(selectedRequest);
     if (!stage) return;
 
-    const billingDraft = getDraftBilling(selectedRequest);
-    const invoiceTotal = calculateInvoiceTotal(billingDraft.items);
+    const invoiceTotal = invoiceItems.reduce(
+      (sum, item) =>
+        sum + (item.qty || 1) * (item.amount || 0) * (item.multiplier || 1),
+      0,
+    );
 
-    // Accountant initial billing stage: must enter OR Number and pricing before approving
+    // Accountant Track B initial stage: issue/update invoice
     if (isAccountantStaff && stage.roleType === "accountant") {
-      if (!billingDraft.orNumber.trim()) {
-        toast.error("Please enter the Official Receipt (OR) Number before approving.");
+      const validItems = invoiceItems.filter(
+        (i) => i.desc.trim() && (i.amount || 0) >= 0,
+      );
+      if (validItems.length === 0) {
+        toast.error("Please add at least one valid invoice line item.");
         return;
       }
-      const hasAnyPrice = billingDraft.items.some((item) => (Number(item.unitPrice) || 0) > 0);
-      if (!hasAnyPrice || invoiceTotal <= 0) {
-        toast.error("Please input pricing (greater than ₱0.00) for at least one equipment or venue item.");
+      try {
+        const invRes = await fetchWithAuth("/api/payments/invoice", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            reservationId: selectedRequest.id,
+            items: validItems.map((i) => ({
+              name: i.desc.trim(),
+              qty: i.qty || 1,
+              fee: i.amount || 0,
+              multiplier: i.multiplier || 1,
+            })),
+            note: approvalComments,
+            userEmail: currentUser.email,
+          }),
+        });
+        if (!invRes.ok) {
+          const err = await invRes.json().catch(() => ({}));
+          toast.error(err.error || "Failed to issue invoice");
+          return;
+        }
+      } catch {
+        toast.error("Network error while issuing invoice");
         return;
       }
     }
 
     try {
-      // Stage 4: Accountant creates/saves the official invoice & itemized equipment pricing
-      if (isAccountantStaff && stage.roleType === "accountant") {
-        const payRes = await fetchWithAuth("/api/payments", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            reservationId: selectedRequest.id,
-            amountDue: invoiceTotal,
-            orNumber: billingDraft.orNumber.trim(),
-            items: billingDraft.items,
-            issuedBy: currentUser.name,
-            accountantNotes: billingDraft.notes || approvalComments,
-            skipNotification: true,
-          }),
-        });
-        if (!payRes.ok) {
-          const payErr = await payRes.json().catch(() => ({}));
-          toast.error(payErr.error || "Failed to save billing details.");
-          return;
+      // Accountant re-validation: update OR / verify payment if payment record exists
+      if (isAccountantStaff && stage.roleType === "accountant-revalidation") {
+        const existingPayment = selectedRequest.payments?.[0];
+        if (existingPayment) {
+          await fetchWithAuth("/api/payments", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              id: existingPayment.id,
+              orNumber: paymentOrNumber.trim() || existingPayment.orNumber,
+              amountPaid: paymentAmountPaid
+                ? parseFloat(paymentAmountPaid)
+                : existingPayment.amountPaid,
+              paymentDate: paymentDate || existingPayment.paymentDate,
+              paymentStatus: "verified",
+              verifiedBy: currentUser.name,
+            }),
+          });
         }
       }
-
-      const stageComments =
-        isAccountantStaff && stage.roleType === "accountant"
-          ? `Billing finalized (OR#: ${billingDraft.orNumber.trim()}, Total Due: ₱${invoiceTotal.toFixed(2)}). ${billingDraft.notes || approvalComments}`.trim()
-          : isAccountantStaff && stage.roleType === "accountant-revalidation"
-            ? `Proof of payment cross-referenced against OR#: ${parsePaymentMetadata(selectedRequest.payments?.[0]).invoiceOrNumber || selectedRequest.payments?.[0]?.orNumber || "N/A"} and verified. ${approvalComments}`.trim()
-            : approvalComments;
 
       const response = await fetchWithAuth("/api/approve", {
         method: "POST",
@@ -403,7 +527,12 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
         body: JSON.stringify({
           stageId: stage.id,
           action: "approve",
-          comments: stageComments,
+          comments:
+            isAccountantStaff && stage.roleType === "accountant"
+              ? `Invoice Issued: ₱${invoiceTotal.toFixed(2)}. ${approvalComments}`.trim()
+              : isAccountantStaff && stage.roleType === "accountant-revalidation"
+                ? `Receipt cross-checked and verified.${paymentOrNumber ? ` OR#: ${paymentOrNumber}.` : ""} ${approvalComments}`.trim()
+                : approvalComments,
           userEmail: currentUser.email,
         }),
       });
@@ -411,16 +540,14 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
       if (response.ok) {
         toast.success(
           isAccountantStaff && stage.roleType === "accountant"
-            ? "Billing saved and approved! Client has been notified to pay and submit proof of payment."
+            ? "Invoice issued and Accountant stage approved!"
             : isAccountantStaff && stage.roleType === "accountant-revalidation"
-              ? "Proof of payment verified! Request forwarded to VPAA for final approval."
+              ? "Receipt verified and approved!"
               : "Request approved!",
         );
-        setDraftBillingByRequest((prev) => {
-          const next = { ...prev };
-          delete next[selectedRequest.id];
-          return next;
-        });
+        setPaymentOrNumber("");
+        setPaymentAmountPaid("");
+        setPaymentDate("");
         fetchBookings();
       } else {
         const err = await response.json().catch(() => ({}));
@@ -501,242 +628,32 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
   const getStageTypeLabel = (roleType: string) => {
     switch (roleType) {
       case "initial-faculty":
-        return "Faculty / Department Approval";
+        return "‍ Faculty Approval";
       case "venue-coordinator":
-        return "Venue Coordinator Approval";
+        return " Venue Approval";
       case "vp-admin":
-        return "VP for Administration & Auxiliary Services (Final Approver)";
+        return "️ VP Administration Approval";
       case "final-admin":
-        return "GBMO Superintendent Initial Clearance";
+        return " Final Approval (Initial)";
       case "accountant":
-        return "Accountant / CFO — Input OR Number & Equipment Pricing";
+        return " Chief Financial Officer (Records Initial Receipt)";
       case "accountant-revalidation":
-        return "Accountant Re-Validation — Cross-Reference Proof vs Invoice";
+        return " Financial Officer Re-Validation";
       case "client-receipt-submission":
-        return "Client Proof of Payment Submission";
+        return " Client Receipt Submission";
       case "final-admin-final":
-        return "Final Approval (After Payment)";
+        return " Final Approval (After Payment)";
       default:
         return roleType;
     }
   };
 
-  const renderAccountantBillingForm = (request: any) => {
-    if (!request) return null;
-    const draft = getDraftBilling(request);
-    const totalDue = calculateInvoiceTotal(draft.items);
-
-    return (
-      <div className="space-y-3 p-3.5 bg-blue-50 border border-blue-200 rounded-lg">
-        <div className="flex items-start justify-between gap-2 flex-wrap">
-          <div>
-            <p className="text-sm font-semibold text-blue-900">
-              Accountant Billing, OR Number &amp; Equipment Pricing
-            </p>
-            <p className="text-xs text-blue-700 mt-0.5">
-              Requested equipment is pre-loaded with its quantity multiplier. Enter the OR Number and unit price per item, then click Approve.
-            </p>
-          </div>
-          <Badge className="bg-blue-700 text-white shrink-0">
-            Total Due: ₱{totalDue.toLocaleString("en-PH", { minimumFractionDigits: 2 })}
-          </Badge>
-        </div>
-
-        <div className="space-y-1.5">
-          <Label className="text-xs font-semibold text-blue-900">
-            Official Receipt (OR) / Invoice Reference Number <span className="text-red-600">*</span>
-          </Label>
-          <Input
-            placeholder="e.g. OR-2026-00123"
-            value={draft.orNumber}
-            onChange={(e) =>
-              updateDraftBilling(request, (prev) => ({
-                ...prev,
-                orNumber: e.target.value,
-              }))
-            }
-            className="bg-white"
-          />
-        </div>
-
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <Label className="text-xs font-semibold text-blue-900">
-              Itemized Equipment &amp; Venue Fees
-            </Label>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7 text-xs bg-white"
-              onClick={() =>
-                updateDraftBilling(request, (prev) => ({
-                  ...prev,
-                  items: [
-                    ...prev.items,
-                    {
-                      id: `extra-${Date.now()}`,
-                      kind: "extra",
-                      name: "",
-                      qty: 1,
-                      unitPrice: 0,
-                    },
-                  ],
-                }))
-              }
-            >
-              + Add Extra Fee
-            </Button>
-          </div>
-
-          <div className="space-y-2">
-            {draft.items.map((item, idx) => {
-              const subtotal = (Number(item.unitPrice) || 0) * (Number(item.qty) || 1);
-              const isEquipment = item.kind === "equipment";
-              const isExtra = item.kind === "extra";
-              return (
-                <div
-                  key={item.id || idx}
-                  className="bg-white border border-blue-100 rounded-md p-2.5 flex flex-col sm:flex-row sm:items-center gap-2"
-                >
-                  <div className="flex-1 min-w-0">
-                    {isExtra ? (
-                      <Input
-                        value={item.name}
-                        onChange={(e) =>
-                          updateDraftBilling(request, (prev) => {
-                            const items = [...prev.items];
-                            items[idx] = { ...items[idx], name: e.target.value };
-                            return { ...prev, items };
-                          })
-                        }
-                        placeholder="Additional fee description"
-                        className="h-8 text-sm"
-                      />
-                    ) : (
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-medium text-gray-900">
-                          {item.name}
-                        </span>
-                        <Badge
-                          variant="outline"
-                          className="text-[10px] bg-slate-50 text-slate-700"
-                        >
-                          {isEquipment ? "Requested Equipment" : "Venue Fee"}
-                        </Badge>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-                    <div className="flex items-center gap-1">
-                      <span className="text-xs text-gray-500">₱</span>
-                      <Input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        placeholder="Unit Price"
-                        aria-label={`Unit price for ${item.name || "item"}`}
-                        value={item.unitPrice === 0 ? "" : item.unitPrice}
-                        onChange={(e) =>
-                          updateDraftBilling(request, (prev) => {
-                            const items = [...prev.items];
-                            items[idx] = {
-                              ...items[idx],
-                              unitPrice: Math.max(0, parseFloat(e.target.value) || 0),
-                            };
-                            return { ...prev, items };
-                          })
-                        }
-                        className="w-28 h-8 text-sm bg-white"
-                      />
-                    </div>
-
-                    <div
-                      className="flex items-center gap-1 px-2 h-8 rounded border bg-gray-50 text-xs font-semibold text-gray-700 shrink-0"
-                      title={
-                        isEquipment
-                          ? "Quantity multiplier from client's request"
-                          : "Multiplier (days / units)"
-                      }
-                    >
-                      <span>×</span>
-                      {isEquipment ? (
-                        <span>{item.qty} requested</span>
-                      ) : (
-                        <Input
-                          type="number"
-                          min="1"
-                          value={item.qty}
-                          onChange={(e) =>
-                            updateDraftBilling(request, (prev) => {
-                              const items = [...prev.items];
-                              items[idx] = {
-                                ...items[idx],
-                                qty: Math.max(1, parseInt(e.target.value, 10) || 1),
-                              };
-                              return { ...prev, items };
-                            })
-                          }
-                          className="w-14 h-6 text-xs px-1 border-0 bg-transparent text-center font-semibold"
-                        />
-                      )}
-                    </div>
-
-                    <div className="w-28 text-right text-sm font-semibold text-blue-900 shrink-0">
-                      = ₱{subtotal.toLocaleString("en-PH", { minimumFractionDigits: 2 })}
-                    </div>
-
-                    {isExtra && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-red-600 hover:text-red-700"
-                        onClick={() =>
-                          updateDraftBilling(request, (prev) => ({
-                            ...prev,
-                            items: prev.items.filter((_, i) => i !== idx),
-                          }))
-                        }
-                      >
-                        <XCircle className="w-4 h-4" />
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="space-y-1">
-          <Label className="text-xs font-medium text-blue-900">
-            Billing Remarks / Payment Instructions (Optional)
-          </Label>
-          <Input
-            placeholder="e.g. Present this OR reference at UNC Cashier window..."
-            value={draft.notes}
-            onChange={(e) =>
-              updateDraftBilling(request, (prev) => ({
-                ...prev,
-                notes: e.target.value,
-              }))
-            }
-            className="bg-white h-8 text-sm"
-          />
-        </div>
-      </div>
-    );
-  };
-
   const RequestCard = ({ request }: { request: any }) => {
     const canApprove = isCurrentApprover(request);
-    const myStage = getMyStage(request);
 
-    const currentStageData =
-      (myStage && myStage.status === "pending" ? myStage : null) ||
-      request.workflowStages.find((s: any) => s.status === "pending");
+    const currentStageData = request.workflowStages.find(
+      (s: any) => s.status === "pending",
+    );
     const currentStageIndex = currentStageData
       ? currentStageData.stageOrder
       : request.workflowStages.length;
@@ -756,6 +673,24 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                   <Layers className="w-3 h-3" />
                   {request.workflowStages.length} stages
                 </Badge>
+                {(request.specialConsideration ||
+                  request.reconsiderationStatus) && (
+                  <Badge
+                    className={
+                      request.reconsiderationStatus === "granted"
+                        ? "bg-purple-600 text-white gap-1"
+                        : request.reconsiderationStatus === "declined"
+                          ? "bg-slate-500 text-white gap-1"
+                          : "bg-amber-500 text-white gap-1"
+                    }
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    VIP / Special Consideration
+                    {request.reconsiderationStatus
+                      ? ` (${request.reconsiderationStatus})`
+                      : ""}
+                  </Badge>
+                )}
               </CardTitle>
               <div className="mt-1 text-sm text-gray-600">
                 <div className="flex items-center gap-4 flex-wrap">
@@ -1073,27 +1008,20 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             </div>
           )}
 
-          {((Array.isArray(request.resourceRequests) && request.resourceRequests.length > 0) ||
-            parseArrayField(request.equipmentNeeded).length > 0) && (
+          {parseArrayField(request.equipmentNeeded).length > 0 && (
             <div>
               <span className="text-sm text-gray-600 flex items-center gap-1">
                 <Wrench className="w-3 h-3" />
-                Equipment Requested:
+                Equipment Needed:
               </span>
-              <div className="flex flex-wrap gap-1.5 mt-1">
-                {Array.isArray(request.resourceRequests) && request.resourceRequests.length > 0
-                  ? request.resourceRequests.map((rr: any, idx: number) => (
-                      <Badge key={rr.id || idx} variant="outline" className="text-xs">
-                        {rr.resource?.name || "Equipment"} × {rr.quantityRequested || 1}
-                      </Badge>
-                    ))
-                  : parseArrayField(request.equipmentNeeded).map(
-                      (item: string, idx: number) => (
-                        <Badge key={idx} variant="outline" className="text-xs">
-                          {item}
-                        </Badge>
-                      ),
-                    )}
+              <div className="flex flex-wrap gap-1 mt-1">
+                {parseArrayField(request.equipmentNeeded).map(
+                  (item: string, idx: number) => (
+                    <Badge key={idx} variant="outline" className="text-xs">
+                      {item}
+                    </Badge>
+                  ),
+                )}
               </div>
             </div>
           )}
@@ -1140,24 +1068,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             </div>
           )}
 
-          {/* Accountant Initial Billing Form — Inline in Accountant Approval Tab */}
-          {isAccountantStaff &&
-            myStage?.roleType === "accountant" &&
-            myStage?.status === "pending" &&
-            (request.status === "pending" || request.status === "confirmed") &&
-            renderAccountantBillingForm(request)}
-
-          {/* Pending billing notice when no invoice has been issued yet */}
-          {(isVPAdmin || isGBMO || isAccountantStaff) &&
-            request.workflowStages?.some((s: any) => s.roleType === "accountant") &&
-            (!request.payments || request.payments.length === 0) &&
-            !(isAccountantStaff && myStage?.roleType === "accountant" && myStage?.status === "pending") && (
-              <div className="mt-2 border border-amber-200 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                Billing Pending: Awaiting Accountant to enter OR Number and itemized equipment pricing.
-              </div>
-            )}
-
-          {/* Payment & Receipt Records (only shown once Accountant has created the invoice) */}
+          {/* VP Payment/Receipt Verification Display */}
           {(isVPAdmin || isGBMO || isAccountantStaff) &&
             request.payments &&
             request.payments.length > 0 && (
@@ -1166,141 +1077,161 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                   <span className="bg-green-100 p-1 rounded-md">
                     <CheckCircle className="w-4 h-4 text-green-700" />
                   </span>
-                  Payment &amp; Receipt Records (Cross-Reference)
+                  Payment & Receipt Records
                 </h4>
                 <div className="space-y-4">
-                  {request.payments.map((payment: any, idx: number) => {
-                    const meta = parsePaymentMetadata(payment);
-                    const xref = evaluateCrossReferenceMatch(payment);
-                    return (
-                      <div
-                        key={payment.id || idx}
-                        className="bg-white border rounded p-3 text-sm space-y-3"
-                      >
-                        <div className="flex justify-between items-center border-b pb-2 flex-wrap gap-2">
-                          <span className="font-semibold">
-                            Invoice #{payment.id.slice(-6).toUpperCase()}
-                            {xref.invoiceOrNumber ? ` · Issued OR#: ${xref.invoiceOrNumber}` : ""}
-                          </span>
-                          <span className="font-semibold text-gray-800">
-                            Amount Due: ₱{payment.amountDue.toLocaleString("en-PH", { minimumFractionDigits: 2 })}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          <div className="space-y-1">
-                            <p className="text-gray-600 mb-1 text-xs font-semibold uppercase tracking-wider">
-                              Accountant&apos;s Issued Invoice
-                            </p>
-                            <p>
-                              <strong>Status:</strong> {payment.paymentStatus}
-                            </p>
-                            <p>
-                              <strong>Issued OR#:</strong> {xref.invoiceOrNumber || "—"}
-                            </p>
-                            {meta.items.length > 0 && (
-                              <div className="mt-1.5 border rounded bg-gray-50 p-2 text-xs space-y-1">
-                                {meta.items.map((item, i) => (
-                                  <div key={i} className="flex justify-between gap-2">
-                                    <span>
-                                      {item.name} × {item.qty} (@ ₱{item.unitPrice.toFixed(2)})
-                                    </span>
-                                    <span className="font-medium">
-                                      ₱{(item.unitPrice * item.qty).toFixed(2)}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                            {meta.accountantNotes && (
-                              <p className="text-xs text-gray-600 pt-1">
-                                <strong>Notes:</strong> {meta.accountantNotes}
-                              </p>
-                            )}
-                          </div>
-                          <div className="space-y-1">
-                            <p className="text-gray-600 mb-1 text-xs font-semibold uppercase tracking-wider">
-                              Client Proof of Payment Submission
-                            </p>
-                            <p className="flex items-center gap-2 flex-wrap">
-                              <span>
-                                <strong>Amount Paid:</strong>{" "}
-                                {payment.amountPaid
-                                  ? `₱${payment.amountPaid.toLocaleString("en-PH", { minimumFractionDigits: 2 })}`
-                                  : "Not paid yet"}
-                              </span>
-                              {payment.amountPaid > 0 && (
-                                <Badge
-                                  variant="outline"
-                                  className={
-                                    xref.amountMatches
-                                      ? "bg-green-50 text-green-700 border-green-300 text-[10px]"
-                                      : "bg-amber-50 text-amber-800 border-amber-300 text-[10px]"
-                                  }
-                                >
-                                  {xref.amountMatches ? "Matches Amount Due ✓" : "Amount Differs"}
-                                </Badge>
-                              )}
-                            </p>
-                            <p className="flex items-center gap-2 flex-wrap">
-                              <span>
-                                <strong>Submitted OR#:</strong>{" "}
-                                {payment.receiptPhotoUrl ? (payment.orNumber || "None") : "Awaiting submission"}
-                              </span>
-                              {payment.receiptPhotoUrl && xref.invoiceOrNumber && (
-                                <Badge
-                                  variant="outline"
-                                  className={
-                                    xref.orMatches
-                                      ? "bg-green-50 text-green-700 border-green-300 text-[10px]"
-                                      : "bg-amber-50 text-amber-800 border-amber-300 text-[10px]"
-                                  }
-                                >
-                                  {xref.orMatches ? "OR Matches ✓" : "OR Mismatch"}
-                                </Badge>
-                              )}
-                            </p>
-                            {payment.receiptPhotoUrl && (
-                              <div className="mt-2">
-                                <p className="text-xs text-gray-500 mb-1">
-                                  Receipt Photo:
-                                </p>
-                                <img
-                                  src={payment.receiptPhotoUrl}
-                                  alt="Receipt"
-                                  className="w-full max-h-48 object-contain rounded border cursor-pointer hover:opacity-80 transition"
-                                  onClick={() => { const w = window.open(); if(w) w.document.write(`<img src="${payment.receiptPhotoUrl}" style="max-width:100%;" />`); }}
-                                  title="Click to view full size"
-                                />
-                                <button
-                                  className="text-xs text-blue-600 underline mt-1"
-                                  onClick={() => { const w = window.open(); if(w) w.document.write(`<img src="${payment.receiptPhotoUrl}" style="max-width:100%;" />`); }}
-                                >
-                                  {" "}
-                                  View Full Size
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                        {payment.verifiedBy && (
-                          <div className="mt-3 pt-2 border-t text-xs text-green-700 font-medium">
-                            Verified by {payment.verifiedBy} on{" "}
-                            {payment.verifiedAt ? new Date(payment.verifiedAt).toLocaleDateString() : "—"}
-                          </div>
-                        )}
+                  {request.payments.map((payment: any, idx: number) => (
+                    <div
+                      key={idx}
+                      className="bg-white border rounded p-3 text-sm"
+                    >
+                      <div className="flex justify-between border-b pb-2 mb-2">
+                        <span className="font-semibold">
+                          Invoice #{payment.id.slice(-6).toUpperCase()}
+                        </span>
+                        <span className="text-gray-500">
+                          Amount Due: ₱{payment.amountDue.toLocaleString()}
+                        </span>
                       </div>
-                    );
-                  })}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                          <p className="text-gray-600 mb-1 text-xs font-semibold uppercase tracking-wider">
+                            Initial Record (CFO)
+                          </p>
+                          <p>
+                            <strong>Status:</strong> {payment.paymentStatus}
+                          </p>
+                          <p>
+                            <strong>Notes:</strong> {(() => {
+                              if (!payment.notes) return "None";
+                              let cleaned = payment.notes.replace(/^\[\{.*\}\]\s*\n?/, '');
+                              if (!cleaned.trim()) return "None";
+                              return cleaned;
+                            })()}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-gray-600 mb-1 text-xs font-semibold uppercase tracking-wider">
+                            Client Submission
+                          </p>
+                          <p>
+                            <strong>Amount Paid:</strong>{" "}
+                            {payment.amountPaid
+                              ? `₱${payment.amountPaid.toLocaleString()}`
+                              : "Not paid yet"}
+                          </p>
+                          <p>
+                            <strong>OR Number:</strong>{" "}
+                            {payment.orNumber || "None"}
+                          </p>
+                          {payment.receiptPhotoUrl && (
+                            <div className="mt-2">
+                              <p className="text-xs text-gray-500 mb-1">
+                                Receipt Photo:
+                              </p>
+                              <img
+                                src={payment.receiptPhotoUrl}
+                                alt="Receipt"
+                                className="w-full max-h-48 object-contain rounded border cursor-pointer hover:opacity-80 transition"
+                                onClick={() => { const w = window.open(); if(w) w.document.write(`<img src="${payment.receiptPhotoUrl}" style="max-width:100%;" />`); }}
+                                title="Click to view full size"
+                              />
+                              <button
+                                className="text-xs text-blue-600 underline mt-1"
+                                onClick={() => { const w = window.open(); if(w) w.document.write(`<img src="${payment.receiptPhotoUrl}" style="max-width:100%;" />`); }}
+                              >
+                                {" "}
+                                View Full Size
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      {payment.verifiedBy && (
+                        <div className="mt-3 pt-2 border-t text-xs text-green-700 font-medium">
+                          Verified by {payment.verifiedBy} on{" "}
+                          {new Date(payment.verifiedAt).toLocaleDateString()}
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
 
-          {/* View Details Button */}
-          <div className="pt-2">
+          {/* VIP / Special Consideration Panel */}
+          {(request.specialConsideration ||
+            request.reconsiderationStatus === "requested") && (
+            <div className="p-3 rounded-lg border border-purple-300 bg-gradient-to-r from-amber-50 to-purple-50 space-y-2">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <span className="text-xs font-semibold text-purple-900 flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-amber-600" />
+                  VIP / Special Consideration
+                </span>
+                {request.reconsiderationStatus && (
+                  <Badge
+                    variant="outline"
+                    className="text-xs capitalize border-purple-300 text-purple-800 bg-white"
+                  >
+                    Status: {request.reconsiderationStatus}
+                  </Badge>
+                )}
+              </div>
+              {request.specialConsideration && (
+                <p className="text-sm text-purple-950 bg-white/80 rounded p-2 border border-purple-100">
+                  {request.specialConsideration}
+                </p>
+              )}
+              {currentUser.role === "admin" &&
+                request.reconsiderationStatus === "requested" && (
+                  <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                    <Input
+                      placeholder="Optional remarks for Grant / Decline..."
+                      value={reconsiderationRemarks[request.id] || ""}
+                      onChange={(e) =>
+                        setReconsiderationRemarks((prev) => ({
+                          ...prev,
+                          [request.id]: e.target.value,
+                        }))
+                      }
+                      className="bg-white text-xs h-8 flex-1"
+                    />
+                    <div className="flex gap-2">
+                      <Button
+                        size="sm"
+                        className="bg-purple-600 hover:bg-purple-700 h-8 text-xs"
+                        disabled={reconsiderationSaving === request.id}
+                        onClick={() =>
+                          handleReconsiderationDecision(request.id, "grant")
+                        }
+                      >
+                        <CheckCircle className="w-3.5 h-3.5 mr-1" />
+                        Grant
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        className="h-8 text-xs"
+                        disabled={reconsiderationSaving === request.id}
+                        onClick={() =>
+                          handleReconsiderationDecision(request.id, "decline")
+                        }
+                      >
+                        <XCircle className="w-3.5 h-3.5 mr-1" />
+                        Decline
+                      </Button>
+                    </div>
+                  </div>
+                )}
+            </div>
+          )}
+
+          {/* View Details & Heads-Up Notes Buttons */}
+          <div className="pt-2 flex gap-2">
             <Button
               variant="outline"
               size="sm"
-              className="w-full"
+              className="flex-1"
               onClick={() => {
                 setSelectedRequest(request);
                 setShowDetailsDialog(true);
@@ -1308,34 +1239,34 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             >
               View Full Details
             </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5 border-amber-300 text-amber-800 hover:bg-amber-50"
+              onClick={() => {
+                setSelectedRequest(request);
+                setNewNoteMessage("");
+                fetchReservationNotes(request.id);
+                setShowNotesDialog(true);
+              }}
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              Heads-Up / Notes
+            </Button>
           </div>
 
           {/* Action Buttons - Only show to current approver */}
           {canApprove &&
             (request.status === "pending" ||
               request.status === "confirmed") && (
-              <div className="flex flex-wrap gap-2 pt-2">
+              <div className="flex gap-2 pt-2">
                 <Button
                   onClick={() => handleApprove(request)}
                   className="flex-1 bg-green-600 hover:bg-green-700"
                 >
                   <CheckCircle className="w-4 h-4 mr-2" />
-                  {isAccountantStaff && myStage?.roleType === "accountant"
-                    ? "Approve Billing & Forward to Client"
-                    : isAccountantStaff && myStage?.roleType === "accountant-revalidation"
-                      ? "Verify Match & Forward to VPAA"
-                      : "Approve"}
+                  Approve
                 </Button>
-                {isAccountantStaff && myStage?.roleType === "accountant-revalidation" && (
-                  <Button
-                    onClick={() => handleFlagMismatch(request)}
-                    variant="outline"
-                    className="border-amber-400 text-amber-800 hover:bg-amber-50"
-                  >
-                    <AlertCircle className="w-4 h-4 mr-2" />
-                    Mismatch / Resubmit Proof
-                  </Button>
-                )}
                 <Button
                   onClick={() => handleReject(request)}
                   variant="destructive"
@@ -1368,10 +1299,10 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
         title="Approval Management"
         subtitle={
           isVPAdmin
-            ? "VPAA — you give the final approval after all initial offices, Accountant billing/re-validation, and client payment proof are completed"
+            ? "️ VP for Administration — you approve Stage 2 (VP Admin) and Stage 7 (Final Confirmation) requests"
             : isAccountantStaff
-              ? "Accountant — enter OR numbers & per-equipment pricing for submitted requests, then cross-reference client proof of payment before forwarding to VPAA"
-              : "GBMO — you review and approve the operational clearance stage of facility requests"
+              ? " Accountant — you verify payments and approve the payment verification stage"
+              : " GBMO — you approve the initial final stage of all facility requests"
         }
       />
 
@@ -1566,88 +1497,194 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4 max-h-[70vh] overflow-y-auto px-1">
-            {/* Accountant Initial Billing & Equipment Pricing — Stage 4 */}
-            {isAccountantStaff &&
-              selectedRequest &&
-              getMyStage(selectedRequest)?.roleType === "accountant" &&
-              renderAccountantBillingForm(selectedRequest)}
+            {/* GBMO Track B Read-Only Billing Summary (final-admin) */}
+            {selectedRequest &&
+              isGBMO &&
+              selectedRequest.workflowStages?.some(
+                (s: any) => s.roleType === "final-admin" && s.status === "pending",
+              ) &&
+              (selectedRequest.payments?.[0] ||
+                selectedRequest.workflowStages?.some(
+                  (s: any) => s.roleType === "accountant",
+                )) && (() => {
+                const p = selectedRequest.payments?.[0];
+                return (
+                  <div className="space-y-2 p-3 bg-indigo-50 border border-indigo-200 rounded-lg text-sm">
+                    <p className="font-semibold text-indigo-900">
+                      Track B — Billing & Payment Summary (Read-Only)
+                    </p>
+                    {p ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-white p-2.5 rounded border border-indigo-100">
+                        <div>
+                          <span className="text-xs text-gray-500 block">Amount Due</span>
+                          <span className="font-semibold text-indigo-900">
+                            ₱{Number(p.amountDue || 0).toLocaleString("en-PH", { minimumFractionDigits: 2 })}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-xs text-gray-500 block">Payment Status</span>
+                          <Badge variant="outline" className="text-xs capitalize">
+                            {p.paymentStatus || "unpaid"}
+                          </Badge>
+                        </div>
+                        <div>
+                          <span className="text-xs text-gray-500 block">OR Number</span>
+                          <span className="font-medium">{p.orNumber || "—"}</span>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-indigo-700">
+                        Track B (Accountant) runs in parallel and will issue the invoice.
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
 
-            {/* Accountant Cross-Reference Re-Validation Panel — Stage 6 */}
+            {/* Accountant Stage — Track B Invoice Builder */}
             {isAccountantStaff &&
-              selectedRequest &&
+              getMyStage(selectedRequest)?.roleType === "accountant" && (
+                <div className="space-y-3 p-3 bg-indigo-50 border border-indigo-200 rounded-lg">
+                  <p className="text-sm font-semibold text-indigo-900">
+                    Track B: Issue Guest Invoice (Qty × Rate × Days)
+                  </p>
+                  <p className="text-xs text-indigo-700">
+                    Build or revise the itemized fee breakdown. Approving this stage sends the invoice to the client immediately.
+                  </p>
+                  <div className="hidden sm:grid sm:grid-cols-12 gap-2 text-[11px] font-medium text-indigo-700 px-1">
+                    <span className="col-span-4">Description</span>
+                    <span className="col-span-2">Qty</span>
+                    <span className="col-span-2">Rate (₱)</span>
+                    <span className="col-span-2">Days/Mult</span>
+                    <span className="col-span-2 text-right">Subtotal</span>
+                  </div>
+                  {invoiceItems.map((item, idx) => (
+                    <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                      <Input
+                        value={item.desc}
+                        onChange={(e) => {
+                          const newItems = [...invoiceItems];
+                          newItems[idx].desc = e.target.value;
+                          setInvoiceItems(newItems);
+                        }}
+                        placeholder="Fee Description"
+                        className="sm:col-span-4 bg-white"
+                      />
+                      <Input
+                        type="number"
+                        min="1"
+                        value={item.qty || 1}
+                        onChange={(e) => {
+                          const newItems = [...invoiceItems];
+                          newItems[idx].qty = parseInt(e.target.value) || 1;
+                          setInvoiceItems(newItems);
+                        }}
+                        placeholder="Qty"
+                        className="sm:col-span-2 bg-white"
+                        title="Quantity"
+                      />
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={item.amount === 0 ? "" : item.amount}
+                        onChange={(e) => {
+                          const newItems = [...invoiceItems];
+                          newItems[idx].amount = parseFloat(e.target.value) || 0;
+                          setInvoiceItems(newItems);
+                        }}
+                        placeholder="Rate (₱)"
+                        className="sm:col-span-2 bg-white"
+                        title="Rate (₱)"
+                      />
+                      <Input
+                        type="number"
+                        min="1"
+                        value={item.multiplier || 1}
+                        onChange={(e) => {
+                          const newItems = [...invoiceItems];
+                          newItems[idx].multiplier = parseInt(e.target.value) || 1;
+                          setInvoiceItems(newItems);
+                        }}
+                        placeholder="Days"
+                        className="sm:col-span-2 bg-white"
+                        title="Days / Duration Multiplier"
+                      />
+                      <div className="sm:col-span-2 flex items-center justify-between gap-1">
+                        <span className="text-xs font-semibold text-indigo-900 truncate">
+                          ₱{((item.qty || 1) * (item.amount || 0) * (item.multiplier || 1)).toFixed(2)}
+                        </span>
+                        <Button
+                          variant="destructive"
+                          size="icon"
+                          className="h-8 w-8 shrink-0"
+                          onClick={() =>
+                            setInvoiceItems(
+                              invoiceItems.filter((_, i) => i !== idx),
+                            )
+                          }
+                        >
+                          <XCircle className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setInvoiceItems([
+                        ...invoiceItems,
+                        { desc: "", qty: 1, amount: 0, multiplier: 1 },
+                      ])
+                    }
+                  >
+                    + Add Item
+                  </Button>
+                  <div className="font-bold text-right mt-2 text-indigo-900 border-t border-indigo-200 pt-2">
+                    Total Amount Due: ₱
+                    {invoiceItems
+                      .reduce(
+                        (sum, item) =>
+                          sum + (item.qty || 1) * (item.amount || 0) * (item.multiplier || 1),
+                        0,
+                      )
+                      .toFixed(2)}
+                  </div>
+                </div>
+              )}
+
+            {/* Accountant Re-Validation Panel — Track B */}
+            {isAccountantStaff &&
               getMyStage(selectedRequest)?.roleType === "accountant-revalidation" &&
               (() => {
                 const payment = selectedRequest?.payments?.[0];
-                const meta = parsePaymentMetadata(payment);
-                const xref = evaluateCrossReferenceMatch(payment);
                 return (
                   <div className="space-y-3 p-3 bg-purple-50 border border-purple-200 rounded-lg">
-                    <p className="text-sm font-semibold text-purple-900">
-                      Cross-Reference Proof of Payment vs. Your Issued Invoice
+                    <p className="text-sm font-semibold text-purple-800">
+                      Re-Validation: Cross-Check Invoice & Client Receipt
                     </p>
                     <p className="text-xs text-purple-700">
-                      Verify the client&apos;s submitted payment proof matches the OR Number and equipment pricing you personally entered before forwarding to VPAA.
+                      Compare the issued invoice (₱{Number(payment?.amountDue || 0).toFixed(2)}) against the client&apos;s uploaded Official Receipt. Record or edit OR details below if needed before approving.
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="bg-white border border-purple-100 rounded p-3 text-sm space-y-1">
-                        <p className="font-semibold text-gray-800 mb-1">
-                          Your Issued Invoice (Initial Billing):
+                        <p className="font-semibold text-gray-700 mb-1">
+                          Issued Invoice & Recorded OR:
                         </p>
-                        <p className="text-gray-700">
-                          OR#: <strong>{xref.invoiceOrNumber || "—"}</strong>
+                        <p className="text-gray-600">
+                          Amount Due: <strong>₱{Number(payment?.amountDue || 0).toFixed(2)}</strong>
                         </p>
-                        <p className="text-gray-700">
-                          Total Due:{" "}
+                        <p className="text-gray-600">
+                          OR#: <strong>{payment?.orNumber || "—"}</strong>
+                        </p>
+                        <p className="text-gray-600">
+                          Amount Paid:{" "}
                           <strong>
-                            ₱{payment?.amountDue?.toLocaleString("en-PH", { minimumFractionDigits: 2 }) || "0.00"}
+                            {payment?.amountPaid ? `₱${Number(payment.amountPaid).toFixed(2)}` : "—"}
                           </strong>
                         </p>
-                        {meta.items.length > 0 && (
-                          <div className="mt-1.5 border rounded bg-gray-50 p-2 text-xs space-y-1">
-                            {meta.items.map((item, idx) => (
-                              <div key={idx} className="flex justify-between gap-2">
-                                <span>
-                                  {item.name} × {item.qty} (@ ₱{item.unitPrice.toFixed(2)})
-                                </span>
-                                <span className="font-medium">
-                                  ₱{(item.unitPrice * item.qty).toFixed(2)}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                      <div className="bg-white border border-purple-100 rounded p-3 text-sm space-y-1">
-                        <p className="font-semibold text-gray-800 mb-1">
-                          Client&apos;s Submitted Proof of Payment:
-                        </p>
-                        <p className="text-gray-700 flex items-center gap-2 flex-wrap">
-                          <span>
-                            Submitted OR#: <strong>{payment?.orNumber || "—"}</strong>
-                          </span>
-                          {xref.invoiceOrNumber && payment?.receiptPhotoUrl && (
-                            <Badge
-                              variant="outline"
-                              className={xref.orMatches ? "bg-green-50 text-green-700 border-green-300 text-[10px]" : "bg-amber-50 text-amber-800 border-amber-300 text-[10px]"}
-                            >
-                              {xref.orMatches ? "OR Matches ✓" : "OR Differs"}
-                            </Badge>
-                          )}
-                        </p>
-                        <p className="text-gray-700 flex items-center gap-2 flex-wrap">
-                          <span>
-                            Amount Paid: <strong>₱{payment?.amountPaid?.toFixed(2) || "0.00"}</strong>
-                          </span>
-                          {payment?.amountPaid > 0 && (
-                            <Badge
-                              variant="outline"
-                              className={xref.amountMatches ? "bg-green-50 text-green-700 border-green-300 text-[10px]" : "bg-amber-50 text-amber-800 border-amber-300 text-[10px]"}
-                            >
-                              {xref.amountMatches ? "Amount Matches ✓" : "Amount Differs"}
-                            </Badge>
-                          )}
-                        </p>
-                        <p className="text-gray-700">
+                        <p className="text-gray-600">
                           Date:{" "}
                           <strong>
                             {payment?.paymentDate
@@ -1655,8 +1692,13 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                               : "—"}
                           </strong>
                         </p>
+                      </div>
+                      <div className="bg-white border border-purple-100 rounded p-3 text-sm">
+                        <p className="font-semibold text-gray-700 mb-1">
+                          Client&apos;s Uploaded Receipt:
+                        </p>
                         {payment?.receiptPhotoUrl ? (
-                          <div className="pt-1">
+                          <>
                             <img
                               src={payment.receiptPhotoUrl}
                               alt="Guest receipt"
@@ -1667,7 +1709,6 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                               }}
                             />
                             <button
-                              type="button"
                               className="text-xs text-purple-600 underline"
                               onClick={() => {
                                 const w = window.open();
@@ -1679,61 +1720,96 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                             >
                               View Full Size
                             </button>
-                          </div>
+                          </>
                         ) : (
-                          <p className="text-red-500 text-xs pt-1">
+                          <p className="text-red-500 text-xs">
                             No receipt uploaded yet by client.
                           </p>
                         )}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                      <div>
+                        <Label className="text-xs">OR Number (Edit/Record)</Label>
+                        <Input
+                          placeholder="e.g. OR-2026-00123"
+                          value={paymentOrNumber}
+                          onChange={(e) => setPaymentOrNumber(e.target.value)}
+                          className="bg-white h-8 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-xs">Amount Paid (₱)</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={paymentAmountPaid}
+                          onChange={(e) => setPaymentAmountPaid(e.target.value)}
+                          className="bg-white h-8 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-xs">Payment Date</Label>
+                        <Input
+                          type="datetime-local"
+                          value={paymentDate}
+                          onChange={(e) => setPaymentDate(e.target.value)}
+                          className="bg-white h-8 text-xs"
+                        />
                       </div>
                     </div>
                   </div>
                 );
               })()}
 
-            {/* VP Receipt Comparison Panel — Stage 7 */}
+            {/* VP Receipt Comparison Panel — Final VPAA */}
             {isVPAdmin &&
               (() => {
                 const payment = selectedRequest?.payments?.[0];
-                const meta = parsePaymentMetadata(payment);
                 const revalidationStage = selectedRequest?.workflowStages?.find(
                   (s: any) => s.roleType === "accountant-revalidation",
                 );
-                const isLocked =
-                  revalidationStage && revalidationStage.status !== "approved";
+                const { isLocked, blockingStages } = getVPLockInfo(selectedRequest);
                 return (
                   <>
                     {isLocked && (
-                      <div className="p-3 bg-red-50 border border-red-300 rounded-lg text-sm text-red-800">
-                        <strong>Cannot approve yet.</strong> Accountant Cross-Reference Re-Validation has not been completed. The client must submit proof of payment and the Accountant must verify it first.
+                      <div className="p-3 bg-red-50 border border-red-300 rounded-lg text-sm text-red-800 space-y-1">
+                        <p>
+                          <strong>Cannot approve yet.</strong> All Track A (including GBMO) and Track B (Accountant, Client Receipt, Accountant Re-Validation) stages must be approved first.
+                        </p>
+                        {blockingStages.length > 0 && (
+                          <p className="text-xs text-red-700">
+                            Pending: {blockingStages.map((s: any) => s.stageName).join(", ")}
+                          </p>
+                        )}
                       </div>
                     )}
                     {payment && (
                       <div className="space-y-3 p-3 bg-gray-50 border border-gray-200 rounded-lg">
                         <p className="text-sm font-semibold text-gray-800">
+                          {" "}
                           Full Payment Audit Trail
                         </p>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div className="bg-white border border-gray-100 rounded p-3 text-sm space-y-1">
+                          <div className="bg-white border border-gray-100 rounded p-3 text-sm">
                             <p className="font-semibold text-gray-700 mb-1">
-                              Accountant Issued Invoice &amp; Verification:
+                              {" "}
+                              CFO's Recorded OR (Stage 4):
                             </p>
                             <p className="text-gray-600">
-                              Issued OR#: <strong>{meta.invoiceOrNumber || payment.orNumber || "—"}</strong>
-                            </p>
-                            <p className="text-gray-600">
-                              Client Submitted OR#: <strong>{payment.orNumber || "—"}</strong>
-                            </p>
-                            <p className="text-gray-600">
-                              Amount Due:{" "}
-                              <strong>
-                                ₱{payment.amountDue?.toFixed(2) || "0.00"}
-                              </strong>
+                              OR#: <strong>{payment.orNumber || "—"}</strong>
                             </p>
                             <p className="text-gray-600">
                               Amount Paid:{" "}
                               <strong>
-                                ₱{payment.amountPaid?.toFixed(2) || "0.00"}
+                                ₱{payment.amountPaid?.toFixed(2) || "—"}
+                              </strong>
+                            </p>
+                            <p className="text-gray-600">
+                              Amount Due:{" "}
+                              <strong>
+                                ₱{payment.amountDue?.toFixed(2) || "—"}
                               </strong>
                             </p>
                             <p className="text-gray-600">
@@ -1791,6 +1867,84 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                 );
               })()}
 
+            {/* Reservation Heads-Up Notes & Quick Post */}
+            {selectedRequest && (
+              <div className="space-y-2 p-3 bg-amber-50/70 border border-amber-200 rounded-lg">
+                <p className="text-xs font-semibold text-amber-900 flex items-center gap-1.5">
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  Heads-Up Notes &amp; History ({reservationNotes.length})
+                </p>
+                {notesLoading ? (
+                  <p className="text-xs text-gray-500">Loading notes...</p>
+                ) : reservationNotes.length === 0 ? (
+                  <p className="text-xs text-gray-500">No notes posted yet.</p>
+                ) : (
+                  <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                    {reservationNotes.map((n: any) => {
+                      const highlight =
+                        n.kind === "affordability"
+                          ? "bg-rose-50 border-rose-300 text-rose-900"
+                          : n.kind === "damage"
+                            ? "bg-red-50 border-red-300 text-red-900"
+                            : n.kind === "heads-up"
+                              ? "bg-amber-100 border-amber-300 text-amber-950"
+                              : n.kind === "reconsideration"
+                                ? "bg-purple-50 border-purple-300 text-purple-900"
+                                : "bg-white border-gray-200 text-gray-800";
+                      return (
+                        <div
+                          key={n.id}
+                          className={`p-2 rounded border text-xs ${highlight}`}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-0.5">
+                            <span className="font-semibold">
+                              {n.authorName || n.authorEmail}{" "}
+                              <Badge variant="outline" className="text-[10px] ml-1 uppercase">
+                                {n.kind}
+                              </Badge>
+                            </span>
+                            <span className="text-[10px] opacity-75">
+                              {new Date(n.createdAt).toLocaleString()}
+                            </span>
+                          </div>
+                          <p>{n.message}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                  <select
+                    value={newNoteKind}
+                    onChange={(e) =>
+                      setNewNoteKind(e.target.value as "heads-up" | "approver-note")
+                    }
+                    className="h-8 rounded-md border border-amber-300 bg-white px-2 text-xs"
+                  >
+                    <option value="heads-up">Heads-Up</option>
+                    <option value="approver-note">Approver Note</option>
+                  </select>
+                  <Input
+                    placeholder="Post a quick heads-up note..."
+                    value={newNoteMessage}
+                    onChange={(e) => setNewNoteMessage(e.target.value)}
+                    className="h-8 text-xs bg-white flex-1"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 text-xs border-amber-400 text-amber-900 hover:bg-amber-100"
+                    disabled={postingNote || !newNoteMessage.trim()}
+                    onClick={() => postReservationNote(selectedRequest.id)}
+                  >
+                    <Send className="w-3 h-3 mr-1" />
+                    {postingNote ? "Posting..." : "Post Note"}
+                  </Button>
+                </div>
+              </div>
+            )}
+
             <div className="space-y-2">
               <Label htmlFor="comments">
                 {isAccountantStaff
@@ -1818,15 +1972,8 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
               className="bg-green-600 hover:bg-green-700"
               disabled={
                 isVPAdmin &&
-                (() => {
-                  const revalidationStage =
-                    selectedRequest?.workflowStages?.find(
-                      (s: any) => s.roleType === "accountant-revalidation",
-                    );
-                  return (
-                    revalidationStage && revalidationStage.status !== "approved"
-                  );
-                })()
+                selectedRequest &&
+                getVPLockInfo(selectedRequest).isLocked
               }
             >
               <CheckCircle className="w-4 h-4 mr-2" />
@@ -1905,48 +2052,6 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             >
               <XCircle className="w-4 h-4 mr-2" />
               Reject Request
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Mismatch / Request Receipt Resubmission Dialog */}
-      <Dialog open={showMismatchDialog} onOpenChange={setShowMismatchDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="text-amber-800">
-              Flag Proof of Payment Mismatch
-            </DialogTitle>
-            <DialogDescription>
-              Send the payment proof back to the client so they can re-upload the correct Official Receipt matching your issued invoice.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3 py-2">
-            <Label htmlFor="mismatch-reason">
-              Reason / Discrepancy <span className="text-red-500">*</span>
-            </Label>
-            <Textarea
-              id="mismatch-reason"
-              placeholder="e.g. Submitted OR# or amount paid does not match cashier ledger..."
-              value={mismatchReason}
-              onChange={(e) => setMismatchReason(e.target.value)}
-              rows={3}
-            />
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setShowMismatchDialog(false)}
-              disabled={mismatchSaving}
-            >
-              Cancel
-            </Button>
-            <Button
-              className="bg-amber-600 hover:bg-amber-700"
-              disabled={!mismatchReason.trim() || mismatchSaving}
-              onClick={confirmMismatch}
-            >
-              {mismatchSaving ? "Sending..." : "Return to Client for Resubmission"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -2060,6 +2165,100 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
         isOpen={showDetailsDialog}
         onClose={setShowDetailsDialog}
       />
+
+      {/* Heads-Up Notes Dialog (accessible on any request, including post-approval) */}
+      <Dialog open={showNotesDialog} onOpenChange={setShowNotesDialog}>
+        <DialogContent className="sm:max-w-[540px]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-amber-900">
+              <MessageSquare className="w-5 h-5 text-amber-600" />
+              Heads-Up &amp; Reservation Notes
+            </DialogTitle>
+            <DialogDescription>
+              {selectedRequest
+                ? `${selectedRequest.facility?.name || "Reservation"} — ${selectedRequest.purpose}`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {selectedRequest && (
+            <div className="space-y-4 py-2">
+              <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                {notesLoading ? (
+                  <p className="text-sm text-gray-500">Loading notes...</p>
+                ) : reservationNotes.length === 0 ? (
+                  <p className="text-sm text-gray-500">No notes posted yet.</p>
+                ) : (
+                  reservationNotes.map((n: any) => {
+                    const highlight =
+                      n.kind === "affordability"
+                        ? "bg-rose-50 border-rose-300 text-rose-900"
+                        : n.kind === "damage"
+                          ? "bg-red-50 border-red-300 text-red-900"
+                          : n.kind === "heads-up"
+                            ? "bg-amber-50 border-amber-300 text-amber-950"
+                            : n.kind === "reconsideration"
+                              ? "bg-purple-50 border-purple-300 text-purple-900"
+                              : "bg-gray-50 border-gray-200 text-gray-800";
+                    return (
+                      <div
+                        key={n.id}
+                        className={`p-3 rounded-lg border text-sm ${highlight}`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className="font-semibold text-xs">
+                            {n.authorName || n.authorEmail}
+                            <Badge variant="outline" className="text-[10px] ml-2 uppercase">
+                              {n.kind}
+                            </Badge>
+                          </span>
+                          <span className="text-[11px] opacity-75">
+                            {new Date(n.createdAt).toLocaleString()}
+                          </span>
+                        </div>
+                        <p className="text-xs leading-relaxed">{n.message}</p>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="space-y-2 border-t pt-3">
+                <Label className="text-xs font-semibold">Post Heads-Up Note</Label>
+                <div className="flex gap-2">
+                  <select
+                    value={newNoteKind}
+                    onChange={(e) =>
+                      setNewNoteKind(e.target.value as "heads-up" | "approver-note")
+                    }
+                    className="h-9 rounded-md border border-gray-300 bg-white px-2 text-xs"
+                  >
+                    <option value="heads-up">Heads-Up</option>
+                    <option value="approver-note">Approver Note</option>
+                  </select>
+                  <Textarea
+                    placeholder="Warn other approvers or the requester (even after approval)..."
+                    value={newNoteMessage}
+                    onChange={(e) => setNewNoteMessage(e.target.value)}
+                    rows={2}
+                    className="flex-1 text-sm"
+                  />
+                </div>
+                <div className="flex justify-end">
+                  <Button
+                    size="sm"
+                    className="bg-amber-600 hover:bg-amber-700 text-white"
+                    disabled={postingNote || !newNoteMessage.trim()}
+                    onClick={() => postReservationNote(selectedRequest.id)}
+                  >
+                    <Send className="w-3.5 h-3.5 mr-1.5" />
+                    {postingNote ? "Posting..." : "Post Heads-Up Note"}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

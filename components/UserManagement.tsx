@@ -1,6 +1,9 @@
+import { getRoleLabel } from "../lib/roleLabels";
+import { getUserManagementScope } from "../lib/accreditedOrgs";
+import { isSameDepartment } from "../lib/departmentUtils";
 import { fetchWithAuth } from "../lib/apiClient";
 import { PageHeader } from "./PageHeader";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -35,6 +38,9 @@ import {
   Eye,
   ChevronRight,
   AlertTriangle,
+  CheckCircle2,
+  Clock,
+  ShieldOff,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { User } from "../App";
@@ -203,9 +209,47 @@ const EMPTY_FORM = {
   password: "",
 };
 
-export function UserManagement({ currentUser: _ }: UserManagementProps) {
+function parseOrganizations(raw?: string | null): string[] {
+  if (!raw) return [];
+  const trimmed = raw.trim();
+  if (!trimmed) return [];
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (Array.isArray(parsed)) {
+      return parsed
+        .map((item) => {
+          if (typeof item === "string") return item.trim().toLowerCase();
+          if (item && typeof item === "object") {
+            return String(item.name || item.organization || item.org || "")
+              .trim()
+              .toLowerCase();
+          }
+          return "";
+        })
+        .filter(Boolean);
+    }
+  } catch {
+    // Fallback to comma-separated or single string
+  }
+  return trimmed
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function deptMatches(a?: string | null, b?: string | null): boolean {
+  if (isSameDepartment(a, b)) return true;
+  const la = (a || "").trim().toLowerCase();
+  const lb = (b || "").trim().toLowerCase();
+  if (!la || !lb) return false;
+  return la.includes(lb) || lb.includes(la);
+}
+
+export function UserManagement({ currentUser }: UserManagementProps) {
+  const scope = useMemo(() => getUserManagementScope(currentUser), [currentUser]);
   const [allUsers, setAllUsers] = useState<DBUser[]>([]);
   const [loading, setLoading] = useState(true);
+  const [listFilter, setListFilter] = useState<"all" | "pending">("all");
 
   // Category modal
   const [categoryModal, setCategoryModal] = useState<string | null>(null);
@@ -237,19 +281,68 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
     fetchUsers();
   }, []);
 
-  const recentUsers = [...allUsers]
-    .sort(
-      (a, b) =>
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-    )
-    .slice(0, 12);
+  const scopedUsers = useMemo(() => {
+    if (scope.mode === "global") return allUsers;
+    if (scope.mode === "department_students") {
+      const isSac = (currentUser.subtype || "").toLowerCase() === "sac";
+      return allUsers.filter((u) => {
+        if (u.role !== "student") return false;
+        if (isSac) return true;
+        return deptMatches(currentUser.department, u.department);
+      });
+    }
+    if (scope.mode === "org_students") {
+      const advisorOrgs = parseOrganizations(currentUser.organizations);
+      return allUsers.filter((u) => {
+        if (u.role !== "student") return false;
+        if (advisorOrgs.length > 0) {
+          const studentOrgs = parseOrganizations(u.organizations);
+          return studentOrgs.some((so) =>
+            advisorOrgs.some(
+              (ao) => so === ao || so.includes(ao) || ao.includes(so),
+            ),
+          );
+        }
+        return deptMatches(currentUser.department, u.department);
+      });
+    }
+    if (scope.mode === "unit_staff") {
+      return allUsers.filter(
+        (u) =>
+          u.role === "staff" &&
+          !!u.subtype &&
+          scope.allowedSubtypes.includes(u.subtype.toLowerCase()),
+      );
+    }
+    return [];
+  }, [allUsers, scope, currentUser.subtype, currentUser.department, currentUser.organizations]);
+
+  const pendingUsers = useMemo(
+    () => scopedUsers.filter((u) => u.isVerified === false),
+    [scopedUsers],
+  );
+
+  const displayedRecentUsers = useMemo(() => {
+    const base = listFilter === "pending" ? pendingUsers : scopedUsers;
+    return [...base]
+      .sort(
+        (a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      )
+      .slice(0, listFilter === "pending" ? 50 : 12);
+  }, [scopedUsers, pendingUsers, listFilter]);
 
   const countByRole = (role: string) =>
-    allUsers.filter((u) => u.role === role).length;
+    scopedUsers.filter((u) => u.role === role).length;
+
+  const modalBaseUsers = useMemo(() => {
+    if (categoryModal === "pending") return pendingUsers;
+    if (categoryModal === "all_scoped") return scopedUsers;
+    return scopedUsers.filter((u) => u.role === categoryModal);
+  }, [scopedUsers, pendingUsers, categoryModal]);
 
   // Category modal data
-  const categoryUsers = allUsers
-    .filter((u) => u.role === categoryModal)
+  const categoryUsers = modalBaseUsers
     .filter((u) => {
       const q = modalSearch.toLowerCase();
       return (
@@ -265,15 +358,50 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
 
   const uniqueDepts = [
     ...new Set(
-      allUsers
-        .filter((u) => u.role === categoryModal && u.department)
+      modalBaseUsers
+        .filter((u) => u.department)
         .map((u) => u.department!),
     ),
   ].sort();
 
+  const isStudentScope =
+    scope.mode === "department_students" || scope.mode === "org_students";
+  const isUnitStaffScope = scope.mode === "unit_staff";
+  const isRoleLocked = isStudentScope || isUnitStaffScope;
+
+  const availableSubtypes = useMemo(() => {
+    const list = SUBTYPE_MAP[formData.role] || [];
+    if (isUnitStaffScope && formData.role === "staff") {
+      return list.filter((s) => scope.allowedSubtypes.includes(s.value));
+    }
+    if (isStudentScope && formData.role === "student") {
+      return list.filter(
+        (s) =>
+          scope.allowedSubtypes.length === 0 ||
+          scope.allowedSubtypes.includes(s.value),
+      );
+    }
+    return list;
+  }, [formData.role, isUnitStaffScope, isStudentScope, scope.allowedSubtypes]);
+
   // Form handlers
   const openAdd = () => {
-    setFormData({ ...EMPTY_FORM });
+    if (isStudentScope) {
+      setFormData({
+        ...EMPTY_FORM,
+        role: "student",
+        department: currentUser.department || "",
+      });
+    } else if (isUnitStaffScope) {
+      setFormData({
+        ...EMPTY_FORM,
+        role: "staff",
+        department: currentUser.department || "",
+        subtype: scope.allowedSubtypes[0] || "",
+      });
+    } else {
+      setFormData({ ...EMPTY_FORM });
+    }
     setIsAddOpen(true);
   };
   const openEdit = (user: DBUser) => {
@@ -281,9 +409,9 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
     setFormData({
       name: user.name,
       email: user.email,
-      role: user.role,
+      role: isStudentScope ? "student" : isUnitStaffScope ? "staff" : user.role,
       subtype: user.subtype || "",
-      department: user.department || "",
+      department: user.department || (isRoleLocked ? currentUser.department || "" : ""),
       idNumber: user.idNumber || "",
       password: "",
     });
@@ -346,19 +474,23 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
     }
   };
 
-  const handleVerify = async (user: DBUser) => {
+  const handleSetVerification = async (user: DBUser, isVerified: boolean) => {
     try {
       const res = await fetchWithAuth("/api/users", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: user.id, isVerified: true }),
+        body: JSON.stringify({ id: user.id, isVerified }),
       });
       if (res.ok) {
-        toast.success(`${user.name} has been verified`);
+        toast.success(
+          isVerified
+            ? `${user.name} has been verified`
+            : `Verification revoked for ${user.name}`,
+        );
         fetchUsers();
       } else {
         const d = await res.json();
-        toast.error(d.error || "Failed to verify");
+        toast.error(d.error || "Failed to update verification");
       }
     } catch {
       toast.error("Network error");
@@ -404,17 +536,20 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] border font-medium ${getRoleBadgeColor(user.role || "")}`}
           >
             {getRoleIcon(user.role || "")}
-            {(user.role || "user").charAt(0).toUpperCase() +
-              (user.role || "user").slice(1)}
+            {user.role === "staff" || user.role === "admin" ? getRoleLabel(user) : (user.role || "user").charAt(0).toUpperCase() + (user.role || "user").slice(1)}
           </span>
           {user.subtype && (
             <span className="text-[10px] bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full border border-gray-200">
               {getSubtypeLabel(user.role || "", user.subtype) || user.subtype}
             </span>
           )}
-          {!user.isVerified && (
-            <span className="text-[10px] bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded-full border border-yellow-200 flex items-center gap-1 font-bold">
-              <AlertTriangle className="w-3 h-3" /> Pending Verification
+          {user.isVerified === false ? (
+            <span className="text-[10px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full border border-amber-200 inline-flex items-center gap-1 font-semibold">
+              <Clock className="w-3 h-3" /> Pending Verification
+            </span>
+          ) : (
+            <span className="text-[10px] bg-green-100 text-green-800 px-2 py-0.5 rounded-full border border-green-200 inline-flex items-center gap-1 font-semibold">
+              <CheckCircle2 className="w-3 h-3" /> Verified
             </span>
           )}
         </div>
@@ -435,15 +570,26 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
         )}
         {showActions && (
           <>
-            {!user.isVerified && (
+            {user.isVerified === false ? (
               <Button
                 variant="outline"
                 size="sm"
-                className="h-8 px-2 text-green-600 hover:text-green-700 hover:bg-green-50 border-green-200 text-xs font-semibold"
-                onClick={() => handleVerify(user)}
+                className="h-8 px-2.5 text-green-700 hover:text-green-800 hover:bg-green-50 border-green-200 text-xs font-semibold"
+                onClick={() => handleSetVerification(user, true)}
               >
-                Verify
+                <CheckCircle2 className="w-3.5 h-3.5 mr-1" /> Verify
               </Button>
+            ) : (
+              user.id !== currentUser.id && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 px-2.5 text-amber-700 hover:text-amber-800 hover:bg-amber-50 border-amber-200 text-xs font-semibold"
+                  onClick={() => handleSetVerification(user, false)}
+                >
+                  <ShieldOff className="w-3.5 h-3.5 mr-1" /> Revoke
+                </Button>
+              )
             )}
             <Button
               variant="ghost"
@@ -514,6 +660,7 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
               <Label>Role *</Label>
               <Select
                 value={formData.role}
+                disabled={isRoleLocked}
                 onValueChange={(v) =>
                   setFormData((p) => ({ ...p, role: v, subtype: "" }))
                 }
@@ -571,7 +718,7 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
                 />
               </div>
             )}
-            {SUBTYPE_MAP[formData.role] && (
+            {availableSubtypes.length > 0 && (
               <div className="col-span-2">
                 <Label>Subtype / Position</Label>
                 <Select
@@ -588,7 +735,7 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="_none">— None —</SelectItem>
-                    {SUBTYPE_MAP[formData.role].map((s) => (
+                    {availableSubtypes.map((s) => (
                       <SelectItem key={s.value} value={s.value}>
                         {s.label}
                       </SelectItem>
@@ -643,10 +790,14 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
           title={
             <span className="inline-flex items-center gap-2">
               <Users className="w-5 h-5 sm:w-6 sm:h-6 text-[#C41E3A] shrink-0" />
-              User Management
+              {scope.mode !== "global" ? scope.title : "User Management"}
             </span>
           }
-          subtitle={`${allUsers.length} total accounts · Click a category to view filtered list`}
+          subtitle={
+            scope.mode !== "global"
+              ? scope.description
+              : `${scopedUsers.length} total accounts · Click a category to view filtered list`
+          }
         />
         <Button onClick={openAdd} className="bg-[#C41E3A] hover:bg-[#A01830]">
           <Plus className="w-4 h-4 mr-2" /> Add User
@@ -654,91 +805,219 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
       </div>
 
       {/* Category Quick-Filter Buttons */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        {CATEGORY_BUTTONS.map((cat) => {
-          const Icon = cat.icon;
-          const count = countByRole(cat.role);
-          return (
-            <button
-              key={cat.role}
-              onClick={() => {
-                setCategoryModal(cat.role);
-                setModalSearch("");
-                setModalDeptFilter("all");
-              }}
-              className={`${cat.color} ${cat.textColor} rounded-xl p-4 flex flex-col items-center gap-2 transition-all shadow-sm hover:shadow-md active:scale-95`}
-            >
-              <Icon className="w-6 h-6" />
-              <span className="font-semibold text-sm">{cat.label}</span>
-              <span className="text-2xl font-bold">{count}</span>
-              <div className="flex items-center gap-1 text-xs opacity-80">
-                <Eye className="w-3 h-3" /> View all{" "}
-                <ChevronRight className="w-3 h-3" />
-              </div>
-            </button>
-          );
-        })}
+      <div
+        className={`grid gap-3 ${
+          scope.mode === "global"
+            ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-6"
+            : "grid-cols-1 sm:grid-cols-2"
+        }`}
+      >
+        {scope.mode === "global" ? (
+          CATEGORY_BUTTONS.map((cat) => {
+            const Icon = cat.icon;
+            const count = countByRole(cat.role);
+            return (
+              <button
+                key={cat.role}
+                onClick={() => {
+                  setCategoryModal(cat.role);
+                  setModalSearch("");
+                  setModalDeptFilter("all");
+                }}
+                className={`${cat.color} ${cat.textColor} rounded-xl p-4 flex flex-col items-center gap-2 transition-all shadow-sm hover:shadow-md active:scale-95`}
+              >
+                <Icon className="w-6 h-6" />
+                <span className="font-semibold text-sm">{cat.label}</span>
+                <span className="text-2xl font-bold">{count}</span>
+                <div className="flex items-center gap-1 text-xs opacity-80">
+                  <Eye className="w-3 h-3" /> View all{" "}
+                  <ChevronRight className="w-3 h-3" />
+                </div>
+              </button>
+            );
+          })
+        ) : (
+          <button
+            onClick={() => {
+              setCategoryModal("all_scoped");
+              setModalSearch("");
+              setModalDeptFilter("all");
+            }}
+            className={`${
+              isUnitStaffScope
+                ? "bg-orange-500 hover:bg-orange-600"
+                : "bg-green-500 hover:bg-green-600"
+            } text-white rounded-xl p-4 flex flex-col items-center gap-2 transition-all shadow-sm hover:shadow-md active:scale-95`}
+          >
+            {isUnitStaffScope ? (
+              <Briefcase className="w-6 h-6" />
+            ) : (
+              <UserCheck className="w-6 h-6" />
+            )}
+            <span className="font-semibold text-sm">
+              {isUnitStaffScope ? "Unit Staff" : "All Scoped"}
+            </span>
+            <span className="text-2xl font-bold">{scopedUsers.length}</span>
+            <div className="flex items-center gap-1 text-xs opacity-80">
+              <Eye className="w-3 h-3" /> View all{" "}
+              <ChevronRight className="w-3 h-3" />
+            </div>
+          </button>
+        )}
+
+        {/* Pending Verification Queue Button */}
+        <button
+          onClick={() => {
+            setCategoryModal("pending");
+            setModalSearch("");
+            setModalDeptFilter("all");
+          }}
+          className="bg-amber-500 hover:bg-amber-600 text-white rounded-xl p-4 flex flex-col items-center gap-2 transition-all shadow-sm hover:shadow-md active:scale-95"
+        >
+          <Clock className="w-6 h-6" />
+          <span className="font-semibold text-sm">Pending Verification</span>
+          <span className="text-2xl font-bold">{pendingUsers.length}</span>
+          <div className="flex items-center gap-1 text-xs opacity-80">
+            <Eye className="w-3 h-3" /> Review queue{" "}
+            <ChevronRight className="w-3 h-3" />
+          </div>
+        </button>
       </div>
 
       {/* Summary Stats Row */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Card className="border-gray-100">
-          <CardContent className="pt-4 pb-4">
-            <p className="text-xs text-gray-500 uppercase tracking-wider">
-              Total Users
-            </p>
-            <p className="text-3xl font-bold text-gray-900 mt-1">
-              {allUsers.length}
-            </p>
-          </CardContent>
-        </Card>
-        <Card className="border-gray-100">
-          <CardContent className="pt-4 pb-4">
-            <p className="text-xs text-gray-500 uppercase tracking-wider">
-              Admin Staff
-            </p>
-            <p className="text-3xl font-bold text-purple-600 mt-1">
-              {countByRole("admin")}
-            </p>
-          </CardContent>
-        </Card>
-        <Card className="border-gray-100">
-          <CardContent className="pt-4 pb-4">
-            <p className="text-xs text-gray-500 uppercase tracking-wider">
-              Campus Staff
-            </p>
-            <p className="text-3xl font-bold text-orange-500 mt-1">
-              {countByRole("staff")}
-            </p>
-          </CardContent>
-        </Card>
-        <Card className="border-gray-100">
-          <CardContent className="pt-4 pb-4">
-            <p className="text-xs text-gray-500 uppercase tracking-wider">
-              Students
-            </p>
-            <p className="text-3xl font-bold text-green-600 mt-1">
-              {countByRole("student")}
-            </p>
-          </CardContent>
-        </Card>
-      </div>
+      {scope.mode === "global" ? (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <Card className="border-gray-100">
+            <CardContent className="pt-4 pb-4">
+              <p className="text-xs text-gray-500 uppercase tracking-wider">
+                Total Users
+              </p>
+              <p className="text-3xl font-bold text-gray-900 mt-1">
+                {scopedUsers.length}
+              </p>
+            </CardContent>
+          </Card>
+          <Card className="border-gray-100">
+            <CardContent className="pt-4 pb-4">
+              <p className="text-xs text-gray-500 uppercase tracking-wider">
+                Admin Staff
+              </p>
+              <p className="text-3xl font-bold text-purple-600 mt-1">
+                {countByRole("admin")}
+              </p>
+            </CardContent>
+          </Card>
+          <Card className="border-gray-100">
+            <CardContent className="pt-4 pb-4">
+              <p className="text-xs text-gray-500 uppercase tracking-wider">
+                Campus Staff
+              </p>
+              <p className="text-3xl font-bold text-orange-500 mt-1">
+                {countByRole("staff")}
+              </p>
+            </CardContent>
+          </Card>
+          <Card className="border-gray-100">
+            <CardContent className="pt-4 pb-4">
+              <p className="text-xs text-gray-500 uppercase tracking-wider">
+                Students
+              </p>
+              <p className="text-3xl font-bold text-green-600 mt-1">
+                {countByRole("student")}
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <Card className="border-gray-100">
+            <CardContent className="pt-4 pb-4">
+              <p className="text-xs text-gray-500 uppercase tracking-wider">
+                {isUnitStaffScope ? "Unit Staff" : "Scoped Accounts"}
+              </p>
+              <p className="text-3xl font-bold text-gray-900 mt-1">
+                {scopedUsers.length}
+              </p>
+            </CardContent>
+          </Card>
+          <Card className="border-gray-100">
+            <CardContent className="pt-4 pb-4">
+              <p className="text-xs text-gray-500 uppercase tracking-wider">
+                Verified
+              </p>
+              <p className="text-3xl font-bold text-green-600 mt-1">
+                {scopedUsers.length - pendingUsers.length}
+              </p>
+            </CardContent>
+          </Card>
+          <Card className="border-gray-100">
+            <CardContent className="pt-4 pb-4">
+              <p className="text-xs text-gray-500 uppercase tracking-wider">
+                Pending Verification
+              </p>
+              <p className="text-3xl font-bold text-amber-600 mt-1">
+                {pendingUsers.length}
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
-      {/* Recent Users */}
+      {/* Recent / Pending Users */}
       <Card className="border-gray-100">
-        <CardHeader className="pb-3">
+        <CardHeader className="pb-3 flex flex-row items-center justify-between flex-wrap gap-2">
           <CardTitle className="text-base text-gray-800 flex items-center gap-2">
-            <Users className="w-4 h-4 text-[#C41E3A]" /> Recently Added Users
+            {listFilter === "pending" ? (
+              <>
+                <Clock className="w-4 h-4 text-amber-600" /> Pending Verification Queue
+              </>
+            ) : (
+              <>
+                <Users className="w-4 h-4 text-[#C41E3A]" />{" "}
+                {scope.mode === "global" ? "Recently Added Users" : "Scoped Accounts"}
+              </>
+            )}
           </CardTitle>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant={listFilter === "all" ? "default" : "outline"}
+              className={
+                listFilter === "all"
+                  ? "h-8 bg-[#C41E3A] hover:bg-[#A01830] text-xs"
+                  : "h-8 text-xs"
+              }
+              onClick={() => setListFilter("all")}
+            >
+              All ({scopedUsers.length})
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={listFilter === "pending" ? "default" : "outline"}
+              className={
+                listFilter === "pending"
+                  ? "h-8 bg-amber-600 hover:bg-amber-700 text-xs"
+                  : "h-8 text-xs border-amber-200 text-amber-700 hover:bg-amber-50"
+              }
+              onClick={() => setListFilter("pending")}
+            >
+              <AlertTriangle className="w-3.5 h-3.5 mr-1" />
+              Pending Verification ({pendingUsers.length})
+            </Button>
+          </div>
         </CardHeader>
         <CardContent>
-          {recentUsers.length === 0 ? (
+          {displayedRecentUsers.length === 0 ? (
             <div className="text-center py-8 text-gray-400">
-              No users yet. Click "Add User" to get started.
+              {listFilter === "pending"
+                ? "No accounts pending verification in your scope."
+                : 'No users yet. Click "Add User" to get started.'}
             </div>
           ) : (
             <div className="space-y-2">
-              {recentUsers.map((u) => (
+              {displayedRecentUsers.map((u) => (
                 <UserRow key={u.id} user={u} />
               ))}
             </div>
@@ -756,7 +1035,36 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
         <DialogContent className="max-w-3xl max-h-[85vh] overflow-hidden flex flex-col">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              {categoryModal &&
+              {categoryModal === "pending" ? (
+                <>
+                  <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-amber-500 text-white">
+                    <Clock className="w-4 h-4" />
+                  </span>
+                  Pending Verification Queue
+                  <Badge className="ml-2 bg-amber-100 text-amber-800 border border-amber-200">
+                    {categoryUsers.length} shown
+                  </Badge>
+                </>
+              ) : categoryModal === "all_scoped" ? (
+                <>
+                  <span
+                    className={`inline-flex items-center justify-center w-8 h-8 rounded-lg ${
+                      isUnitStaffScope ? "bg-orange-500" : "bg-green-500"
+                    } text-white`}
+                  >
+                    {isUnitStaffScope ? (
+                      <Briefcase className="w-4 h-4" />
+                    ) : (
+                      <UserCheck className="w-4 h-4" />
+                    )}
+                  </span>
+                  {isUnitStaffScope ? "Unit Staff Directory" : "Scoped Students Directory"}
+                  <Badge className="ml-2 bg-gray-100 text-gray-700 border border-gray-200">
+                    {categoryUsers.length} shown
+                  </Badge>
+                </>
+              ) : (
+                categoryModal &&
                 (() => {
                   const cat = CATEGORY_BUTTONS.find(
                     (c) => c.role === categoryModal,
@@ -776,7 +1084,8 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
                       </Badge>
                     </>
                   );
-                })()}
+                })()
+              )}
             </DialogTitle>
           </DialogHeader>
 
@@ -817,7 +1126,13 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
               <div className="text-center py-12 text-gray-400 flex flex-col items-center gap-2">
                 <Users className="w-10 h-10 opacity-30" />
                 <p>
-                  No {categoryModal}s found
+                  No{" "}
+                  {categoryModal === "pending"
+                    ? "pending accounts"
+                    : categoryModal === "all_scoped"
+                      ? "scoped accounts"
+                      : `${categoryModal}s`}{" "}
+                  found
                   {modalSearch ? ` matching "${modalSearch}"` : ""}.
                 </p>
               </div>
@@ -829,9 +1144,12 @@ export function UserManagement({ currentUser: _ }: UserManagementProps) {
           {/* Footer */}
           <div className="flex items-center justify-between pt-2 border-t border-gray-100">
             <p className="text-xs text-gray-400">
-              {categoryUsers.length} of{" "}
-              {allUsers.filter((u) => u.role === categoryModal).length}{" "}
-              {categoryModal}s
+              {categoryUsers.length} of {modalBaseUsers.length}{" "}
+              {categoryModal === "pending"
+                ? "pending"
+                : categoryModal === "all_scoped"
+                  ? "scoped"
+                  : `${categoryModal}s`}
             </p>
             <Button
               variant="outline"

@@ -1,3 +1,5 @@
+import { getRoleLabel } from "../lib/roleLabels";
+import { canManageUsers } from "../lib/accreditedOrgs";
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Menu, Home, FileText, Calendar, CheckSquare, BarChart3, Users, LogOut, Ban, ClipboardList, BookOpen, UserCircle, DollarSign, Package, ChevronLeft, ChevronRight, LayoutDashboard, UserCheck, Building2, KeyRound, ShieldAlert } from 'lucide-react';
@@ -66,7 +68,7 @@ export function Layout({
     { id: 'resource-calendar',   label: 'Resource Tracking',     icon: Calendar,       roles: ['admin', 'staff'] },
     { id: 'blocking',            label: 'Block Dates',           icon: Ban,            roles: ['admin'] },
     { id: 'reports',             label: 'Reports',               icon: BarChart3,      roles: ['admin'] },
-    { id: 'users',               label: 'User Management',       icon: Users,          roles: ['admin'] },
+    { id: 'users',               label: 'Account Management',    icon: Users,          roles: ['admin', 'faculty', 'staff'] },
     { id: 'adviser-queue',      label: 'Adviser Queue',         icon: UserCheck,      roles: ['faculty'] },
     { id: 'profile',             label: 'Profile',               icon: UserCircle,     roles: ['student', 'faculty', 'staff', 'admin', 'guest'] },
   ];
@@ -99,13 +101,14 @@ export function Layout({
       }
       // ── TECHNICAL STAFF ─────────────────────────────────────────────────
       if (sub === 'technical') {
-        return ['dashboard', 'calendar', 'equipment', 'resource-calendar', 'profile'].includes(item.id);
+        return ['dashboard', 'calendar', 'equipment', 'resource-calendar', 'users', 'profile'].includes(item.id);
       }
       // ── ICT HEAD (Resource Manager & Approver for ICT) ──────────────────
       if (sub === 'ict_head') {
-        return ['dashboard', 'calendar', 'approvals', 'endorsements', 'equipment', 'resource-calendar', 'profile'].includes(item.id);
+        return ['dashboard', 'calendar', 'approvals', 'endorsements', 'equipment', 'resource-calendar', 'users', 'profile'].includes(item.id);
       }
       // ── SUPPORT ONLY (janitorial, security, etc.) ───────────────────────
+      if (canManageUsers(currentUser)) return ['dashboard', 'calendar', 'users', 'profile'].includes(item.id);
       return ['dashboard', 'calendar', 'profile'].includes(item.id);
     }
 
@@ -126,9 +129,10 @@ export function Layout({
     if (currentUser.role === 'faculty') {
       if (currentUser.subtype === 'advisor') {
         // Advisors can submit requests + track, calendar, adviser queue, profile
-        return ['dashboard', 'request', 'tracking', 'calendar', 'adviser-queue', 'profile'].includes(item.id);
+        return ['dashboard', 'request', 'tracking', 'calendar', 'adviser-queue', 'users', 'profile'].includes(item.id);
       }
       // Other faculty (deans, sac, coordinators) see approvals & endorsements
+      if (item.id === 'users') return canManageUsers(currentUser);
       return item.roles.includes(currentUser.role) && item.id !== 'adviser-queue';
     }
 
@@ -244,7 +248,7 @@ export function Layout({
             <div className="text-right hidden sm:block border-l border-[#2a2426] pl-4">
               <p className="text-sm font-medium text-white">{currentUser.name}</p>
               <p className="text-xs text-rose-500 font-semibold uppercase tracking-wider">
-                {currentUser.isEndorsed ? `Endorsed by ${currentUser.endorsedByName}` : currentUser.role}
+                {currentUser.isEndorsed ? `Endorsed by ${currentUser.endorsedByName}` : getRoleLabel(currentUser)}
               </p>
               {currentUser.approverId && (
                 <p className="text-[10px] text-gray-500 font-mono mt-1">{currentUser.approverId}</p>

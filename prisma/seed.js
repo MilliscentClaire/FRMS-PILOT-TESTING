@@ -52,6 +52,11 @@ async function main() {
   await prisma.user.create({ data: { email: 'dean.nur@unc.edu.ph', name: 'Dr. Clara Perez', role: 'faculty', subtype: 'dean', department: 'College of Nursing', passwordHash: hFaculty }});
   await prisma.user.create({ data: { email: 'dean.cje@unc.edu.ph', name: 'Dr. Antonio Luna', role: 'faculty', subtype: 'dean', department: 'College of Criminal Justice Education', passwordHash: hFaculty }});
   await prisma.user.create({ data: { email: 'dean.edu@unc.edu.ph', name: 'Dr. Jose Rizal', role: 'faculty', subtype: 'dean', department: 'College of Education', passwordHash: hFaculty }});
+  await prisma.user.create({ data: { email: 'dean.law@unc.edu.ph', name: 'Atty. Roberto Mendoza', role: 'faculty', subtype: 'dean', department: 'School of Law', passwordHash: hFaculty }});
+  await prisma.user.create({ data: { email: 'dean.ssns@unc.edu.ph', name: 'Dr. Lorna Villanueva', role: 'faculty', subtype: 'dean', department: 'School of Social and Natural Sciences (SSNS)', passwordHash: hFaculty }});
+  await prisma.user.create({ data: { email: 'dean.jhs@unc.edu.ph', name: 'Mr. Carlos Mendoza', role: 'faculty', subtype: 'dean', department: 'Junior High School', passwordHash: hFaculty }});
+  await prisma.user.create({ data: { email: 'dean.shs@unc.edu.ph', name: 'Ms. Teresa Aquino', role: 'faculty', subtype: 'dean', department: 'Senior High School', passwordHash: hFaculty }});
+  await prisma.user.create({ data: { email: 'nstp.coordinator@unc.edu.ph', name: 'NSTP Coordinator', role: 'faculty', subtype: 'coordinator', department: 'NSTP Office', passwordHash: hFaculty }});
 
   // 3. Faculty — SAC / Dean of Student Affairs (Stage 2 approver)
   await prisma.user.create({ data: {
@@ -79,7 +84,7 @@ async function main() {
 
   // 7. Admin — VP for Administration & Auxiliary Services (Stage 5 / Final approver)
   await prisma.user.create({ data: {
-    email: 'admin.vp@unc.edu.ph', name: 'Engr. Leon B. Palmiero IV',
+    email: 'admin.vp@unc.edu.ph', name: 'Engr. Leon B. Palmiano IV',
     role: 'admin', subtype: 'vp_administration', department: 'Office of the VP for Administration & Auxiliary Services', passwordHash: hAdmin,
   }});
 
@@ -162,13 +167,40 @@ async function main() {
   await prisma.user.create({ data: { email: 'student.jhs@unc.edu.ph',  name: 'JHS Student',       role: 'student', subtype: '7-10th_grade',  department: 'Junior High School', passwordHash: hStudent }});
   await prisma.user.create({ data: { email: 'student.shs@unc.edu.ph',  name: 'SHS Student',       role: 'student', subtype: '11-12th_grade', department: 'Senior High School', passwordHash: hStudent }});
 
-  // 22. Dummy Advisor Faculty (notification-only — confirms attendance for student activity)
+  // 22. Organization Advisers & Pending Verification Student Officer Placeholders
   await prisma.user.create({ data: {
     email: 'faculty.advisor@unc.edu.ph', name: 'Ms. Luisa M. Bautista',
-    role: 'faculty', subtype: 'advisor', department: 'School of Computer and Information Sciences (SCIS)', passwordHash: hFaculty,
+    role: 'faculty', subtype: 'advisor', department: 'School of Computer and Information Sciences (SCIS)',
+    organizations: JSON.stringify(['Association of Computer Studies Students (ACSS)']),
+    passwordHash: hFaculty,
+  }});
+  await prisma.user.create({ data: {
+    email: 'adviser.glee@unc.edu.ph', name: 'Prof. Elena Villanueva',
+    role: 'faculty', subtype: 'advisor', department: 'Office of Student Affairs',
+    organizations: JSON.stringify(['UNC Glee Club']),
+    passwordHash: hFaculty,
+  }});
+  await prisma.user.create({ data: {
+    email: 'adviser.usg@unc.edu.ph', name: 'Dr. Maria Santos',
+    role: 'faculty', subtype: 'advisor', department: 'Office of Student Affairs',
+    organizations: JSON.stringify(['University Student Government (USG)']),
+    passwordHash: hFaculty,
+  }});
+  await prisma.user.create({ data: {
+    email: 'staff.amsco@unc.edu.ph', name: 'AMSCO Representative',
+    role: 'staff', subtype: 'head_of_staff', department: 'AMSCO Office',
+    passwordHash: hStaff,
+  }});
+  await prisma.user.create({ data: {
+    email: 'pending.officer@unc.edu.ph', name: 'Andrea Mae Torres',
+    role: 'student', subtype: 'college', department: 'School of Computer and Information Sciences (SCIS)',
+    idNumber: '24-00891',
+    organizations: JSON.stringify(['Association of Computer Studies Students (ACSS) (President)']),
+    isVerified: false,
+    passwordHash: hStudent,
   }});
 
-  console.log('✅ Users seeded (22 accounts)');
+  console.log('✅ Users seeded (all department deans, unit heads, advisers & pending org officer placeholder)');
 
   // ─── FACILITIES ────────────────────────────────────────────
   const facilitiesData = [
