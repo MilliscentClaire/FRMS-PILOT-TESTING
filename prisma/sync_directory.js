@@ -1,0 +1,159 @@
+// Idempotent, NON-destructive import of real directory data into freas_db.
+//
+//   node prisma/sync_directory.js
+//
+//  1. Interviewed staff (names confirmed in the stakeholder interviews) -> renamed / added accounts.
+//  2. OSA 2026-2027 Directory of Student Organizations -> one ADVISER account + one PRESIDENT
+//     (or Chairperson / Editor-in-Chief) account per organization, each with dummy passwords.
+//  3. Each organization's roster is seeded with its president (rosters are edited by the adviser).
+//
+// Never deletes users / reservations. Existing accounts are only updated where noted.
+// Dummy passwords (demo only): advisers = faculty123, presidents = student123, staff = staff123.
+
+import { pathToFileURL } from 'node:url';
+import bcrypt from 'bcryptjs';
+import {
+  ACCREDITED_ORGANIZATIONS_DATA,
+  OSA_ADVISER_FALLBACK,
+} from '../lib/accreditedOrgsData.js';
+import { parseOrganizationNames } from '../lib/rosterScopes.js';
+
+const ICT_OFFICE = 'Information and Communications Technology Office';
+
+// Names come from the interviews. Emails are role-based DUMMY addresses (real personal addresses
+// were not provided, except the CFO's, which the workflow engine cannot use as a login yet).
+export const STAFF_RENAMES = [
+  { email: 'ict.head@unc.edu.ph', name: 'Irvin Villanueva' }, // ICT Director
+  { email: 'staff.electrician@unc.edu.ph', name: 'Herbert Odiamar' }, // Head Electric Technician (aircon)
+  { email: 'staff.generator@unc.edu.ph', name: 'Romelo Corre' }, // Generator Operator - main staff
+  { email: 'coordinator.sa@unc.edu.ph', name: 'Geo-Nell E. Rivera' }, // Director of Student Affairs
+];
+
+export const STAFF_ACCOUNTS = [
+  { email: 'accounting.staff@unc.edu.ph', name: 'Rey Mark Santiago', subtype: 'accounting_staff', department: 'Accounting Office' },
+  { email: 'ict.techservices@unc.edu.ph', name: 'Victor Sabroso', subtype: 'ict_tech_head', department: 'ICT Tech Services' },
+  { email: 'ict.supervisor@unc.edu.ph', name: 'Sandee Flores', subtype: 'ict_supervisor', department: ICT_OFFICE },
+  { email: 'lab.custodian@unc.edu.ph', name: 'Casey', subtype: 'lab_custodian', department: 'Computer Laboratory' },
+];
+
+export async function syncDirectory(prisma, log = console.log) {
+  const hStaff = await bcrypt.hash('staff123', 10);
+  const hFaculty = await bcrypt.hash('faculty123', 10);
+  const hStudent = await bcrypt.hash('student123', 10);
+  const stats = { renamed: 0, staffAdded: 0, advisersAdded: 0, advisersUpdated: 0, presidentsAdded: 0, presidentsUpdated: 0, rosterAdded: 0, skipped: [] };
+
+  // 1. Interviewed staff
+  for (const r of STAFF_RENAMES) {
+    const res = await prisma.user.updateMany({ where: { email: r.email, NOT: { name: r.name } }, data: { name: r.name } });
+    stats.renamed += res.count;
+  }
+  for (const s of STAFF_ACCOUNTS) {
+    const existing = await prisma.user.findUnique({ where: { email: s.email } });
+    if (existing) continue;
+    await prisma.user.create({ data: { ...s, role: 'staff', passwordHash: hStaff, isVerified: true } });
+    stats.staffAdded += 1;
+  }
+  await prisma.staffCapacity
+    .updateMany({ where: { role: 'ict_technician' }, data: { updatedBy: 'Irvin Villanueva', note: 'Managed by the ICT Office (ICT Director: Irvin Villanueva)' } })
+    .catch(() => {});
+
+  // 2. Organizations -> adviser + president accounts (grouped by email, in case one person covers several orgs)
+  const advisers = new Map();
+  const presidents = new Map();
+  for (const org of ACCREDITED_ORGANIZATIONS_DATA) {
+    if (org.adviserListed) {
+      const key = org.adviserEmail;
+      const entry = advisers.get(key) || { name: org.adviserName, email: key, department: org.department, orgs: [] };
+      entry.orgs.push(org.name);
+      advisers.set(key, entry);
+    }
+    const pkey = org.presidentEmail;
+    const pentry = presidents.get(pkey) || { name: org.presidentName, email: pkey, department: org.department, orgs: [] };
+    pentry.orgs.push(`${org.name} (${org.presidentTitle})`);
+    presidents.set(pkey, pentry);
+  }
+
+  for (const a of advisers.values()) {
+    const existing = await prisma.user.findUnique({ where: { email: a.email } });
+    if (!existing) {
+      await prisma.user.create({
+        data: {
+          email: a.email, name: a.name, role: 'faculty', subtype: 'advisor', department: a.department,
+          organizations: JSON.stringify(a.orgs), passwordHash: hFaculty, isVerified: true,
+        },
+      });
+      stats.advisersAdded += 1;
+    } else if (existing.role === 'faculty' && existing.subtype === 'advisor') {
+      const merged = [...new Set([...parseOrganizationNames(existing.organizations), ...a.orgs])];
+      await prisma.user.update({ where: { id: existing.id }, data: { organizations: JSON.stringify(merged) } });
+      stats.advisersUpdated += 1;
+    } else {
+      stats.skipped.push(`${a.email} already exists as ${existing.role}/${existing.subtype || '-'}`);
+    }
+  }
+
+  for (const p of presidents.values()) {
+    const existing = await prisma.user.findUnique({ where: { email: p.email } });
+    if (!existing) {
+      await prisma.user.create({
+        data: {
+          email: p.email, name: p.name, role: 'student', subtype: 'college', department: p.department,
+          organizations: JSON.stringify(p.orgs), passwordHash: hStudent, isVerified: true,
+        },
+      });
+      stats.presidentsAdded += 1;
+    } else if (existing.role === 'student') {
+      const merged = [...new Set([...(safeParse(existing.organizations)), ...p.orgs])];
+      await prisma.user.update({ where: { id: existing.id }, data: { organizations: JSON.stringify(merged) } });
+      stats.presidentsUpdated += 1;
+    } else {
+      stats.skipped.push(`${p.email} already exists as ${existing.role}/${existing.subtype || '-'}`);
+    }
+  }
+
+  // 3. Seed each organization's roster with its head
+  for (const org of ACCREDITED_ORGANIZATIONS_DATA) {
+    const exists = await prisma.rosterMember.findFirst({ where: { scopeName: org.name, email: org.presidentEmail } });
+    if (exists) continue;
+    await prisma.rosterMember.create({
+      data: {
+        scopeType: 'org', scopeName: org.name, fullName: org.presidentName, position: org.presidentTitle,
+        email: org.presidentEmail, notes: 'Imported from the OSA 2026-2027 directory.',
+        addedByName: 'OSA Directory Import',
+      },
+    });
+    stats.rosterAdded += 1;
+  }
+
+  log(`Staff renamed (interview names): ${stats.renamed}`);
+  log(`Staff accounts added: ${stats.staffAdded}`);
+  log(`Adviser accounts added: ${stats.advisersAdded} (merged into existing: ${stats.advisersUpdated})`);
+  log(`President/head accounts added: ${stats.presidentsAdded} (merged into existing: ${stats.presidentsUpdated})`);
+  log(`Roster rows added: ${stats.rosterAdded}`);
+  log(`Orgs without a listed adviser (OSA Director = ${OSA_ADVISER_FALLBACK.name}): ${ACCREDITED_ORGANIZATIONS_DATA.filter((o) => !o.adviserListed).length}`);
+  if (stats.skipped.length) log('Skipped:\n  ' + stats.skipped.join('\n  '));
+  return stats;
+}
+
+function safeParse(raw) {
+  try {
+    const v = JSON.parse(raw || '[]');
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+
+// Run directly: node prisma/sync_directory.js
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { PrismaClient } = await import('@prisma/client');
+  const prisma = new PrismaClient();
+  try {
+    await syncDirectory(prisma);
+  } catch (e) {
+    console.error('Directory sync failed:', e);
+    process.exitCode = 1;
+  } finally {
+    await prisma.$disconnect();
+  }
+}

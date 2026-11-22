@@ -85,7 +85,7 @@ export function Layout({
     if (currentUser.role === 'staff') {
       // ── SAFETY OFFICER (Stage 1 Approver) ──────────────────────────────
       if (sub === 'safety_officer') {
-        return ['dashboard', 'calendar', 'approvals', 'endorsements', 'profile'].includes(item.id);
+        return ['dashboard', 'calendar', 'approvals', 'endorsements', 'users', 'profile'].includes(item.id);
       }
       // ── VENUE COORDINATOR (Stage 3 Approver) ────────────────────────────
       if (sub === 'venue_coordinator') {
@@ -93,18 +93,18 @@ export function Layout({
       }
       // ── SPORTS DEVELOPMENT OFFICE (Sports Palace Approver) ──────────────
       if (sub === 'sports_development_office') {
-        return ['dashboard', 'calendar', 'approvals', 'endorsements', 'profile'].includes(item.id);
+        return ['dashboard', 'calendar', 'approvals', 'endorsements', 'users', 'profile'].includes(item.id);
       }
-      // ── ACCOUNTANT (Guest payment verifier) ─────────────────────────────
-      if (sub === 'accountant') {
-        return ['dashboard', 'payments', 'calendar', 'approvals', 'profile'].includes(item.id);
+      // ── ACCOUNTANT / CFO & ACCOUNTING STAFF ─────────────────────────────
+      if (sub === 'accountant' || sub === 'accounting_staff') {
+        return ['dashboard', 'payments', 'calendar', 'approvals', 'endorsements', 'users', 'profile'].includes(item.id);
       }
       // ── TECHNICAL STAFF ─────────────────────────────────────────────────
       if (sub === 'technical') {
         return ['dashboard', 'calendar', 'equipment', 'resource-calendar', 'users', 'profile'].includes(item.id);
       }
-      // ── ICT HEAD (Resource Manager & Approver for ICT) ──────────────────
-      if (sub === 'ict_head') {
+      // ── ICT OFFICE (Director, Tech Services Head, Supervisor, Lab Custodian)
+      if (['ict_head', 'ict_tech_head', 'ict_supervisor', 'lab_custodian'].includes(sub)) {
         return ['dashboard', 'calendar', 'approvals', 'endorsements', 'equipment', 'resource-calendar', 'users', 'profile'].includes(item.id);
       }
       // ── SUPPORT ONLY (janitorial, security, etc.) ───────────────────────

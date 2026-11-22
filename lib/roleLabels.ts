@@ -1,14 +1,18 @@
-﻿export interface RoleLabelUser {
+export interface RoleLabelUser {
   role?: string;
   subtype?: string | null;
   department?: string | null;
 }
 
 const STAFF_LABELS: Record<string, string> = {
-  ict_head: "ICT OFFICE HEAD",
+  ict_head: "ICT DIRECTOR",
+  ict_tech_head: "HEAD OF ICT TECH SERVICES",
+  ict_supervisor: "ICT SUPERVISOR (NETWORK & COMMUNICATIONS)",
+  lab_custodian: "LABORATORY CUSTODIAN",
   safety_officer: "SAFETY / SECURITY OFFICER",
   venue_coordinator: "VENUE COORDINATOR",
-  accountant: "UNIVERSITY ACCOUNTANT",
+  accountant: "CHIEF FINANCIAL OFFICER",
+  accounting_staff: "ACCOUNTING OFFICE STAFF",
   sports_development_office: "SPORTS DEVELOPMENT OFFICE",
   janitorial: "JANITORIAL HEAD",
   security: "SECURITY HEAD",
@@ -46,7 +50,7 @@ export function getRoleLabel(user?: RoleLabelUser | null): string {
       return subtype ? humanize(subtype) : "ADMINISTRATOR";
     case "faculty":
       if (subtype === "advisor") return "ORGANIZATION ADVISER";
-      if (subtype === "sac") return "STUDENT AFFAIRS COORDINATOR";
+      if (subtype === "sac") return "DIRECTOR OF STUDENT AFFAIRS";
       if (subtype === "regular") return "FACULTY MEMBER";
       return "DEAN / DEPARTMENT HEAD";
     case "student":

@@ -257,3 +257,25 @@ model StaffCapacity {
   updatedBy   String?
   updatedAt   DateTime @updatedAt
 }
+
+// Member roster ("sub-profile" management): each adviser / dean / unit head keeps the list of
+// members under their own organization, department or unit (names, roles, details for liability).
+// GBMO / VPAA / OSA can view all rosters but cannot edit them.
+model RosterMember {
+  id           String   @id @default(uuid())
+  scopeType    String   // 'org' | 'department' | 'unit'
+  scopeName    String   // organization name, department, or unit the member belongs to
+  fullName     String
+  position     String   // e.g. President, Treasurer, Janitor, Electrician
+  email        String?
+  idNumber     String?
+  contactNo    String?
+  notes        String?  @db.Text
+  isActive     Boolean  @default(true)
+  addedByName  String?
+  addedByEmail String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([scopeName])
+}

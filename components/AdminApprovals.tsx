@@ -636,9 +636,9 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
       case "final-admin":
         return " Final Approval (Initial)";
       case "accountant":
-        return " Chief Financial Officer (Records Initial Receipt)";
+        return " Chief Financial Officer (Billing & Invoice Generation)";
       case "accountant-revalidation":
-        return " Financial Officer Re-Validation";
+        return " Chief Financial Officer Re-Validation";
       case "client-receipt-submission":
         return " Client Receipt Submission";
       case "final-admin-final":
@@ -1301,7 +1301,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
           isVPAdmin
             ? "️ VP for Administration — you approve Stage 2 (VP Admin) and Stage 7 (Final Confirmation) requests"
             : isAccountantStaff
-              ? " Accountant — you verify payments and approve the payment verification stage"
+              ? " Chief Financial Officer — you verify payments and approve the payment verification stage"
               : " GBMO — you approve the initial final stage of all facility requests"
         }
       />
@@ -1534,7 +1534,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                       </div>
                     ) : (
                       <p className="text-xs text-indigo-700">
-                        Track B (Accountant) runs in parallel and will issue the invoice.
+                        Track B (Chief Financial Officer) runs in parallel and will issue the invoice.
                       </p>
                     )}
                   </div>
@@ -1776,7 +1776,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                     {isLocked && (
                       <div className="p-3 bg-red-50 border border-red-300 rounded-lg text-sm text-red-800 space-y-1">
                         <p>
-                          <strong>Cannot approve yet.</strong> All Track A (including GBMO) and Track B (Accountant, Client Receipt, Accountant Re-Validation) stages must be approved first.
+                          <strong>Cannot approve yet.</strong> All Track A (including GBMO) and Track B (Chief Financial Officer, Client Receipt, CFO Re-Validation) stages must be approved first.
                         </p>
                         {blockingStages.length > 0 && (
                           <p className="text-xs text-red-700">
@@ -1858,8 +1858,8 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                         >
                           Stage 6 Status:{" "}
                           {revalidationStage?.status === "approved"
-                            ? " Accountant Confirmed Match"
-                            : " Pending Accountant Re-Validation"}
+                            ? " Chief Financial Officer Confirmed Match"
+                            : " Pending CFO Re-Validation"}
                         </p>
                       </div>
                     )}

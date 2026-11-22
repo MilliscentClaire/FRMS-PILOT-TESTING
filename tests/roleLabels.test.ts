@@ -1,12 +1,17 @@
-﻿import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { getRoleLabel } from '../lib/roleLabels';
 
 describe('getRoleLabel', () => {
   const cases: [any, string][] = [
-    [{ role: 'staff', subtype: 'ict_head' }, 'ICT OFFICE HEAD'],
+    [{ role: 'staff', subtype: 'ict_head' }, 'ICT DIRECTOR'],
+    [{ role: 'staff', subtype: 'ict_tech_head' }, 'HEAD OF ICT TECH SERVICES'],
+    [{ role: 'staff', subtype: 'ict_supervisor' }, 'ICT SUPERVISOR (NETWORK & COMMUNICATIONS)'],
+    [{ role: 'staff', subtype: 'lab_custodian' }, 'LABORATORY CUSTODIAN'],
     [{ role: 'staff', subtype: 'safety_officer' }, 'SAFETY / SECURITY OFFICER'],
     [{ role: 'staff', subtype: 'venue_coordinator' }, 'VENUE COORDINATOR'],
-    [{ role: 'staff', subtype: 'accountant' }, 'UNIVERSITY ACCOUNTANT'],
+    [{ role: 'staff', subtype: 'accountant' }, 'CHIEF FINANCIAL OFFICER'],
+    [{ role: 'staff', subtype: 'accounting_staff' }, 'ACCOUNTING OFFICE STAFF'],
+    [{ role: 'faculty', subtype: 'sac' }, 'DIRECTOR OF STUDENT AFFAIRS'],
     [{ role: 'staff', subtype: 'sports_development_office' }, 'SPORTS DEVELOPMENT OFFICE'],
     [{ role: 'staff', subtype: 'janitorial' }, 'JANITORIAL HEAD'],
     [{ role: 'staff', subtype: 'security' }, 'SECURITY HEAD'],

@@ -3,6 +3,7 @@ import { getUserManagementScope } from "../lib/accreditedOrgs";
 import { isSameDepartment } from "../lib/departmentUtils";
 import { fetchWithAuth } from "../lib/apiClient";
 import { PageHeader } from "./PageHeader";
+import { SubProfileRosterPanel } from "./SubProfileRosterPanel";
 import { useState, useEffect, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
@@ -40,6 +41,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  Lock,
   ShieldOff,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -83,6 +85,8 @@ const DEPARTMENT_OPTIONS = [
   "Safety & Security Office",
   "Accounting Office",
   "Information and Communications Technology Office",
+  "ICT Tech Services",
+  "Computer Laboratory",
   "External Organization",
   "Unassigned",
   "Others",
@@ -95,11 +99,15 @@ const SUBTYPE_MAP: Record<string, { label: string; value: string }[]> = {
   staff: [
     { value: "head_of_staff", label: "Head/Supervisor of Staff" },
     { value: "accountant", label: "Chief Financial Officer" },
+    { value: "accounting_staff", label: "Accounting Office Staff (under CFO)" },
     { value: "venue_coordinator", label: "Venue Coordinator" },
     { value: "sports_development_office", label: "Sports Development Office (Sports Palace)" },
     { value: "safety_officer", label: "Safety Officer" },
     { value: "technical", label: "Technical Staff" },
-    { value: "ict_head", label: "ICT Head (Resource Manager)" },
+    { value: "ict_head", label: "ICT Director (Decision Maker)" },
+    { value: "ict_tech_head", label: "Head of ICT Tech Services (Equipment Handler)" },
+    { value: "ict_supervisor", label: "ICT Supervisor (Computer Directory / Network Comm.)" },
+    { value: "lab_custodian", label: "Computer Laboratory Custodian" },
     { value: "janitorial", label: "Janitorial Staff" },
     { value: "security", label: "Security Staff" },
     { value: "electrician", label: "Electrician" },
@@ -117,11 +125,29 @@ const SUBTYPE_MAP: Record<string, { label: string; value: string }[]> = {
     { value: "regular", label: "Regular Faculty" },
     { value: "advisor", label: "Student Organization Advisor" },
     { value: "coordinator", label: "Activities Coordinator" },
-    { value: "sac", label: "Dean of Student Affairs (SAC)" },
+    { value: "sac", label: "Director of Student Affairs (OSA)" },
     { value: "dean", label: "Dean / Principal" },
   ],
   guest: [{ value: "external_client", label: "External Client" }],
 };
+
+// Subordinates managed by their own office head / org adviser (admins/GBMO view only, cannot edit directly)
+const UNIT_MANAGED_SUBTYPES = new Set([
+  "ict_technician",
+  "ict_tech_head",
+  "ict_supervisor",
+  "lab_custodian",
+  "accounting_staff",
+]);
+
+function canDirectlyEditUser(actor: User, target: DBUser): boolean {
+  if ((actor.role || "").toLowerCase() !== "admin") return true;
+  const targetRole = (target.role || "").toLowerCase();
+  const targetSub = (target.subtype || "").toLowerCase();
+  if (targetRole === "student") return false;
+  if (targetRole === "staff" && UNIT_MANAGED_SUBTYPES.has(targetSub)) return false;
+  return true;
+}
 
 const getRoleIcon = (role: string) => {
   switch (role) {
@@ -568,7 +594,12 @@ export function UserManagement({ currentUser }: UserManagementProps) {
             {user._count!.reservations !== 1 ? "s" : ""}
           </span>
         )}
-        {showActions && (
+        {showActions && !canDirectlyEditUser(currentUser, user) && (
+          <Badge className="bg-amber-50 text-amber-800 border border-amber-200 text-[10px] inline-flex items-center gap-1 font-medium">
+            <Lock className="w-3 h-3" /> Managed by Head / Adviser (View Only)
+          </Badge>
+        )}
+        {showActions && canDirectlyEditUser(currentUser, user) && (
           <>
             {user.isVerified === false ? (
               <Button
@@ -962,6 +993,9 @@ export function UserManagement({ currentUser }: UserManagementProps) {
           </Card>
         </div>
       )}
+
+      {/* Sub-Profile Member Roster (editable by owning Head / Dean / Adviser; view-only for GBMO / VPAA / OSA) */}
+      <SubProfileRosterPanel currentUser={currentUser} />
 
       {/* Recent / Pending Users */}
       <Card className="border-gray-100">

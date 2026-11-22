@@ -4,6 +4,7 @@
 
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { syncDirectory } from './sync_directory.js';
 
 const prisma = new PrismaClient();
 
@@ -18,6 +19,7 @@ async function main() {
   await prisma.workflowStage.deleteMany({});
   await prisma.blockedDate.deleteMany({});
   await prisma.reservation.deleteMany({});
+  await prisma.rosterMember.deleteMany({});
   await prisma.resource.deleteMany({});
   await prisma.facility.deleteMany({});
   await prisma.user.deleteMany({});
@@ -94,7 +96,7 @@ async function main() {
     role: 'staff', subtype: 'safety_officer', department: 'Safety & Security Office', passwordHash: hSafety,
   }});
 
-  // 8. Staff — Accountant (Payment Verification — Guest workflow only)
+  // 8. Staff — Chief Financial Officer (Payment Verification — Guest & Fundraising workflow)
   await prisma.user.create({ data: {
     email: 'accountant@unc.edu.ph', name: 'Sheryl M. Bascuña',
     role: 'staff', subtype: 'accountant', department: 'Accounting Office', passwordHash: hAccountant,
@@ -202,6 +204,9 @@ async function main() {
 
   console.log('✅ Users seeded (all department deans, unit heads, advisers & pending org officer placeholder)');
 
+  // Real directory data: interviewed staff names + OSA 2026-2027 organizations (adviser/president accounts + rosters)
+  await syncDirectory(prisma);
+
   // ─── FACILITIES ────────────────────────────────────────────
   const facilitiesData = [
     { name: 'Sports Palace',    type: 'sports',   capacity: 3000, description: 'The university\'s primary indoor sports and event venue, suited to major athletic competitions, tournaments, assemblies, and other large campus gatherings. The gymnasium includes a basketball court, spectator bleachers, scoreboard, and PA system. Event layouts, equipment access, and availability are subject to venue coordination. Reservations require approval from both GBMO and the Sports Development Office.', amenities: 'Basketball court, Bleachers, Scoreboard, PA System', imageUrl: '/venues/sports-palace.png' },
@@ -279,8 +284,8 @@ async function main() {
   console.log('  STAFF — Venue Coordinator / GBMO Staff (Stage 3 approver)');
   console.log('  Venue Coordinator:                  coord.sportspalace@unc.edu.ph / coord123');
   console.log('');
-  console.log('  STAFF — Accountant (Guest payment verification)');
-  console.log('  Accountant:                         accountant@unc.edu.ph / accountant123');
+  console.log('  STAFF — Chief Financial Officer (Guest & Fundraising payment verification)');
+  console.log('  Chief Financial Officer:            accountant@unc.edu.ph / accountant123');
   console.log('');
   console.log('  STAFF — Personnel (notification-only)');
   console.log('  Janitorial:                         staff.janitorial@unc.edu.ph / staff123');

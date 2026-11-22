@@ -170,4 +170,8 @@ apply_update_to_original.bat
 build*.log
 dev.db
 db_backup.db
+__pycache__/
+documents/
+*.xlsx
+
 

@@ -250,7 +250,7 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
       });
       if (res.ok) {
         toast.success(
-          "Payment proof submitted! The accountant will verify and cross-check with the physical cashier record shortly.",
+          "Payment proof submitted! The Chief Financial Officer will verify and cross-check with the physical cashier record shortly.",
         );
         setUploadOpen(false);
         setOrNumber("");
@@ -310,7 +310,7 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
         toast.success(
           headsUpAction === "cancel"
             ? "Reservation cancelled due to budget constraints."
-            : "Heads-up sent to the Accountant! They can revise your invoice.",
+            : "Heads-up sent to the Chief Financial Officer! They can revise your invoice.",
         );
         setHeadsUpOpen(false);
         setHeadsUpDropItems([]);
@@ -1032,7 +1032,7 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
               Can&apos;t Afford This Amount? (Heads-Up)
             </DialogTitle>
             <DialogDescription>
-              Let the Accountant know if you need a cost reduction or want to cancel due to budget constraints.
+              Let the Chief Financial Officer know if you need a cost reduction or want to cancel due to budget constraints.
             </DialogDescription>
           </DialogHeader>
           {selectedPayment && (
@@ -1058,7 +1058,7 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
                 >
                   <p className="font-semibold text-gray-900">Request Cost Reduction</p>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    Drop optional items or ask the Accountant to revise the invoice.
+                    Drop optional items or ask the Chief Financial Officer to revise the invoice.
                   </p>
                 </button>
                 <button
@@ -1127,7 +1127,7 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
                 <Label className="text-xs font-semibold">
                   {headsUpAction === "cancel"
                     ? "Reason / Budget Notes (Optional)"
-                    : "Message to Accountant (Optional)"}
+                    : "Message to Chief Financial Officer (Optional)"}
                 </Label>
                 <Textarea
                   placeholder={

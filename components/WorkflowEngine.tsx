@@ -226,7 +226,7 @@ export class WorkflowEngine {
       },
       {
         roleType: "accountant",
-        stageName: "Accountant (Fundraising Fee Clearance - Simultaneous)",
+        stageName: "Chief Financial Officer (Fundraising Fee Clearance - Simultaneous)",
         approver: {
           id: "accountant",
           name: "Sheryl M. Bascuña",
@@ -284,11 +284,11 @@ export class WorkflowEngine {
       },
       {
         roleType: "accountant",
-        stageName: "Accountant - Issue Invoice (Equipment x Rate x Duration)",
+        stageName: "Chief Financial Officer - Issue Invoice (Equipment x Rate x Duration)",
         approver: {
           id: "accountant",
           name: "Sheryl M. Bascuña",
-          role: "University Accountant",
+          role: "Chief Financial Officer",
           email: "accountant@unc.edu.ph",
         },
         priority: 0,
@@ -317,11 +317,11 @@ export class WorkflowEngine {
       },
       {
         roleType: "accountant-revalidation",
-        stageName: "Accountant - Cross-Reference Official Receipt",
+        stageName: "Chief Financial Officer - Cross-Reference Official Receipt",
         approver: {
           id: "accountant",
           name: "Sheryl M. Bascuña",
-          role: "University Accountant",
+          role: "Chief Financial Officer",
           email: "accountant@unc.edu.ph",
         },
         priority: 2,

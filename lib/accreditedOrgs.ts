@@ -1,100 +1,31 @@
-// Accredited UNC student organizations & scoped account-management helpers.
+// Accredited UNC student organizations (OSA 2026-2027 Directory) & scoped account-management helpers.
+// Data lives in lib/accreditedOrgsData.js (generated from the OSA Excel directory so server scripts can share it).
 
-export interface AccreditedOrg {
-  name: string;
-  department: string;
+import {
+  ACCREDITED_ORGANIZATIONS_DATA,
+  OSA_ADVISER_FALLBACK,
+  type AccreditedOrgRecord,
+} from "./accreditedOrgsData.js";
+
+export interface AccreditedOrg extends AccreditedOrgRecord {
+  /** Adviser used for Stage 1 routing. Falls back to the OSA Director when the directory lists none. */
   adviserName: string;
   adviserEmail: string;
-  category: "Academic" | "University-Wide" | "Performing Arts" | "High School";
 }
 
-export const ACCREDITED_ORGANIZATIONS: AccreditedOrg[] = [
-  {
-    name: "University Student Government (USG)",
-    department: "Office of Student Affairs",
-    adviserName: "Dr. Maria Santos",
-    adviserEmail: "adviser.usg@unc.edu.ph",
-    category: "University-Wide",
-  },
-  {
-    name: "Association of Computer Studies Students (ACSS)",
-    department: "School of Computer and Information Sciences (SCIS)",
-    adviserName: "Ms. Luisa M. Bautista",
-    adviserEmail: "faculty.advisor@unc.edu.ph",
-    category: "Academic",
-  },
-  {
-    name: "Junior Philippine Institute of Accountants (JPIA)",
-    department: "School of Business and Accountancy (SBA)",
-    adviserName: "Dr. Juan Reyes",
-    adviserEmail: "dean.ba@unc.edu.ph",
-    category: "Academic",
-  },
-  {
-    name: "Philippine Institute of Civil Engineers (PICE-UNC)",
-    department: "College of Engineering and Architecture (CEA)",
-    adviserName: "Dr. Maria Santos",
-    adviserEmail: "dean.ea@unc.edu.ph",
-    category: "Academic",
-  },
-  {
-    name: "UNC Nursing Student Council (NSC)",
-    department: "School of Nursing and Allied Health Sciences (SNAHS)",
-    adviserName: "Dr. Clara Perez",
-    adviserEmail: "dean.nur@unc.edu.ph",
-    category: "Academic",
-  },
-  {
-    name: "UNC Law Student Government (LSG)",
-    department: "School of Law",
-    adviserName: "Atty. Roberto Mendoza",
-    adviserEmail: "dean.law@unc.edu.ph",
-    category: "Academic",
-  },
-  {
-    name: "UNC Criminology Student Society",
-    department: "College of Criminal Justice Education (CCJE)",
-    adviserName: "Dr. Antonio Luna",
-    adviserEmail: "dean.cje@unc.edu.ph",
-    category: "Academic",
-  },
-  {
-    name: "UNC Education Student Society",
-    department: "School of Teacher Education (STED)",
-    adviserName: "Dr. Jose Rizal",
-    adviserEmail: "dean.edu@unc.edu.ph",
-    category: "Academic",
-  },
-  {
-    name: "UNC Glee Club",
-    department: "Office of Student Affairs",
-    adviserName: "Prof. Elena Villanueva",
-    adviserEmail: "adviser.glee@unc.edu.ph",
-    category: "Performing Arts",
-  },
-  {
-    name: "UNC University Band",
-    department: "Office of Student Affairs",
-    adviserName: "Dr. Maria Santos",
-    adviserEmail: "coordinator.sa@unc.edu.ph",
-    category: "Performing Arts",
-  },
-  {
-    name: "UNC Majorettes",
-    department: "Office of Student Affairs",
-    adviserName: "Dr. Maria Santos",
-    adviserEmail: "coordinator.sa@unc.edu.ph",
-    category: "Performing Arts",
-  },
-  {
-    name: "Supreme Secondary Learner Government (SSLG)",
-    department: "Senior High School",
-    adviserName: "Ms. SHS Teacher",
-    adviserEmail: "faculty.shs@unc.edu.ph",
-    category: "High School",
-  },
-];
+export const ACCREDITED_ORGANIZATIONS: AccreditedOrg[] = ACCREDITED_ORGANIZATIONS_DATA.map((o) => ({
+  ...o,
+  adviserName: o.adviserListed ? o.adviserName : `${OSA_ADVISER_FALLBACK.name} (OSA - no adviser listed)`,
+  adviserEmail: o.adviserListed ? o.adviserEmail : OSA_ADVISER_FALLBACK.email,
+}));
 
+export const ORG_CATEGORIES = [
+  "Academic",
+  "Non-Academic",
+  "Fraternity / Sorority",
+  "Student Government & Councils",
+  "School Publication",
+] as const;
 export const OFFICER_POSITIONS = [
   "President",
   "Vice President",
@@ -113,7 +44,15 @@ export interface UserScopeInfo {
 }
 
 const UNIT_HEAD_SUBTYPES: Record<string, string[]> = {
-  ict_head: ["ict_technician", "ict_head"],
+  ict_head: ["ict_technician", "ict_tech_head", "ict_supervisor", "lab_custodian", "ict_head"],
+  // Head of ICT Tech Services (Victor Sabroso) - delegated equipment handler under the ICT Director.
+  // Pending confirmation from the Monday interview.
+  ict_tech_head: ["ict_technician", "lab_custodian"],
+  ict_supervisor: ["ict_technician", "lab_custodian"],
+  lab_custodian: ["lab_custodian"],
+  accountant: ["accounting_staff", "accountant"],
+  safety_officer: ["security", "safety_officer"],
+  sports_development_office: ["sports_development_office"],
   janitorial: ["janitorial"],
   security: ["security"],
   electrician: ["electrician", "generator_operator"],
@@ -201,3 +140,4 @@ export function canManageUsers(user: {
 }): boolean {
   return getUserManagementScope(user).canManage;
 }
+

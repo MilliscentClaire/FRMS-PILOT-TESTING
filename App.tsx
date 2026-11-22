@@ -442,13 +442,13 @@ function App() {
             // Admin roles → AdminApprovals
             currentUser.role === 'admin' ? (
               <AdminApprovals currentUser={currentUser} />
-            // Accountant staff (Guest payment stage) → AdminApprovals
-            ) : (currentUser.role === 'staff' && currentUser.subtype === 'accountant') ? (
+            // CFO / Accountant / Accounting Staff (Guest payment stage) → AdminApprovals
+            ) : (currentUser.role === 'staff' && ['accountant', 'accounting_staff'].includes(currentUser.subtype || '')) ? (
               <AdminApprovals currentUser={currentUser} />
-            // Safety Officer, Venue Coordinator, ICT Head, Sports Development Office, Faculty, or Endorsed Representative → FacultyApprovals
+            // Safety Officer, Venue Coordinator, ICT / Lab Roles, Sports Development Office, Faculty, or Endorsed Representative → FacultyApprovals
             ) : (currentUser.isEndorsed ||
                 currentUser.role === 'faculty' ||
-                (currentUser.role === 'staff' && ['safety_officer', 'venue_coordinator', 'ict_head', 'sports_development_office'].includes(currentUser.subtype || ''))) ? (
+                (currentUser.role === 'staff' && ['safety_officer', 'venue_coordinator', 'ict_head', 'ict_tech_head', 'ict_supervisor', 'lab_custodian', 'sports_development_office'].includes(currentUser.subtype || ''))) ? (
               <FacultyApprovals currentUser={currentUser} />
             ) : <Navigate to="/dashboard" replace />
           } />
@@ -456,7 +456,7 @@ function App() {
             (!currentUser.isEndorsed && (
               currentUser.role === 'faculty' ||
               currentUser.role === 'admin' ||
-              (currentUser.role === 'staff' && ['ict_head', 'safety_officer', 'venue_coordinator', 'accountant', 'sports_development_office'].includes(currentUser.subtype || ''))
+              (currentUser.role === 'staff' && ['ict_head', 'ict_tech_head', 'ict_supervisor', 'lab_custodian', 'safety_officer', 'venue_coordinator', 'accountant', 'accounting_staff', 'sports_development_office'].includes(currentUser.subtype || ''))
             ))
               ? <Endorsements currentUser={currentUser} />
               : <Navigate to={currentUser.isEndorsed ? "/approvals" : "/dashboard"} replace />
@@ -492,7 +492,7 @@ function App() {
             (
               currentUser.role === 'guest' ||
               (currentUser.role === 'admin' && currentUser.subtype === 'gbmo') ||
-              (currentUser.role === 'staff' && currentUser.subtype === 'accountant') ||
+              (currentUser.role === 'staff' && ['accountant', 'accounting_staff'].includes(currentUser.subtype || '')) ||
               currentUser.role === 'student' ||
               currentUser.role === 'faculty'
             )
@@ -512,7 +512,7 @@ function App() {
 
           <Route path="/resource-calendar" element={
             currentUser.role === 'admin' ||
-            (currentUser.role === 'staff' && (currentUser.subtype === 'technical' || currentUser.subtype === 'ict_head' || currentUser.subtype === 'gbmo'))
+            (currentUser.role === 'staff' && ['technical', 'ict_head', 'ict_tech_head', 'ict_supervisor', 'lab_custodian', 'gbmo'].includes(currentUser.subtype || ''))
               ? <ResourceCalendar currentUser={currentUser} />
               : <Navigate to="/dashboard" replace />
           } />

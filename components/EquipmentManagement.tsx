@@ -113,7 +113,7 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
   const [splitQtys, setSplitQtys] = useState<Record<string, Record<string, number>>>({});
 
   // Role-based access
-  const isICTHead = currentUser.role === 'staff' && currentUser.subtype === 'ict_head';
+  const isICTHead = currentUser.role === 'staff' && ['ict_head', 'ict_tech_head', 'ict_supervisor', 'lab_custodian'].includes(currentUser.subtype || '');
   const isGBMO = currentUser.role === 'admin' && (currentUser.subtype === 'gbmo' || !currentUser.subtype);
   const isTechnicalStaff = currentUser.role === 'staff' && currentUser.subtype === 'technical';
   const canAdd = currentUser.role === 'admin' || isICTHead; // GBMO admin: GBMO items; ICT head: ICT items only

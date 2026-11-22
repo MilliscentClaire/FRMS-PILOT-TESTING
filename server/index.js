@@ -16,6 +16,7 @@ import { withNotificationMailer, sendEmail, getSmtpConfig } from '../lib/mailer.
 import { expireOverduePendingReservations, isReservationExpired } from '../lib/expirationUtils.js';
 import { cancelReservation } from '../lib/cancellationUtils.js';
 import { registerCollaborationRoutes } from './features/collaboration.js';
+import { registerRosterRoutes } from './features/roster.js';
 import { getUnlockableStages, isWorkflowComplete, getInitialStageStatus } from '../lib/workflowRules.js';
 import {
   authenticatePasswordUser,
@@ -122,6 +123,8 @@ async function handleLoginRequest(req, res) {
         role: effectiveRole,
         subtype: effectiveSubtype,
         department: effectiveDepartment,
+        organizations: endorsedUser.organizations || null,
+        idNumber: endorsedUser.idNumber || null,
         isEndorsed: true,
         endorsedByName,
         endorsedByEmail,
@@ -143,10 +146,20 @@ async function handleLoginRequest(req, res) {
     }
 
     // ── STANDARD EMAIL + PASSWORD LOGIN ────────────────────────────────
+    // Allow official CFO email alias from interview notes to resolve to the demo CFO account when absent
+    let loginEmail = email;
+    const lowerLogin = String(email || '').trim().toLowerCase();
+    if (['sheryl.bascuña@unc.edu.ph', 'sheryl.bascuna@unc.edu.ph'].includes(lowerLogin)) {
+      const directMatch = await prisma.user.findUnique({ where: { email: lowerLogin }, select: { id: true } });
+      if (!directMatch) {
+        loginEmail = 'accountant@unc.edu.ph';
+      }
+    }
+
     const authResult = await authenticatePasswordUser({
       prisma,
       bcrypt,
-      email,
+      email: loginEmail,
       password,
       role,
     });
@@ -162,6 +175,8 @@ async function handleLoginRequest(req, res) {
       role: user.role,
       subtype: user.subtype,
       department: user.department,
+      organizations: user.organizations || null,
+      idNumber: user.idNumber || null,
       isEndorsed: false,
     };
 
@@ -2136,10 +2151,40 @@ app.get('/api/users', async (req, res) => {
   } catch (error) { res.status(500).json({ error: 'Failed to fetch users' }); }
 });
 
+const UNIT_MANAGED_SUBTYPES = new Set([
+  'ict_technician',
+  'ict_tech_head',
+  'ict_supervisor',
+  'lab_custodian',
+  'accounting_staff',
+]);
+
+function checkAdminSubProfileGuard(req, targetUser) {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+  if (!token || !targetUser) return null;
+  try {
+    const actor = jwt.verify(token, JWT_SECRET);
+    if (String(actor?.role || '').toLowerCase() === 'admin' && String(actor?.subtype || '').toLowerCase() === 'gbmo') {
+      const targetRole = String(targetUser.role || '').toLowerCase();
+      const targetSub = String(targetUser.subtype || '').toLowerCase();
+      if (targetRole === 'student' || (targetRole === 'staff' && UNIT_MANAGED_SUBTYPES.has(targetSub))) {
+        return 'GBMO can view but cannot directly edit members managed under an Organization Adviser or Unit Head.';
+      }
+    }
+  } catch {
+    // Ignore invalid/legacy header for unauthenticated test helpers
+  }
+  return null;
+}
+
 app.patch('/api/users', async (req, res) => {
   try {
     const { id, name, email, role, subtype, department, idNumber, organizations, isVerified, password } = req.body;
     if (!id) return res.status(400).json({ error: 'User ID required' });
+    const existing = await prisma.user.findUnique({ where: { id }, select: { role: true, subtype: true } });
+    const guardError = checkAdminSubProfileGuard(req, existing);
+    if (guardError) return res.status(403).json({ error: guardError });
     const updateData = {};
     if (name) updateData.name = name;
     if (email) updateData.email = email;
@@ -2166,6 +2211,9 @@ app.delete('/api/users', async (req, res) => {
   try {
     const { id } = req.body;
     if (!id) return res.status(400).json({ error: 'User ID required' });
+    const existing = await prisma.user.findUnique({ where: { id }, select: { role: true, subtype: true } });
+    const guardError = checkAdminSubProfileGuard(req, existing);
+    if (guardError) return res.status(403).json({ error: guardError });
     await prisma.notification.deleteMany({ where: { userId: id } });
     await prisma.user.delete({ where: { id } });
     res.json({ success: true });
@@ -2447,10 +2495,20 @@ registerCollaborationRoutes(app, {
   cancelReservation,
 });
 
+// Member roster ("sub-profile") management: owners edit, GBMO / VPAA / OSA view only
+registerRosterRoutes(app, { prisma, authenticateToken });
+
 // Mailer status check (tells UI/devs whether Gmail SMTP is active in .env)
 app.get('/api/system/mail-status', (_req, res) => {
   const cfg = getSmtpConfig();
-  res.json({ configured: cfg.configured, host: cfg.host, port: cfg.port, sender: cfg.user ? cfg.user : null });
+  res.json({
+    configured: cfg.configured,
+    host: cfg.host,
+    port: cfg.port,
+    sender: cfg.user ? cfg.user : null,
+    safeMode: cfg.safeMode,
+    allowedRecipients: cfg.safeMode ? cfg.allowedRecipients : 'all',
+  });
 });
 
 // ============================================================

@@ -127,7 +127,7 @@ export function ProgressTracker({
     if (stage.roleType === GBMO_ROLE)
       return "Locked until Safety/Security Officer & Venue Coordinator approve";
     if (stage.roleType === CLIENT_RECEIPT_ROLE)
-      return "Opens once the Accountant issues the invoice";
+      return "Opens once the Chief Financial Officer issues the invoice";
     if (stage.roleType === ACCOUNTANT_REVALIDATION_ROLE)
       return "Opens once the client submits the Official Receipt";
     if (stage.roleType === VPAA_ROLE)

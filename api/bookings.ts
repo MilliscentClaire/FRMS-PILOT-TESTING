@@ -159,9 +159,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           { stageOrder: 1, stageName: 'Safety Officer (Safety Compliance)', roleType: 'safety-officer', status: 'pending' },
           { stageOrder: 2, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'pending' },
           { stageOrder: 3, stageName: 'Grounds and Buildings Superintendent (Initial Check)', roleType: 'final-admin', status: 'waiting' },
-          { stageOrder: 4, stageName: 'Accountant / CFO (Billing & OR Input)', roleType: 'accountant', status: 'pending' },
+          { stageOrder: 4, stageName: 'Chief Financial Officer (Billing & Invoice Generation)', roleType: 'accountant', status: 'pending' },
           { stageOrder: 5, stageName: 'Client Proof of Payment Submission', roleType: 'client-receipt-submission', status: 'waiting' },
-          { stageOrder: 6, stageName: 'Accountant Re-Validation (Cross-Reference Proof)', roleType: 'accountant-revalidation', status: 'waiting' },
+          { stageOrder: 6, stageName: 'Chief Financial Officer Re-Validation (Cross-Reference Proof)', roleType: 'accountant-revalidation', status: 'waiting' },
           { stageOrder: 7, stageName: 'VP for Administration & Auxiliary Services (Final Confirmation)', roleType: 'vp-admin', status: 'waiting' },
         ];
       }
