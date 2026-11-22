@@ -34,13 +34,75 @@ export const STAFF_ACCOUNTS = [
   { email: 'ict.techservices@unc.edu.ph', name: 'Victor Sabroso', subtype: 'ict_tech_head', department: 'ICT Tech Services' },
   { email: 'ict.supervisor@unc.edu.ph', name: 'Sandee Flores', subtype: 'ict_supervisor', department: ICT_OFFICE },
   { email: 'lab.custodian@unc.edu.ph', name: 'Casey', subtype: 'lab_custodian', department: 'Computer Laboratory' },
+  { email: 'property.office@unc.edu.ph', name: 'Property Office Custodian', subtype: 'property_office', department: 'Property & Supply Management Office' },
 ];
+
+export const DEFAULT_FACILITY_RATES = {
+  'Sports Palace': 5000,
+  'Student Pavilion': 3500,
+  'Social Hall': 2500,
+  'Chapel': 2000,
+  'Covered Court A': 1500,
+  'Covered Court B': 1500,
+  'AVR / E-Library': 1200,
+  'AVR-EA': 1000,
+  'Dance Studio': 800,
+};
+
+export const DEFAULT_RESOURCE_RATES = {
+  'Sound System': 1500,
+  'Microphone (Wireless)': 150,
+  'Computer': 300,
+  'Printer': 250,
+  'Multi-Media Projector': 800,
+  'Projection Screen': 300,
+  'LED Wall': 5000,
+  'Philippine Flag': 100,
+  'UNC Flag': 100,
+  'Rostrum': 200,
+  'Red Carpet': 400,
+  'Standby Generator': 2500,
+  'Aeratron': 300,
+  'Air Conditioner': 600,
+  'Air Cooler': 350,
+  'Mako Fan': 150,
+  'Display Boards': 150,
+  'Pavilion Table': 120,
+  'Monobloc Chairs': 15,
+  'Long Table': 150,
+};
 
 export async function syncDirectory(prisma, log = console.log) {
   const hStaff = await bcrypt.hash('staff123', 10);
   const hFaculty = await bcrypt.hash('faculty123', 10);
   const hStudent = await bcrypt.hash('student123', 10);
+  const hAdmin = await bcrypt.hash('admin123', 10);
   const stats = { renamed: 0, staffAdded: 0, advisersAdded: 0, advisersUpdated: 0, presidentsAdded: 0, presidentsUpdated: 0, rosterAdded: 0, skipped: [] };
+
+  // 0. Ensure Global Administrator exists
+  await prisma.user.upsert({
+    where: { email: 'global.admin@unc.edu.ph' },
+    update: { isSuperUser: true, status: 'active', isVerified: true, subtype: 'global_admin' },
+    create: {
+      email: 'global.admin@unc.edu.ph',
+      name: 'UNC Global Administrator',
+      role: 'admin',
+      subtype: 'global_admin',
+      department: ICT_OFFICE,
+      isSuperUser: true,
+      status: 'active',
+      isVerified: true,
+      passwordHash: hAdmin,
+    },
+  });
+
+  // Ensure default facility and resource rental rates for the External Services catalog
+  for (const [name, fee] of Object.entries(DEFAULT_FACILITY_RATES)) {
+    await prisma.facility.updateMany({ where: { name, rentalFee: 0 }, data: { rentalFee: fee } }).catch(() => {});
+  }
+  for (const [name, fee] of Object.entries(DEFAULT_RESOURCE_RATES)) {
+    await prisma.resource.updateMany({ where: { name, rentalFee: 0 }, data: { rentalFee: fee } }).catch(() => {});
+  }
 
   // 1. Interviewed staff
   for (const r of STAFF_RENAMES) {

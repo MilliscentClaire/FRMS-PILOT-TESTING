@@ -27,6 +27,9 @@ model User {
   organizations String?
   passwordHash String
   isVerified   Boolean       @default(true)
+  status       String        @default("active")
+  deactivatedAt DateTime?
+  isSuperUser  Boolean       @default(false)
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
@@ -52,6 +55,7 @@ model Facility {
   type        String        // 'sports', 'events', 'academic'
   capacity    Int           @default(0)
   isAvailable Boolean       @default(true)
+  facilityStatus String     @default("available")
   description String?       @db.Text
   amenities   String?       @db.Text
   bundledResources String?  @db.Text

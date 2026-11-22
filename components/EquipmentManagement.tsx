@@ -114,11 +114,13 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
 
   // Role-based access
   const isICTHead = currentUser.role === 'staff' && ['ict_head', 'ict_tech_head', 'ict_supervisor', 'lab_custodian'].includes(currentUser.subtype || '');
-  const isGBMO = currentUser.role === 'admin' && (currentUser.subtype === 'gbmo' || !currentUser.subtype);
+  const isGlobalAdmin = currentUser.role === 'admin' && currentUser.subtype === 'global_admin';
+  const isGBMO = currentUser.role === 'admin' && (currentUser.subtype === 'gbmo' || isGlobalAdmin || !currentUser.subtype);
+  const isPropertyOffice = currentUser.role === 'staff' && currentUser.subtype === 'property_office';
   const isTechnicalStaff = currentUser.role === 'staff' && currentUser.subtype === 'technical';
-  const canAdd = currentUser.role === 'admin' || isICTHead; // GBMO admin: GBMO items; ICT head: ICT items only
-  const canEdit = currentUser.role === 'admin' || isICTHead || isTechnicalStaff;
-  const canDelete = currentUser.role === 'admin' || isICTHead;
+  const canAdd = currentUser.role === 'admin' || isICTHead || isPropertyOffice;
+  const canEdit = currentUser.role === 'admin' || isICTHead || isPropertyOffice || isTechnicalStaff;
+  const canDelete = currentUser.role === 'admin' || isICTHead || isPropertyOffice;
 
   // Ownership helpers
   const isICTManagedItem = (item: DBEquipment) =>
@@ -127,13 +129,15 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
     item.managedBy === 'gbmo' || (!item.managedBy && item.category !== 'ict');
 
   const canEditItem = (item: DBEquipment) => {
+    if (isGlobalAdmin) return true;
     if (isICTHead) return isICTManagedItem(item);
-    if (isGBMO) return isGBMOManagedItem(item) && !isICTManagedItem(item);
+    if (isPropertyOffice || isGBMO) return isGBMOManagedItem(item) && !isICTManagedItem(item);
     return canEdit;
   };
   const canDeleteItem = (item: DBEquipment) => {
+    if (isGlobalAdmin) return true;
     if (isICTHead) return isICTManagedItem(item);
-    if (isGBMO) return isGBMOManagedItem(item) && !isICTManagedItem(item);
+    if (isPropertyOffice || isGBMO) return isGBMOManagedItem(item) && !isICTManagedItem(item);
     return canDelete;
   };
 

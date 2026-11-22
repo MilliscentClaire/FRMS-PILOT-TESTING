@@ -165,6 +165,8 @@ export function RequestForm({ currentUser }: RequestFormProps) {
   const [adviserName, setAdviserName] = useState('');
   const [adviserEmail, setAdviserEmail] = useState('');
   const [isFundraising, setIsFundraising] = useState(false); // student-sponsored fundraising
+  const [isVipException, setIsVipException] = useState(false); // VIP / Higher Authority 1-4 day immediate event bypass
+  const [vipAuthority, setVipAuthority] = useState('University President');
   const [layoutFileUrl, setLayoutFileUrl] = useState('');
   const [layoutDescription, setLayoutDescription] = useState('');
   const [specialConsideration, setSpecialConsideration] = useState('');
@@ -625,6 +627,10 @@ export function RequestForm({ currentUser }: RequestFormProps) {
           toast.error('Please specify your organization');
           return false;
         }
+        if (isVipException && !specialConsideration.trim()) {
+          toast.error('Please provide the VIP / Executive Directive reason for the 1–4 day immediate-event exception.');
+          return false;
+        }
         return true;
       case 2:
         if (!venueCategory) {
@@ -881,6 +887,8 @@ const confirmSubmit = async () => {
           layoutFileUrl,
           layoutDescription,
           specialConsideration: specialConsideration.trim() || null,
+          isVipException,
+          vipAuthority: isVipException ? vipAuthority : null,
           agreedToGuidelines,
           isFundraising: !isGuestUser && activityType === 'student' && isFundraising,
         })
@@ -915,9 +923,13 @@ const confirmSubmit = async () => {
   };
 
   // 5-day lead time (General Guidelines Rule #2): disable dates within 5 days from today
+  // unless an authorized VIP / University President immediate-event exception (1-4 days ahead) is active.
   const getLeadTimeDisabled = (date: Date): boolean => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
+    if (isVipException) {
+      return date < today;
+    }
     const leadTimeDate = new Date(today);
     leadTimeDate.setDate(today.getDate() + 5);
     return date < leadTimeDate;
@@ -1072,6 +1084,9 @@ const confirmSubmit = async () => {
               adviserName={adviserName} setAdviserName={setAdviserName}
               adviserEmail={adviserEmail} setAdviserEmail={setAdviserEmail}
               isFundraising={isFundraising} setIsFundraising={setIsFundraising}
+              isVipException={isVipException} setIsVipException={setIsVipException}
+              vipAuthority={vipAuthority} setVipAuthority={setVipAuthority}
+              specialConsideration={specialConsideration} setSpecialConsideration={setSpecialConsideration}
             />
           )}
 

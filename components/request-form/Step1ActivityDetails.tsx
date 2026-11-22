@@ -87,6 +87,12 @@ interface Step1Props {
   setAdviserEmail?: (val: string) => void;
   isFundraising?: boolean;
   setIsFundraising?: (val: boolean) => void;
+  isVipException?: boolean;
+  setIsVipException?: (val: boolean) => void;
+  vipAuthority?: string;
+  setVipAuthority?: (val: string) => void;
+  specialConsideration?: string;
+  setSpecialConsideration?: (val: string) => void;
 }
 
 export function Step1ActivityDetails({
@@ -141,6 +147,12 @@ export function Step1ActivityDetails({
   setAdviserEmail,
   isFundraising = false,
   setIsFundraising,
+  isVipException = false,
+  setIsVipException,
+  vipAuthority = "University President",
+  setVipAuthority,
+  specialConsideration = "",
+  setSpecialConsideration,
 }: Step1Props) {
   const [orgsList, setOrgsList] = useState<{ type: string; name: string }[]>(
     [],
@@ -573,6 +585,57 @@ export function Step1ActivityDetails({
           <p className="text-xs text-gray-500 mt-1">
             Requests must be submitted at least 5 days before the event (per General Guidelines Rule #2).
           </p>
+
+          {/* VIP / Higher Authority Immediate Event Exception (1-4 Days Ahead Bypass) */}
+          {setIsVipException && (
+            <div className="mt-3 p-3 rounded-lg border border-amber-200 bg-amber-50/70 space-y-2">
+              <div className="flex items-start space-x-2">
+                <Checkbox
+                  id="vip-exception-toggle"
+                  checked={isVipException}
+                  onCheckedChange={(checked) => setIsVipException(checked === true)}
+                  className="mt-0.5"
+                />
+                <Label htmlFor="vip-exception-toggle" className="text-xs font-semibold text-amber-900 cursor-pointer leading-snug">
+                  VIP / Higher Authority Immediate Event Exception (1–4 Days Ahead)
+                </Label>
+              </div>
+              {isVipException && (
+                <div className="space-y-2 pt-1 pl-6">
+                  <div>
+                    <Label className="text-[11px] text-amber-900">Authorizing VIP / Office</Label>
+                    <Select
+                      value={vipAuthority}
+                      onValueChange={(v) => setVipAuthority && setVipAuthority(v)}
+                    >
+                      <SelectTrigger className="h-8 text-xs bg-white mt-0.5">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="University President">University President</SelectItem>
+                        <SelectItem value="VP for Administration & Auxiliary Services">VP for Administration &amp; Auxiliary Services</SelectItem>
+                        <SelectItem value="Academic Council / Urgent University Directive">Academic Council / Urgent University Directive</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label className="text-[11px] text-amber-900">
+                      Executive Directive / Exception Justification <span className="text-red-600">*</span>
+                    </Label>
+                    <Input
+                      value={specialConsideration}
+                      onChange={(e) => setSpecialConsideration && setSpecialConsideration(e.target.value)}
+                      placeholder="e.g. Memo from Office of the University President for immediate assembly"
+                      className="h-8 text-xs bg-white mt-0.5"
+                    />
+                  </div>
+                  <p className="text-[11px] text-amber-800">
+                    Calendar unlocked for immediate dates (1–4 days ahead). Logged for VPAA / GBMO review.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
 
           {selectedDates.length > 0 && (
             <div className="flex flex-wrap gap-2 mt-2">

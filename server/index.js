@@ -66,6 +66,56 @@ function authenticateToken(req, res, next) {
   });
 }
 
+// Helper: Safely write a row to AuditLog (Activity Logs)
+async function logActivity(prismaClient, { action, entityType, entityId, oldValue, newValue, performedBy, userId }) {
+  try {
+    let resolvedUserId = userId;
+    if (!resolvedUserId && performedBy) {
+      const u = await prismaClient.user.findUnique({ where: { email: String(performedBy) }, select: { id: true } });
+      resolvedUserId = u?.id;
+    }
+    if (!resolvedUserId) return;
+    await prismaClient.auditLog.create({
+      data: {
+        action: String(action || 'SYSTEM_EVENT'),
+        entityType: String(entityType || 'System'),
+        entityId: String(entityId || ''),
+        oldValue: oldValue !== undefined && oldValue !== null ? (typeof oldValue === 'string' ? oldValue : JSON.stringify(oldValue)) : null,
+        newValue: newValue !== undefined && newValue !== null ? (typeof newValue === 'string' ? newValue : JSON.stringify(newValue)) : null,
+        performedBy: String(performedBy || 'system'),
+        userId: resolvedUserId,
+      },
+    });
+  } catch (err) {
+    console.error('AuditLog write warning:', err?.message || err);
+  }
+}
+
+// Helper: Ensure only active, verified accounts can perform transactions
+async function checkUserActiveForTransaction(prismaClient, emailOrId) {
+  if (!emailOrId) return { ok: false, error: 'User identity is required to perform this transaction.' };
+  const byEmail = String(emailOrId).includes('@');
+  const user = await prismaClient.user.findUnique({
+    where: byEmail ? { email: String(emailOrId).trim().toLowerCase() } : { id: String(emailOrId) },
+    select: { id: true, email: true, role: true, status: true, isVerified: true, name: true },
+  });
+  if (!user) return { ok: false, error: `User "${emailOrId}" not found.` };
+  const status = String(user.status || 'active').toLowerCase();
+  if (status !== 'active') {
+    return {
+      ok: false,
+      error: `Account (${user.email}) is currently "${status.replace(/_/g, ' ')}". Only active users are allowed to perform transactions.`,
+    };
+  }
+  if (!user.isVerified && String(user.role || '').toLowerCase() !== 'guest') {
+    return {
+      ok: false,
+      error: `Account (${user.email}) is not yet verified. Only verified active users can perform transactions.`,
+    };
+  }
+  return { ok: true, user };
+}
+
 // ============================================================
 // AUTH ROUTES
 // ============================================================
@@ -83,6 +133,10 @@ async function handleLoginRequest(req, res) {
 
       if (!endorsedUser) {
         return res.status(401).json({ error: 'Invalid endorsement code. Please check the code sent to your Gmail.' });
+      }
+
+      if (String(endorsedUser.status || 'active').toLowerCase() !== 'active') {
+        return res.status(403).json({ error: 'This account is inactive or temporarily disabled. Only active users can perform transactions.' });
       }
 
       if (endorsedUser.codeExpiresAt && new Date(endorsedUser.codeExpiresAt) < new Date()) {
@@ -177,10 +231,22 @@ async function handleLoginRequest(req, res) {
       department: user.department,
       organizations: user.organizations || null,
       idNumber: user.idNumber || null,
+      status: user.status || 'active',
+      isSuperUser: Boolean(user.isSuperUser || user.subtype === 'global_admin'),
+      createdAt: user.createdAt,
       isEndorsed: false,
     };
 
     const token = jwt.sign(sessionUser, JWT_SECRET, { expiresIn: '8h' });
+
+    await logActivity(prisma, {
+      action: 'USER_LOGIN',
+      entityType: 'User',
+      entityId: user.id,
+      newValue: { email: user.email, role: user.role, subtype: user.subtype || null },
+      performedBy: user.email,
+      userId: user.id,
+    });
 
     res.json({
       token,
@@ -247,6 +313,7 @@ app.post('/api/users', async (req, res) => {
         : normalizedRole === 'guest';
 
     // Create the user
+    const isGlobalSuper = Boolean(req.body.isSuperUser || (normalizedRole === 'admin' && subtype === 'global_admin'));
     const newUser = await prisma.user.create({
       data: {
         name,
@@ -258,7 +325,18 @@ app.post('/api/users', async (req, res) => {
         ...(idNumber !== undefined && { idNumber: idNumber || null }),
         ...(organizations !== undefined && { organizations: organizations || null }),
         isVerified: effectiveVerified,
+        status: req.body.status || 'active',
+        isSuperUser: isGlobalSuper,
       }
+    });
+
+    await logActivity(prisma, {
+      action: 'USER_CREATED',
+      entityType: 'User',
+      entityId: newUser.id,
+      newValue: { email: newUser.email, name: newUser.name, role: newUser.role, subtype: newUser.subtype, status: newUser.status, isSuperUser: newUser.isSuperUser },
+      performedBy: req.body.performedBy || normalizedEmail,
+      userId: newUser.id,
     });
 
     res.status(201).json({
@@ -272,6 +350,8 @@ app.post('/api/users', async (req, res) => {
       idNumber: newUser.idNumber,
       organizations: newUser.organizations,
       isVerified: newUser.isVerified,
+      status: newUser.status,
+      isSuperUser: newUser.isSuperUser,
       createdAt: newUser.createdAt,
       user: {
         id: newUser.id,
@@ -383,6 +463,12 @@ app.get('/api/endorsements', authenticateToken, async (req, res) => {
 app.post('/api/endorsements', authenticateToken, async (req, res) => {
   try {
     const { targetUserId, targetEmail, targetName, gmailAddress, durationHours = 24 } = req.body;
+
+    // Enforce Active-User-Only Transaction check on delegator
+    const delegatorActive = await checkUserActiveForTransaction(prisma, req.user.email);
+    if (!delegatorActive.ok) {
+      return res.status(403).json({ error: delegatorActive.error });
+    }
 
     const delegator = await prisma.user.findUnique({ where: { email: req.user.email } });
     if (!delegator || !isApproverUser(delegator)) {
@@ -554,7 +640,8 @@ app.delete('/api/endorsements', authenticateToken, async (req, res) => {
 // ============================================================
 
 app.post('/api/facility-images', authenticateToken, async (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Admin access required' });
+  const isPropertyOffice = req.user.role === 'staff' && req.user.subtype === 'property_office';
+  if (req.user.role !== 'admin' && !isPropertyOffice) return res.status(403).json({ error: 'Admin or Property Office access required' });
 
   const dataUrl = req.body?.dataUrl;
   const match = typeof dataUrl === 'string'
@@ -602,18 +689,34 @@ app.get('/api/facilities', async (req, res) => {
 // POST /api/facilities - Create a new facility
 app.post('/api/facilities', authenticateToken, async (req, res) => {
   try {
-    const { name, type, capacity, description, amenities, imageUrl } = req.body;
+    const isPropertyOffice = req.user.role === 'staff' && req.user.subtype === 'property_office';
+    if (req.user.role !== 'admin' && !isPropertyOffice) {
+      return res.status(403).json({ error: 'Only Admin or Property Office Custodian can create facilities.' });
+    }
+    const { name, type, capacity, description, amenities, imageUrl, rentalFee, facilityStatus } = req.body;
     if (!name || !type) return res.status(400).json({ error: 'Name and type are required' });
 
+    const resolvedStatus = facilityStatus || 'available';
     const facility = await prisma.facility.create({
       data: {
         name,
         type,
-        capacity: capacity || 0,
+        capacity: Number(capacity) || 0,
+        rentalFee: rentalFee !== undefined ? Number(rentalFee) || 0 : 0,
+        facilityStatus: resolvedStatus,
+        isAvailable: resolvedStatus === 'available',
         description,
         amenities,
         imageUrl,
       },
+    });
+    await logActivity(prisma, {
+      action: 'FACILITY_CREATED',
+      entityType: 'Facility',
+      entityId: facility.id,
+      newValue: { name: facility.name, type: facility.type, facilityStatus: facility.facilityStatus, rentalFee: facility.rentalFee },
+      performedBy: req.user.email,
+      userId: req.user.id,
     });
     res.status(201).json(facility);
   } catch (error) {
@@ -626,14 +729,26 @@ app.post('/api/facilities', authenticateToken, async (req, res) => {
 // PATCH /api/facilities - Update facility fields
 app.patch('/api/facilities', authenticateToken, async (req, res) => {
   try {
-    const { id, name, type, capacity, isAvailable, description, amenities, imageUrl } = req.body;
+    const isPropertyOffice = req.user.role === 'staff' && req.user.subtype === 'property_office';
+    if (req.user.role !== 'admin' && !isPropertyOffice) {
+      return res.status(403).json({ error: 'Only Admin or Property Office Custodian can edit facilities.' });
+    }
+    const { id, name, type, capacity, isAvailable, facilityStatus, rentalFee, description, amenities, imageUrl } = req.body;
     if (!id) return res.status(400).json({ error: 'Facility ID is required' });
 
+    const existingFac = await prisma.facility.findUnique({ where: { id } });
     const updateData = {};
     if (name !== undefined) updateData.name = name;
     if (type !== undefined) updateData.type = type;
-    if (capacity !== undefined) updateData.capacity = capacity;
-    if (isAvailable !== undefined) updateData.isAvailable = isAvailable;
+    if (capacity !== undefined) updateData.capacity = Number(capacity) || 0;
+    if (rentalFee !== undefined) updateData.rentalFee = Number(rentalFee) || 0;
+    if (facilityStatus !== undefined) {
+      updateData.facilityStatus = facilityStatus;
+      updateData.isAvailable = facilityStatus === 'available';
+    } else if (isAvailable !== undefined) {
+      updateData.isAvailable = Boolean(isAvailable);
+      updateData.facilityStatus = Boolean(isAvailable) ? 'available' : 'unavailable';
+    }
     if (description !== undefined) updateData.description = description;
     if (amenities !== undefined) updateData.amenities = amenities;
     if (imageUrl !== undefined) updateData.imageUrl = imageUrl;
@@ -641,6 +756,15 @@ app.patch('/api/facilities', authenticateToken, async (req, res) => {
     const facility = await prisma.facility.update({
       where: { id },
       data: updateData,
+    });
+    await logActivity(prisma, {
+      action: 'FACILITY_UPDATED',
+      entityType: 'Facility',
+      entityId: facility.id,
+      oldValue: existingFac ? { facilityStatus: existingFac.facilityStatus, isAvailable: existingFac.isAvailable, rentalFee: existingFac.rentalFee } : null,
+      newValue: { name: facility.name, facilityStatus: facility.facilityStatus, isAvailable: facility.isAvailable, rentalFee: facility.rentalFee },
+      performedBy: req.user.email,
+      userId: req.user.id,
     });
     res.json(facility);
   } catch (error) {
@@ -807,6 +931,12 @@ app.post('/api/bookings', async (req, res) => {
       return res.status(400).json({ error: 'Missing required fields' });
     }
 
+    // Strict Active-User-Only Transaction Enforcement
+    const activeCheck = await checkUserActiveForTransaction(prisma, userEmail);
+    if (!activeCheck.ok) {
+      return res.status(403).json({ error: activeCheck.error });
+    }
+
     const endMs = new Date(timeEnd || timeStart).getTime();
     if (Number.isNaN(endMs) || endMs <= Date.now()) {
       return res.status(400).json({
@@ -814,16 +944,24 @@ app.post('/api/bookings', async (req, res) => {
       });
     }
 
-    // General Guidelines Rule #2: Filing must be done at least five (5) days prior to the start of the activity
+    // General Guidelines Rule #2: Filing must be done at least five (5) days prior to the start of the activity,
+    // UNLESS a VIP / Higher Authority Immediate Event Exception (1-4 days ahead) with written directive is invoked.
+    const isVipException = Boolean(req.body.isVipException);
+    const vipAuthority = req.body.vipAuthority ? String(req.body.vipAuthority).trim() : 'University President / VIP Authority';
+    const rawSpecialConsideration = req.body.specialConsideration ? String(req.body.specialConsideration).trim() : '';
+
+    const todayOnly = new Date();
+    todayOnly.setHours(0, 0, 0, 0);
     const startDateOnly = new Date(timeStart);
     startDateOnly.setHours(0, 0, 0, 0);
-    const minLeadDate = new Date();
-    minLeadDate.setHours(0, 0, 0, 0);
+    const minLeadDate = new Date(todayOnly);
     minLeadDate.setDate(minLeadDate.getDate() + 5);
     if (!Number.isNaN(startDateOnly.getTime()) && startDateOnly < minLeadDate) {
-      return res.status(400).json({
-        error: 'Per General Guidelines for University Activities (Rule #2), filing must be done at least five (5) days prior to the start of the activity.',
-      });
+      if (!(isVipException && rawSpecialConsideration.length > 0 && startDateOnly >= todayOnly)) {
+        return res.status(400).json({
+          error: 'Per General Guidelines for University Activities (Rule #2), filing must be done at least five (5) days prior to the start of the activity unless submitted under a documented VIP / Higher Authority immediate-event exception.',
+        });
+      }
     }
 
     // Find the facility, or create it if it's a dynamic venue (e.g. "Classroom 101")
@@ -952,6 +1090,10 @@ app.post('/api/bookings', async (req, res) => {
 
     // Create the reservation
     const requesterDept = user.department || req.body.requestingOrg || null;
+    const formattedSpecialConsideration = isVipException
+      ? `[VIP / IMMEDIATE EVENT EXCEPTION — ${vipAuthority}] ${rawSpecialConsideration}`.trim()
+      : rawSpecialConsideration || null;
+
     const reservation = await prisma.reservation.create({
       data: {
         purpose,
@@ -965,8 +1107,8 @@ app.post('/api/bookings', async (req, res) => {
         dateTimes: dateTimes || null,
         userId: user.id,
         facilityId: facility.id,
-        specialConsideration: req.body.specialConsideration ? String(req.body.specialConsideration) : null,
-        reconsiderationStatus: req.body.specialConsideration ? 'requested' : null,
+        specialConsideration: formattedSpecialConsideration,
+        reconsiderationStatus: formattedSpecialConsideration ? 'requested' : null,
         workflowStages: { create: stagesData },
         personnel: { create: personnelData },
         resourceRequests: resourceData.length > 0 ? { create: resourceData } : undefined,
@@ -979,6 +1121,21 @@ app.post('/api/bookings', async (req, res) => {
       },
     });
 
+    await logActivity(prisma, {
+      action: isVipException ? 'VIP_EXCEPTION_BOOKING' : 'BOOKING_CREATED',
+      entityType: 'Reservation',
+      entityId: reservation.id,
+      newValue: {
+        purpose: reservation.purpose,
+        facility: facility.name,
+        activityType: reservation.activityType,
+        isVipException,
+        vipAuthority: isVipException ? vipAuthority : null,
+      },
+      performedBy: user.email,
+      userId: user.id,
+    });
+
     // Auto-create initial billing invoice/payment record for guest users upon booking submission
     if (activityType === 'guest' || user.role === 'guest') {
       try {
@@ -989,8 +1146,9 @@ app.post('/api/bookings', async (req, res) => {
           const parsedDates = typeof dates === 'string' ? JSON.parse(dates) : dates;
           if (Array.isArray(parsedDates) && parsedDates.length > 0) eventDays = parsedDates.length;
         } catch { /* keep 1 */ }
-        let totalFee = 3500 * eventDays; // Base guest venue fee per day
-        const items = [{ name: `${facility.name} Venue Rental`, qty: 1, fee: 3500, multiplier: eventDays }];
+        const dailyVenueFee = Number(facility.rentalFee) > 0 ? Number(facility.rentalFee) : 3500;
+        let totalFee = dailyVenueFee * eventDays; // Base guest venue fee per day
+        const items = [{ name: `${facility.name} Venue Rental`, qty: 1, fee: dailyVenueFee, multiplier: eventDays }];
         
         if (resourceData.length > 0) {
           const reqResources = await prisma.resource.findMany({
@@ -1214,6 +1372,11 @@ app.post('/api/approve', async (req, res) => {
 
     if (!stageId || !action || !userEmail) {
       return res.status(400).json({ error: 'Missing required fields' });
+    }
+
+    const actorActiveCheck = await checkUserActiveForTransaction(prisma, userEmail);
+    if (!actorActiveCheck.ok) {
+      return res.status(403).json({ error: actorActiveCheck.error });
     }
 
     await expireOverduePendingReservations(prisma);
@@ -1538,6 +1701,15 @@ app.post('/api/approve', async (req, res) => {
         facility: true,
         workflowStages: { orderBy: { stageOrder: 'asc' } },
       },
+    });
+
+    await logActivity(prisma, {
+      action: action === 'approve' ? 'STAGE_APPROVED' : 'STAGE_REJECTED',
+      entityType: 'Reservation',
+      entityId: reservation.id,
+      newValue: { stage: stage.stageName, status: updated?.status, comments: comments || null },
+      performedBy: userEmail,
+      userId: actorActiveCheck.user?.id,
     });
 
     res.json(updated);
@@ -2113,23 +2285,24 @@ app.post('/api/payments/verify', async (req, res) => {
 // Active routes are defined above using prisma.resource / prisma.resourceRequest.
 
 // ============================================================
-// AUDIT LOG ROUTE (SRS Non-Functional Req 6)
+// AUDIT LOG ROUTE (SRS Non-Functional Req 6 & Defense User Logs)
 // ============================================================
 
 app.get('/api/audit-logs', authenticateToken, async (req, res) => {
-  if (!['admin'].includes(req.user.role)) return res.status(403).json({ error: 'Forbidden' });
+  const isGlobal = req.user.subtype === 'global_admin' || req.user.isSuperUser;
+  if (!['admin'].includes(req.user.role) && !isGlobal) return res.status(403).json({ error: 'Forbidden' });
   try {
     const logs = await prisma.auditLog.findMany({
-      include: { user: { select: { name: true, email: true, role: true } } },
+      include: { user: { select: { id: true, name: true, email: true, role: true, subtype: true, department: true } } },
       orderBy: { createdAt: 'desc' },
-      take: 200,
+      take: 300,
     });
     res.json(logs);
   } catch (error) { res.status(500).json({ error: 'Failed to fetch audit logs' }); }
 });
 
 // ============================================================
-// USER MANAGEMENT ROUTES (Full CRUD, Admin only)
+// USER MANAGEMENT ROUTES (Full CRUD, Admin & Scoped Heads)
 // ============================================================
 
 app.get('/api/users', async (req, res) => {
@@ -2139,7 +2312,8 @@ app.get('/api/users', async (req, res) => {
       where: email ? { email: String(email) } : undefined,
       select: {
         id: true, name: true, email: true,
-        role: true, subtype: true, department: true, idNumber: true, organizations: true, isVerified: true, createdAt: true,
+        role: true, subtype: true, department: true, idNumber: true, organizations: true,
+        isVerified: true, status: true, deactivatedAt: true, isSuperUser: true, createdAt: true, updatedAt: true,
         _count: { select: { reservations: true } }
       },
       orderBy: [{ role: 'asc' }, { name: 'asc' }],
@@ -2165,11 +2339,16 @@ function checkAdminSubProfileGuard(req, targetUser) {
   if (!token || !targetUser) return null;
   try {
     const actor = jwt.verify(token, JWT_SECRET);
-    if (String(actor?.role || '').toLowerCase() === 'admin' && String(actor?.subtype || '').toLowerCase() === 'gbmo') {
+    const actorSub = String(actor?.subtype || '').toLowerCase();
+    // Global Administrator / Super-User can manage everything including super-user assignments & subordinates
+    if (actorSub === 'global_admin' || actor?.isSuperUser === true) {
+      return null;
+    }
+    if (String(actor?.role || '').toLowerCase() === 'admin' && actorSub === 'gbmo') {
       const targetRole = String(targetUser.role || '').toLowerCase();
       const targetSub = String(targetUser.subtype || '').toLowerCase();
       if (targetRole === 'student' || (targetRole === 'staff' && UNIT_MANAGED_SUBTYPES.has(targetSub))) {
-        return 'GBMO can view but cannot directly edit members managed under an Organization Adviser or Unit Head.';
+        return 'GBMO can view but cannot directly edit members managed under an Organization Adviser or Unit Head. Contact the Global Administrator or the unit head.';
       }
     }
   } catch {
@@ -2180,11 +2359,26 @@ function checkAdminSubProfileGuard(req, targetUser) {
 
 app.patch('/api/users', async (req, res) => {
   try {
-    const { id, name, email, role, subtype, department, idNumber, organizations, isVerified, password } = req.body;
+    const { id, name, email, role, subtype, department, idNumber, organizations, isVerified, status, isSuperUser, password } = req.body;
     if (!id) return res.status(400).json({ error: 'User ID required' });
-    const existing = await prisma.user.findUnique({ where: { id }, select: { role: true, subtype: true } });
+    const existing = await prisma.user.findUnique({ where: { id }, select: { email: true, name: true, role: true, subtype: true, status: true, isSuperUser: true, isVerified: true } });
     const guardError = checkAdminSubProfileGuard(req, existing);
     if (guardError) return res.status(403).json({ error: guardError });
+
+    let actorEmail = 'admin@unc.edu.ph';
+    let actorId = id;
+    let isActorGlobal = false;
+    try {
+      const authHeader = req.headers['authorization'];
+      const token = authHeader && authHeader.split(' ')[1];
+      if (token) {
+        const dec = jwt.verify(token, JWT_SECRET);
+        actorEmail = dec?.email || actorEmail;
+        actorId = dec?.id || actorId;
+        isActorGlobal = String(dec?.subtype || '').toLowerCase() === 'global_admin' || dec?.isSuperUser === true;
+      }
+    } catch { /* ignore */ }
+
     const updateData = {};
     if (name) updateData.name = name;
     if (email) updateData.email = email;
@@ -2194,12 +2388,35 @@ app.patch('/api/users', async (req, res) => {
     if (idNumber !== undefined) updateData.idNumber = idNumber;
     if (organizations !== undefined) updateData.organizations = organizations;
     if (isVerified !== undefined) updateData.isVerified = isVerified;
+    if (status !== undefined) {
+      const normStatus = String(status).trim().toLowerCase();
+      updateData.status = normStatus;
+      updateData.deactivatedAt = normStatus === 'active' ? null : new Date();
+    }
+    if (isSuperUser !== undefined) {
+      if (!isActorGlobal && existing?.isSuperUser !== Boolean(isSuperUser)) {
+        return res.status(403).json({ error: 'Only a Global Administrator can assign or revoke super-user privileges.' });
+      }
+      updateData.isSuperUser = Boolean(isSuperUser);
+    }
     if (password) updateData.passwordHash = await bcrypt.hash(password, 10);
+
     const user = await prisma.user.update({
       where: { id },
       data: updateData,
-      select: { id: true, name: true, email: true, role: true, subtype: true, department: true, idNumber: true, organizations: true, isVerified: true, createdAt: true },
+      select: { id: true, name: true, email: true, role: true, subtype: true, department: true, idNumber: true, organizations: true, isVerified: true, status: true, deactivatedAt: true, isSuperUser: true, createdAt: true, updatedAt: true },
     });
+
+    await logActivity(prisma, {
+      action: status !== undefined && status !== existing?.status ? 'USER_STATUS_CHANGED' : (isSuperUser !== undefined && Boolean(isSuperUser) !== existing?.isSuperUser ? 'SUPERUSER_UPDATED' : 'USER_UPDATED'),
+      entityType: 'User',
+      entityId: user.id,
+      oldValue: existing ? { status: existing.status, isVerified: existing.isVerified, isSuperUser: existing.isSuperUser, role: existing.role, subtype: existing.subtype } : null,
+      newValue: { email: user.email, status: user.status, deactivatedAt: user.deactivatedAt, isVerified: user.isVerified, isSuperUser: user.isSuperUser, role: user.role, subtype: user.subtype },
+      performedBy: actorEmail,
+      userId: actorId,
+    });
+
     res.json(user);
   } catch (error) {
     if (error?.code === 'P2002') return res.status(409).json({ error: 'Email already in use' });
@@ -2211,11 +2428,36 @@ app.delete('/api/users', async (req, res) => {
   try {
     const { id } = req.body;
     if (!id) return res.status(400).json({ error: 'User ID required' });
-    const existing = await prisma.user.findUnique({ where: { id }, select: { role: true, subtype: true } });
+    const existing = await prisma.user.findUnique({ where: { id }, select: { email: true, name: true, role: true, subtype: true } });
     const guardError = checkAdminSubProfileGuard(req, existing);
     if (guardError) return res.status(403).json({ error: guardError });
+
+    let actorEmail = 'admin@unc.edu.ph';
+    let actorId = null;
+    try {
+      const authHeader = req.headers['authorization'];
+      const token = authHeader && authHeader.split(' ')[1];
+      if (token) {
+        const dec = jwt.verify(token, JWT_SECRET);
+        actorEmail = dec?.email || actorEmail;
+        actorId = dec?.id || null;
+      }
+    } catch { /* ignore */ }
+
     await prisma.notification.deleteMany({ where: { userId: id } });
+    await prisma.auditLog.deleteMany({ where: { userId: id } });
     await prisma.user.delete({ where: { id } });
+
+    if (actorId && actorId !== id) {
+      await logActivity(prisma, {
+        action: 'USER_DELETED',
+        entityType: 'User',
+        entityId: id,
+        oldValue: existing,
+        performedBy: actorEmail,
+        userId: actorId,
+      });
+    }
     res.json({ success: true });
   } catch (error) { res.status(500).json({ error: 'Failed to delete user' }); }
 });

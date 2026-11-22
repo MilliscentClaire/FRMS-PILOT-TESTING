@@ -18,6 +18,7 @@ import { EquipmentManagement } from "./components/EquipmentManagement";
 import { RequestTracking } from "./components/RequestTracking";
 import { AllBookings } from "./components/AllBookings";
 import { PaymentManagement } from "./components/PaymentManagement";
+import { ExternalServicesCatalog } from "./components/ExternalServicesCatalog";
 import { EquipmentDashboard } from "./components/EquipmentDashboard";
 import { ResourceCalendar } from "./components/ResourceCalendar";
 import { Profile } from "./components/Profile";
@@ -54,6 +55,10 @@ export interface User {
   phone?: string;
   // Optional Student/Faculty ID number
   idNumber?: string;
+  // Lifecycle status & super-user flags
+  status?: string;
+  deactivatedAt?: string | null;
+  isSuperUser?: boolean;
   // Account creation timestamp
   createdAt?: string;
   // Temporary Endorsement Delegation metadata
@@ -472,8 +477,16 @@ function App() {
               : <Navigate to="/dashboard" replace />
           } />
           <Route path="/facilities" element={
-            (currentUser.role === 'admin' && currentUser.subtype === 'gbmo')
+            ((currentUser.role === 'admin' && ['gbmo', 'global_admin'].includes(currentUser.subtype || '')) ||
+              (currentUser.role === 'staff' && currentUser.subtype === 'property_office'))
               ? <FacilityManagement currentUser={currentUser} />
+              : <Navigate to="/dashboard" replace />
+          } />
+          <Route path="/services-fees" element={
+            (currentUser.role === 'guest' ||
+              (currentUser.role === 'admin' && ['gbmo', 'global_admin'].includes(currentUser.subtype || '')) ||
+              (currentUser.role === 'staff' && ['accountant', 'accounting_staff', 'property_office'].includes(currentUser.subtype || '')))
+              ? <ExternalServicesCatalog currentUser={currentUser} />
               : <Navigate to="/dashboard" replace />
           } />
           <Route path="/blocking" element={

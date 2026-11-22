@@ -14,6 +14,7 @@ export interface RosterUserLike {
   department?: string | null;
   organizations?: string | null;
   isEndorsed?: boolean;
+  isSuperUser?: boolean;
 }
 
 export const ROSTER_UNIT_SUBTYPES: string[];

@@ -23,9 +23,11 @@ const STAFF_LABELS: Record<string, string> = {
   generator_operator: "GENERATOR SET OPERATOR",
   technical: "TECHNICAL SERVICES HEAD",
   head_of_staff: "HEAD / SUPERVISOR OF STAFF",
+  property_office: "PROPERTY OFFICE CUSTODIAN",
 };
 
 const ADMIN_LABELS: Record<string, string> = {
+  global_admin: "GLOBAL ADMINISTRATOR",
   gbmo: "GBMO SUPERINTENDENT",
   vp_administration: "VPAA - VP FOR ADMIN & AUXILIARY SERVICES",
 };

@@ -43,7 +43,13 @@ import {
   Clock,
   Lock,
   ShieldOff,
+  Activity,
+  FileText,
+  Crown,
+  PauseCircle,
+  Ban,
 } from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 import { toast } from "sonner";
 import type { User } from "../App";
 
@@ -57,8 +63,31 @@ interface DBUser {
   idNumber?: string | null;
   organizations?: string | null;
   isVerified?: boolean;
+  status?: string;
+  deactivatedAt?: string | null;
+  isSuperUser?: boolean;
   createdAt: string;
+  updatedAt?: string;
   _count?: { reservations: number };
+}
+
+interface AuditLogEntry {
+  id: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  oldValue?: string | null;
+  newValue?: string | null;
+  performedBy: string;
+  createdAt: string;
+  user?: {
+    id?: string;
+    name?: string;
+    email?: string;
+    role?: string;
+    subtype?: string | null;
+    department?: string | null;
+  };
 }
 
 interface UserManagementProps {
@@ -93,11 +122,13 @@ const DEPARTMENT_OPTIONS = [
 ];
 const SUBTYPE_MAP: Record<string, { label: string; value: string }[]> = {
   admin: [
+    { value: "global_admin", label: "Global Administrator (Super-User)" },
     { value: "gbmo", label: "GBMO (General Business & Management Office)" },
     { value: "vp_administration", label: "VP for Administration" },
   ],
   staff: [
     { value: "head_of_staff", label: "Head/Supervisor of Staff" },
+    { value: "property_office", label: "Property Office Custodian (Facilities & Assets)" },
     { value: "accountant", label: "Chief Financial Officer" },
     { value: "accounting_staff", label: "Accounting Office Staff (under CFO)" },
     { value: "venue_coordinator", label: "Venue Coordinator" },
@@ -140,7 +171,13 @@ const UNIT_MANAGED_SUBTYPES = new Set([
   "accounting_staff",
 ]);
 
+function isGlobalAdminActor(actor: User): boolean {
+  const sub = (actor.subtype || "").toLowerCase();
+  return sub === "global_admin" || Boolean((actor as any).isSuperUser);
+}
+
 function canDirectlyEditUser(actor: User, target: DBUser): boolean {
+  if (isGlobalAdminActor(actor)) return true;
   if ((actor.role || "").toLowerCase() !== "admin") return true;
   const targetRole = (target.role || "").toLowerCase();
   const targetSub = (target.subtype || "").toLowerCase();
@@ -232,6 +269,8 @@ const EMPTY_FORM = {
   subtype: "",
   department: "",
   idNumber: "",
+  status: "active",
+  isSuperUser: false,
   password: "",
 };
 
@@ -274,8 +313,12 @@ function deptMatches(a?: string | null, b?: string | null): boolean {
 export function UserManagement({ currentUser }: UserManagementProps) {
   const scope = useMemo(() => getUserManagementScope(currentUser), [currentUser]);
   const [allUsers, setAllUsers] = useState<DBUser[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [logsLoading, setLogsLoading] = useState(false);
+  const [logFilter, setLogFilter] = useState<string>("all");
+  const [activeTab, setActiveTab] = useState<string>("accounts");
   const [loading, setLoading] = useState(true);
-  const [listFilter, setListFilter] = useState<"all" | "pending">("all");
+  const [listFilter, setListFilter] = useState<"all" | "pending" | "inactive">("all");
 
   // Category modal
   const [categoryModal, setCategoryModal] = useState<string | null>(null);
@@ -303,8 +346,26 @@ export function UserManagement({ currentUser }: UserManagementProps) {
     }
   };
 
+  const fetchAuditLogs = async () => {
+    setLogsLoading(true);
+    try {
+      const res = await fetchWithAuth("/api/audit-logs");
+      if (res.ok) {
+        const data = await res.json();
+        setAuditLogs(Array.isArray(data) ? data : []);
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLogsLoading(false);
+    }
+  };
+
   useEffect(() => {
     fetchUsers();
+    if (currentUser.role === "admin" || isGlobalAdminActor(currentUser)) {
+      fetchAuditLogs();
+    }
   }, []);
 
   const scopedUsers = useMemo(() => {
@@ -348,15 +409,25 @@ export function UserManagement({ currentUser }: UserManagementProps) {
     [scopedUsers],
   );
 
+  const inactiveUsers = useMemo(
+    () => scopedUsers.filter((u) => (u.status || "active") !== "active"),
+    [scopedUsers],
+  );
+
   const displayedRecentUsers = useMemo(() => {
-    const base = listFilter === "pending" ? pendingUsers : scopedUsers;
+    const base =
+      listFilter === "pending"
+        ? pendingUsers
+        : listFilter === "inactive"
+          ? inactiveUsers
+          : scopedUsers;
     return [...base]
       .sort(
         (a, b) =>
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
       )
-      .slice(0, listFilter === "pending" ? 50 : 12);
-  }, [scopedUsers, pendingUsers, listFilter]);
+      .slice(0, listFilter === "all" ? 12 : 50);
+  }, [scopedUsers, pendingUsers, inactiveUsers, listFilter]);
 
   const countByRole = (role: string) =>
     scopedUsers.filter((u) => u.role === role).length;
@@ -439,6 +510,8 @@ export function UserManagement({ currentUser }: UserManagementProps) {
       subtype: user.subtype || "",
       department: user.department || (isRoleLocked ? currentUser.department || "" : ""),
       idNumber: user.idNumber || "",
+      status: user.status || "active",
+      isSuperUser: Boolean(user.isSuperUser || user.subtype === "global_admin"),
       password: "",
     });
   };
@@ -456,8 +529,8 @@ export function UserManagement({ currentUser }: UserManagementProps) {
     try {
       const method = editUser ? "PATCH" : "POST";
       const body = editUser
-        ? { id: editUser.id, ...formData, isVerified: editUser.isVerified }
-        : { ...formData, isVerified: true }; // Admin creations are auto-verified
+        ? { id: editUser.id, ...formData, isVerified: editUser.isVerified, performedBy: currentUser.email }
+        : { ...formData, isVerified: true, performedBy: currentUser.email }; // Admin creations are auto-verified
       const res = await fetchWithAuth("/api/users", {
         method,
         headers: { "Content-Type": "application/json" },
@@ -472,10 +545,31 @@ export function UserManagement({ currentUser }: UserManagementProps) {
       setIsAddOpen(false);
       setEditUser(null);
       fetchUsers();
+      if (currentUser.role === "admin" || isGlobalAdminActor(currentUser)) fetchAuditLogs();
     } catch {
       toast.error("Network error");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleStatusChange = async (user: DBUser, nextStatus: string) => {
+    try {
+      const res = await fetchWithAuth("/api/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: user.id, status: nextStatus }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast.success(`${user.name} status set to ${nextStatus.replace(/_/g, " ").toUpperCase()}`);
+        fetchUsers();
+        if (currentUser.role === "admin" || isGlobalAdminActor(currentUser)) fetchAuditLogs();
+      } else {
+        toast.error(d.error || "Failed to update account status");
+      }
+    } catch {
+      toast.error("Network error");
     }
   };
 
@@ -578,13 +672,46 @@ export function UserManagement({ currentUser }: UserManagementProps) {
               <CheckCircle2 className="w-3 h-3" /> Verified
             </span>
           )}
+          {(user.isSuperUser || user.subtype === "global_admin") && (
+            <span className="text-[10px] bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full border border-purple-200 inline-flex items-center gap-1 font-semibold">
+              <Crown className="w-3 h-3" /> Super-User
+            </span>
+          )}
+          {(() => {
+            const st = (user.status || "active").toLowerCase();
+            if (st === "temporarily_disabled") {
+              return (
+                <span className="text-[10px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full border border-amber-300 inline-flex items-center gap-1 font-semibold">
+                  <PauseCircle className="w-3 h-3" /> Temporarily Disabled
+                </span>
+              );
+            }
+            if (st === "inactive") {
+              return (
+                <span className="text-[10px] bg-red-100 text-red-700 px-2 py-0.5 rounded-full border border-red-200 inline-flex items-center gap-1 font-semibold">
+                  <Ban className="w-3 h-3" /> Inactive
+                </span>
+              );
+            }
+            return (
+              <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full border border-emerald-200 inline-flex items-center gap-1 font-semibold">
+                Active
+              </span>
+            );
+          })()}
         </div>
         <p className="text-xs text-gray-500 truncate">{user.email}</p>
-        {user.department && (
-          <p className="text-[11px] text-gray-400 truncate">
-            {user.department}
-          </p>
-        )}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-gray-400">
+          {user.department && <span className="truncate">{user.department}</span>}
+          {user.createdAt && (
+            <span>Created: {new Date(user.createdAt).toLocaleDateString()}</span>
+          )}
+          {user.deactivatedAt && (
+            <span className="text-red-500 font-medium">
+              Deactivated: {new Date(user.deactivatedAt).toLocaleDateString()}
+            </span>
+          )}
+        </div>
       </div>
       {/* Stats + Actions */}
       <div className="flex items-center gap-2 flex-shrink-0">
@@ -640,6 +767,21 @@ export function UserManagement({ currentUser }: UserManagementProps) {
             >
               <Trash2 className="w-3.5 h-3.5" />
             </Button>
+            {user.id !== currentUser.id && (
+              <Select
+                value={(user.status || "active").toLowerCase()}
+                onValueChange={(v) => handleStatusChange(user, v)}
+              >
+                <SelectTrigger className="h-8 w-[142px] text-[11px] border-gray-200">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="active">Status: Active</SelectItem>
+                  <SelectItem value="temporarily_disabled">Temp. Disabled</SelectItem>
+                  <SelectItem value="inactive">Status: Inactive</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
           </>
         )}
       </div>
@@ -775,6 +917,38 @@ export function UserManagement({ currentUser }: UserManagementProps) {
                 </Select>
               </div>
             )}
+            <div className="col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div>
+                <Label>Account Status *</Label>
+                <Select
+                  value={formData.status || "active"}
+                  onValueChange={(v) => setFormData((p) => ({ ...p, status: v }))}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="active">Active (Allowed Transactions)</SelectItem>
+                    <SelectItem value="temporarily_disabled">Temporarily Disabled (Blocked)</SelectItem>
+                    <SelectItem value="inactive">Inactive / Deactivated (Blocked)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {isGlobalAdminActor(currentUser) && (
+                <div className="flex items-end pb-2">
+                  <label className="flex items-center gap-2 text-xs font-medium text-purple-900 bg-purple-50 border border-purple-200 rounded-md px-3 py-2 w-full cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(formData.isSuperUser)}
+                      onChange={(e) => setFormData((p) => ({ ...p, isSuperUser: e.target.checked }))}
+                      className="rounded border-purple-300 text-purple-600"
+                    />
+                    <Crown className="w-3.5 h-3.5 text-purple-700" />
+                    <span>Super-User / Global Admin</span>
+                  </label>
+                </div>
+              )}
+            </div>
             <div className="col-span-2">
               <Label>
                 {editUser ? "New Password (leave blank to keep)" : "Password *"}
@@ -834,6 +1008,27 @@ export function UserManagement({ currentUser }: UserManagementProps) {
           <Plus className="w-4 h-4 mr-2" /> Add User
         </Button>
       </div>
+
+      {/* Top Tabs: Accounts & Status | Activity & User Logs | User Governance Policies */}
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+        <TabsList className="bg-white border shadow-sm flex-wrap h-auto">
+          <TabsTrigger value="accounts" className="data-[state=active]:bg-rose-50 data-[state=active]:text-[#C41E3A]">
+            <Users className="w-4 h-4 mr-2" />
+            User Accounts &amp; Status
+          </TabsTrigger>
+          {(currentUser.role === "admin" || isGlobalAdminActor(currentUser)) && (
+            <TabsTrigger value="logs" onClick={() => fetchAuditLogs()} className="data-[state=active]:bg-rose-50 data-[state=active]:text-[#C41E3A]">
+              <Activity className="w-4 h-4 mr-2" />
+              Activity &amp; User Logs
+            </TabsTrigger>
+          )}
+          <TabsTrigger value="policies" className="data-[state=active]:bg-rose-50 data-[state=active]:text-[#C41E3A]">
+            <FileText className="w-4 h-4 mr-2" />
+            User Governance Policies
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="accounts" className="space-y-6 mt-0">
 
       {/* Category Quick-Filter Buttons */}
       <div
@@ -1040,6 +1235,20 @@ export function UserManagement({ currentUser }: UserManagementProps) {
               <AlertTriangle className="w-3.5 h-3.5 mr-1" />
               Pending Verification ({pendingUsers.length})
             </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={listFilter === "inactive" ? "default" : "outline"}
+              className={
+                listFilter === "inactive"
+                  ? "h-8 bg-red-600 hover:bg-red-700 text-xs"
+                  : "h-8 text-xs border-red-200 text-red-700 hover:bg-red-50"
+              }
+              onClick={() => setListFilter("inactive")}
+            >
+              <Ban className="w-3.5 h-3.5 mr-1" />
+              Disabled / Inactive ({inactiveUsers.length})
+            </Button>
           </div>
         </CardHeader>
         <CardContent>
@@ -1047,7 +1256,9 @@ export function UserManagement({ currentUser }: UserManagementProps) {
             <div className="text-center py-8 text-gray-400">
               {listFilter === "pending"
                 ? "No accounts pending verification in your scope."
-                : 'No users yet. Click "Add User" to get started.'}
+                : listFilter === "inactive"
+                  ? "No inactive or temporarily disabled accounts in your scope."
+                  : 'No users yet. Click "Add User" to get started.'}
             </div>
           ) : (
             <div className="space-y-2">
@@ -1058,6 +1269,135 @@ export function UserManagement({ currentUser }: UserManagementProps) {
           )}
         </CardContent>
       </Card>
+        </TabsContent>
+
+        {/* TAB 2: ACTIVITY & USER LOGS */}
+        <TabsContent value="logs" className="mt-0 space-y-4">
+          <Card className="border-gray-100">
+            <CardHeader className="pb-3 flex flex-row items-center justify-between flex-wrap gap-2">
+              <div>
+                <CardTitle className="text-base text-gray-800 flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-[#C41E3A]" /> System &amp; User Activity Logs
+                </CardTitle>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Chronological audit trail of logins, user lifecycle changes, super-user updates, bookings, approvals, and facility edits.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                {["all", "USER", "BOOKING", "STAGE", "FACILITY", "PAYMENT"].map((cat) => (
+                  <Button
+                    key={cat}
+                    type="button"
+                    size="sm"
+                    variant={logFilter === cat ? "default" : "outline"}
+                    className={logFilter === cat ? "h-7 text-xs bg-[#C41E3A] hover:bg-[#A01830]" : "h-7 text-xs"}
+                    onClick={() => setLogFilter(cat)}
+                  >
+                    {cat === "all" ? "All Events" : cat}
+                  </Button>
+                ))}
+              </div>
+            </CardHeader>
+            <CardContent>
+              {logsLoading ? (
+                <div className="text-center py-8 text-gray-400">Loading activity logs...</div>
+              ) : (
+                (() => {
+                  const filteredLogs = auditLogs.filter((l) =>
+                    logFilter === "all" ? true : l.action.toUpperCase().includes(logFilter) || l.entityType.toUpperCase().includes(logFilter)
+                  );
+                  if (filteredLogs.length === 0) {
+                    return <div className="text-center py-8 text-gray-400">No recorded activity logs yet.</div>;
+                  }
+                  return (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="border-b bg-gray-50/80 text-left text-gray-500 uppercase">
+                            <th className="py-2.5 px-3">Timestamp</th>
+                            <th className="py-2.5 px-3">Actor / Designation</th>
+                            <th className="py-2.5 px-3">Action</th>
+                            <th className="py-2.5 px-3">Entity</th>
+                            <th className="py-2.5 px-3">Details</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y">
+                          {filteredLogs.map((log) => (
+                            <tr key={log.id} className="hover:bg-gray-50">
+                              <td className="py-2.5 px-3 whitespace-nowrap text-gray-500">
+                                {new Date(log.createdAt).toLocaleString()}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <p className="font-medium text-gray-900">{log.user?.name || log.performedBy}</p>
+                                <p className="text-[11px] text-gray-400">
+                                  {log.user ? `${getRoleLabel(log.user)} · ` : ""}{log.performedBy}
+                                </p>
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <Badge variant="outline" className="text-[10px] font-mono bg-rose-50 text-[#C41E3A] border-rose-200">
+                                  {log.action}
+                                </Badge>
+                              </td>
+                              <td className="py-2.5 px-3 text-gray-700 font-medium">
+                                {log.entityType}
+                              </td>
+                              <td className="py-2.5 px-3 text-gray-600 max-w-xs truncate" title={log.newValue || log.oldValue || ""}>
+                                {log.newValue || log.oldValue || "—"}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })()
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 3: USER GOVERNANCE POLICIES */}
+        <TabsContent value="policies" className="mt-0 space-y-4">
+          <Card className="border-gray-100">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base text-gray-800 flex items-center gap-2">
+                <Shield className="w-4 h-4 text-[#C41E3A]" /> UNC F.R.M.S. User Governance Policies
+              </CardTitle>
+              <p className="text-xs text-gray-500">
+                Standard institutional policies governing user registration, verification, status transitions, super-user privileges, and audit compliance.
+              </p>
+            </CardHeader>
+            <CardContent className="space-y-4 text-sm text-gray-700">
+              <div className="p-4 rounded-lg border bg-purple-50/50 border-purple-200">
+                <h4 className="font-semibold text-purple-900 mb-1">1. Global Administrator &amp; Super-User Assignment</h4>
+                <p className="text-xs leading-relaxed text-purple-950/90">
+                  Only the designated <strong>Global Administrator</strong> holds unrestricted system-wide governance to manage all user tiers, assign or revoke Super-User privileges, and audit cross-office activity. Operational administrators (such as GBMO) remain scoped from altering Student Organization rosters or department subordinates.
+                </p>
+              </div>
+              <div className="p-4 rounded-lg border bg-emerald-50/50 border-emerald-200">
+                <h4 className="font-semibold text-emerald-900 mb-1">2. Account Status Lifecycle (Active, Temporarily Disabled, Inactive)</h4>
+                <ul className="text-xs list-disc pl-5 space-y-1 text-emerald-950/90">
+                  <li><strong>Active:</strong> Account is verified and cleared to sign in and execute system transactions.</li>
+                  <li><strong>Temporarily Disabled:</strong> Suspended during investigations, semester transitions, or missing credentials; automatically records a <em>Date Deactivated</em> timestamp and blocks login/transactions until restored.</li>
+                  <li><strong>Inactive:</strong> Deactivated at end of academic term, graduation, or separation; preserves historical reservations and audit trail without deleting historical records.</li>
+                </ul>
+              </div>
+              <div className="p-4 rounded-lg border bg-rose-50/50 border-rose-200">
+                <h4 className="font-semibold text-[#C41E3A] mb-1">3. Active-User-Only Transaction Rule</h4>
+                <p className="text-xs leading-relaxed text-gray-800">
+                  Only accounts with status <strong>Active</strong> (and internal verification completed by their Dean, Organization Adviser, or Unit Head) may submit facility bookings, approve or reject workflow stages, issue endorsement codes, or process payments.
+                </p>
+              </div>
+              <div className="p-4 rounded-lg border bg-amber-50/50 border-amber-200">
+                <h4 className="font-semibold text-amber-900 mb-1">4. Scoped Verification &amp; Activity Logging Accountability</h4>
+                <p className="text-xs leading-relaxed text-amber-950/90">
+                  Every login, account creation, status modification, privilege update, facility edit, and booking approval is permanently recorded in the <strong>Activity &amp; User Logs</strong> with exact timestamps and actor designations.
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
 
       {/* ══════════════════════════════════════════════
  CATEGORY FILTER MODAL

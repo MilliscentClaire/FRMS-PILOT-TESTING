@@ -79,6 +79,16 @@ export function getUserManagementScope(user: {
   const sub = (user.subtype || "").toLowerCase();
 
   if (role === "admin") {
+    if (sub === "global_admin") {
+      return {
+        canManage: true,
+        mode: "global",
+        title: "Global Administrator & Super-User Governance",
+        description:
+          "Full unrestricted control over all accounts, super-user assignments, status lifecycles, policies, and activity logs.",
+        allowedSubtypes: [],
+      };
+    }
     return {
       canManage: true,
       mode: "global",

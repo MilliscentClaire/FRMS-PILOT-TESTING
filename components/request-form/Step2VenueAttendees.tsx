@@ -17,6 +17,7 @@ interface FacilityProfile {
   type?: string;
   capacity: number;
   isAvailable?: boolean;
+  facilityStatus?: string;
   description?: string;
   amenities?: string;
   imageUrl?: string;
@@ -201,7 +202,14 @@ export function Step2VenueAttendees({
     loadFacilities();
   }, []);
 
-  const activeFacilities = facilities.filter(f => f.isAvailable !== false);
+  const activeFacilities = facilities.filter(
+    f => f.isAvailable !== false && (!f.facilityStatus || f.facilityStatus === 'available')
+  );
+  const unavailableFacilitiesInCat = facilities.filter(
+    f =>
+      (f.isAvailable === false || (f.facilityStatus && f.facilityStatus !== 'available')) &&
+      (!venueCategory || (f.type || '').toLowerCase() === venueCategory.toLowerCase())
+  );
 
   const getFacilitiesByType = (type: string) =>
     activeFacilities.filter(f => (f.type || '').toLowerCase() === type.toLowerCase()).map(f => f.name);
@@ -575,6 +583,18 @@ export function Step2VenueAttendees({
       )}
 
       {/* Schedule Conflict Warning Banner */}
+      {unavailableFacilitiesInCat.length > 0 && (
+        <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 space-y-1">
+          <p className="font-semibold flex items-center gap-1.5">
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+            Unavailable / Non-Functional Facilities Excluded from Selection:
+          </p>
+          <p>
+            {unavailableFacilitiesInCat.map(f => `${f.name} (${f.facilityStatus === 'non_functional' ? 'Non-Functional / Under Repair' : 'Unavailable'})`).join(', ')}
+          </p>
+        </div>
+      )}
+
       {conflict && (
         <div className="space-y-3">
           <div className="flex items-start gap-2.5 p-3.5 bg-red-50 border border-red-200 rounded-lg text-sm text-red-800">

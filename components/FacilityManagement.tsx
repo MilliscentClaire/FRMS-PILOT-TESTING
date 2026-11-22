@@ -28,6 +28,8 @@ interface Facility {
   type: string;
   capacity: number;
   isAvailable: boolean;
+  facilityStatus?: string;
+  rentalFee?: number;
   description?: string;
   amenities?: string;
   imageUrl?: string;
@@ -113,7 +115,7 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
   const [selectedFacility, setSelectedFacility] = useState<Facility | null>(null);
 
   // Form state
-  const [formData, setFormData] = useState({ name: '', type: 'sports', capacity: 0, description: '', amenities: '', imageUrl: '' });
+  const [formData, setFormData] = useState({ name: '', type: 'sports', capacity: 0, rentalFee: 0, facilityStatus: 'available', description: '', amenities: '', imageUrl: '' });
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState('');
   const [saving, setSaving] = useState(false);
@@ -206,12 +208,21 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
       const imageUrl = await uploadFacilityImage();
       const res = await apiFetch('/api/facilities', {
         method: 'POST',
-        body: { name: formData.name.trim(), type: formData.type, capacity: Number(formData.capacity) || 0, description: formData.description, amenities: formData.amenities, imageUrl },
+        body: {
+          name: formData.name.trim(),
+          type: formData.type,
+          capacity: Number(formData.capacity) || 0,
+          rentalFee: Number(formData.rentalFee) || 0,
+          facilityStatus: formData.facilityStatus || 'available',
+          description: formData.description,
+          amenities: formData.amenities,
+          imageUrl,
+        },
       });
       if (res.ok) {
         toast.success('Facility created successfully');
         setIsAddOpen(false);
-        setFormData({ name: '', type: 'sports', capacity: 0, description: '', amenities: '', imageUrl: '' });
+        setFormData({ name: '', type: 'sports', capacity: 0, rentalFee: 0, facilityStatus: 'available', description: '', amenities: '', imageUrl: '' });
         setSelectedImage(null);
         await fetchFacilities();
         await fetchAnalytics();
@@ -242,6 +253,8 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
           name: formData.name.trim(),
           type: formData.type,
           capacity: Number(formData.capacity) || 0,
+          rentalFee: Number(formData.rentalFee) || 0,
+          facilityStatus: formData.facilityStatus || 'available',
           description: formData.description,
           amenities: formData.amenities,
           imageUrl,
@@ -265,14 +278,15 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
     }
   };
 
-  const handleToggleAvailability = async (facility: Facility) => {
+  const handleToggleAvailability = async (facility: Facility, nextStatus?: string) => {
+    const resolved = nextStatus || (facility.isAvailable ? 'unavailable' : 'available');
     try {
       const res = await apiFetch('/api/facilities', {
         method: 'PATCH',
-        body: { id: facility.id, isAvailable: !facility.isAvailable },
+        body: { id: facility.id, facilityStatus: resolved, isAvailable: resolved === 'available' },
       });
       if (res.ok) {
-        toast.success(`${facility.name} ${facility.isAvailable ? 'deactivated' : 'reactivated'}`);
+        toast.success(`${facility.name} marked as ${resolved.replace('_', '-')}`);
         await fetchFacilities();
         await fetchAnalytics();
       } else {
@@ -280,7 +294,7 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
         toast.error(err.error || 'Failed to update facility');
       }
     } catch (err) {
-      toast.error('Failed to toggle facility status');
+      toast.error('Failed to update facility status');
     }
   };
 
@@ -323,6 +337,8 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
       name: facility.name,
       type: facility.type,
       capacity: facility.capacity,
+      rentalFee: Number(facility.rentalFee) || 0,
+      facilityStatus: facility.facilityStatus || (facility.isAvailable ? 'available' : 'unavailable'),
       description: facility.description || '',
       amenities: facility.amenities || '',
       imageUrl: facility.imageUrl || '',
@@ -358,7 +374,7 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
         />
         <Button
           onClick={() => {
-            setFormData({ name: '', type: 'sports', capacity: 0, description: '', amenities: '', imageUrl: '' });
+            setFormData({ name: '', type: 'sports', capacity: 0, rentalFee: 0, facilityStatus: 'available', description: '', amenities: '', imageUrl: '' });
             setSelectedImage(null);
             setIsAddOpen(true);
           }}
@@ -495,17 +511,19 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
                         <th className="text-left py-3 px-4 font-semibold text-xs uppercase tracking-wider text-gray-500">Name</th>
                         <th className="text-left py-3 px-4 font-semibold text-xs uppercase tracking-wider text-gray-500">Type</th>
                         <th className="text-center py-3 px-4 font-semibold text-xs uppercase tracking-wider text-gray-500">Capacity</th>
-                        <th className="text-center py-3 px-4 font-semibold text-xs uppercase tracking-wider text-gray-500">Status</th>
-                        <th className="text-center py-3 px-4 font-semibold text-xs uppercase tracking-wider text-gray-500">Available</th>
+                        <th className="text-center py-3 px-4 font-semibold text-xs uppercase tracking-wider text-gray-500">External Fee</th>
+                        <th className="text-center py-3 px-4 font-semibold text-xs uppercase tracking-wider text-gray-500">Operational Status</th>
                         <th className="text-right py-3 px-4 font-semibold text-xs uppercase tracking-wider text-gray-500">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y">
-                      {filteredFacilities.map(facility => (
+                      {filteredFacilities.map(facility => {
+                        const effStatus = facility.facilityStatus || (facility.isAvailable ? 'available' : 'unavailable');
+                        return (
                         <tr key={facility.id} className="hover:bg-gray-50/60 transition-colors">
                           <td className="py-3 px-4">
                             <div className="flex items-center gap-3">
-                              <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${facility.isAvailable ? 'bg-rose-50 text-rose-600' : 'bg-gray-100 text-gray-400'}`}>
+                              <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${effStatus === 'available' ? 'bg-rose-50 text-rose-600' : 'bg-gray-100 text-gray-400'}`}>
                                 <Building2 className="w-4 h-4" />
                               </div>
                               <div>
@@ -523,20 +541,31 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
                             <span className="font-semibold text-gray-700">{facility.capacity.toLocaleString()}</span>
                           </td>
                           <td className="py-3 px-4 text-center">
-                            <Badge className={facility.isAvailable
-                              ? 'bg-green-100 text-green-700 border-green-200 hover:bg-green-100'
-                              : 'bg-red-100 text-red-700 border-red-200 hover:bg-red-100'
-                            }>
-                              {facility.isAvailable ? 'Active' : 'Inactive'}
-                            </Badge>
+                            <span className="text-sm font-medium text-gray-700">
+                              ₱{(Number(facility.rentalFee) || 0).toLocaleString()}
+                            </span>
                           </td>
-                          <td className="py-3 px-4">
-                            <div className="flex items-center justify-center">
-                              <Switch
-                                checked={facility.isAvailable}
-                                onCheckedChange={() => handleToggleAvailability(facility)}
-                                className="data-[state=checked]:bg-green-600"
-                              />
+                          <td className="py-3 px-4 text-center">
+                            <div className="flex items-center justify-center gap-2">
+                              <Badge className={
+                                effStatus === 'available'
+                                  ? 'bg-green-100 text-green-700 border-green-200 hover:bg-green-100'
+                                  : effStatus === 'non_functional'
+                                    ? 'bg-red-100 text-red-700 border-red-200 hover:bg-red-100'
+                                    : 'bg-amber-100 text-amber-800 border-amber-200 hover:bg-amber-100'
+                              }>
+                                {effStatus === 'available' ? 'Available' : effStatus === 'non_functional' ? 'Non-Functional' : 'Unavailable'}
+                              </Badge>
+                              <Select value={effStatus} onValueChange={(v) => handleToggleAvailability(facility, v)}>
+                                <SelectTrigger className="h-7 w-[125px] text-[11px]">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="available">Available</SelectItem>
+                                  <SelectItem value="unavailable">Unavailable</SelectItem>
+                                  <SelectItem value="non_functional">Non-Functional</SelectItem>
+                                </SelectContent>
+                              </Select>
                             </div>
                           </td>
                           <td className="py-3 px-4 text-right">
@@ -550,7 +579,8 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
                             </div>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -802,16 +832,42 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="add-capacity">Capacity</Label>
-              <Input
-                id="add-capacity"
-                type="number"
-                min={0}
-                placeholder="0"
-                value={formData.capacity}
-                onChange={e => setFormData(prev => ({ ...prev, capacity: Number(e.target.value) || 0 }))}
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="add-capacity">Capacity</Label>
+                <Input
+                  id="add-capacity"
+                  type="number"
+                  min={0}
+                  placeholder="0"
+                  value={formData.capacity}
+                  onChange={e => setFormData(prev => ({ ...prev, capacity: Number(e.target.value) || 0 }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="add-fee">External Fee (₱)</Label>
+                <Input
+                  id="add-fee"
+                  type="number"
+                  min={0}
+                  placeholder="0"
+                  value={formData.rentalFee}
+                  onChange={e => setFormData(prev => ({ ...prev, rentalFee: Number(e.target.value) || 0 }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="add-status">Status</Label>
+                <Select value={formData.facilityStatus} onValueChange={v => setFormData(prev => ({ ...prev, facilityStatus: v }))}>
+                  <SelectTrigger id="add-status">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="available">Available</SelectItem>
+                    <SelectItem value="unavailable">Unavailable</SelectItem>
+                    <SelectItem value="non_functional">Non-Functional</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="add-description">Description</Label>
@@ -890,15 +946,40 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-capacity">Capacity</Label>
-              <Input
-                id="edit-capacity"
-                type="number"
-                min={0}
-                value={formData.capacity}
-                onChange={e => setFormData(prev => ({ ...prev, capacity: Number(e.target.value) || 0 }))}
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-capacity">Capacity</Label>
+                <Input
+                  id="edit-capacity"
+                  type="number"
+                  min={0}
+                  value={formData.capacity}
+                  onChange={e => setFormData(prev => ({ ...prev, capacity: Number(e.target.value) || 0 }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-fee">External Fee (₱)</Label>
+                <Input
+                  id="edit-fee"
+                  type="number"
+                  min={0}
+                  value={formData.rentalFee}
+                  onChange={e => setFormData(prev => ({ ...prev, rentalFee: Number(e.target.value) || 0 }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-status">Status</Label>
+                <Select value={formData.facilityStatus} onValueChange={v => setFormData(prev => ({ ...prev, facilityStatus: v }))}>
+                  <SelectTrigger id="edit-status">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="available">Available</SelectItem>
+                    <SelectItem value="unavailable">Unavailable</SelectItem>
+                    <SelectItem value="non_functional">Non-Functional</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="edit-description">Description</Label>

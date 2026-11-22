@@ -62,6 +62,7 @@ export function Layout({
     { id: 'bookings',            label: 'All Bookings',          icon: BookOpen,       roles: ['admin'] },
     { id: 'facilities',          label: 'Facility Management',   icon: Building2,      roles: ['admin'] },
     // SRS 3.1.5: GBMO oversees; Accountant verifies payments; guest submits proof. Now also for fundraising students/faculty.
+    { id: 'services-fees',       label: 'Services & Applicable Fees', icon: DollarSign, roles: ['guest', 'admin', 'staff'] },
     { id: 'payments',            label: 'Payments',              icon: DollarSign,     roles: ['admin', 'guest', 'staff', 'student', 'faculty'] },
     // SRS 2.1.3: Inventory management — admin only (or technical staff)
     { id: 'equipment',           label: 'Resource Inventory',    icon: Package,        roles: ['admin', 'staff'] },
@@ -97,7 +98,11 @@ export function Layout({
       }
       // ── ACCOUNTANT / CFO & ACCOUNTING STAFF ─────────────────────────────
       if (sub === 'accountant' || sub === 'accounting_staff') {
-        return ['dashboard', 'payments', 'calendar', 'approvals', 'endorsements', 'users', 'profile'].includes(item.id);
+        return ['dashboard', 'services-fees', 'payments', 'calendar', 'approvals', 'endorsements', 'users', 'profile'].includes(item.id);
+      }
+      // ── PROPERTY OFFICE CUSTODIAN (Encodes facilities & inventory) ──────
+      if (sub === 'property_office') {
+        return ['dashboard', 'calendar', 'facilities', 'services-fees', 'equipment', 'resource-calendar', 'profile'].includes(item.id);
       }
       // ── TECHNICAL STAFF ─────────────────────────────────────────────────
       if (sub === 'technical') {
@@ -113,12 +118,12 @@ export function Layout({
     }
 
     if (currentUser.role === 'admin') {
-      // GBMO sees payments + facility management; VP Admin and others do not
-      if (currentUser.subtype === 'gbmo') {
-        return item.roles.includes('admin'); // gbmo sees all admin items
+      // GBMO and Global Administrator see payments + facility management + services catalog; VP Admin hides internal ops menus
+      if (currentUser.subtype === 'gbmo' || currentUser.subtype === 'global_admin') {
+        return item.roles.includes('admin');
       }
       // Non-GBMO admins: hide payments and facility management
-      return !['payments', 'facilities'].includes(item.id) && item.roles.includes('admin');
+      return !['payments', 'facilities', 'services-fees'].includes(item.id) && item.roles.includes('admin');
     }
 
     if (currentUser.role === 'guest') {
