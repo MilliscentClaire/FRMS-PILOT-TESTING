@@ -385,7 +385,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
         const parsed = JSON.parse(request.dates);
         if (Array.isArray(parsed) && parsed.length > 0) days = parsed.length;
       }
-    } catch (e) {}
+    } catch (e) { }
 
     // Pre-populate invoiceItems for Accountant (Track B)
     const existingPayment = request.payments?.[0];
@@ -406,7 +406,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             multiplier: Number(it.multiplier) || 1,
           }));
         }
-      } catch (e) {}
+      } catch (e) { }
     }
 
     if (loadedItems.length === 0) {
@@ -421,11 +421,11 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
         },
         ...(Array.isArray(request.resourceRequests)
           ? request.resourceRequests.map((rr: any) => ({
-              desc: rr.resource?.name || "Resource",
-              qty: rr.quantityRequested || 1,
-              amount: rr.feeSnapshot || rr.resource?.rentalFee || 50,
-              multiplier: days,
-            }))
+            desc: rr.resource?.name || "Resource",
+            qty: rr.quantityRequested || 1,
+            amount: rr.feeSnapshot || rr.resource?.rentalFee || 50,
+            multiplier: days,
+          }))
           : []),
       ];
     }
@@ -648,7 +648,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
     }
   };
 
-  const RequestCard = ({ request }: { request: any }) => {
+  const renderRequestCard = (request: any) => {
     const canApprove = isCurrentApprover(request);
 
     const currentStageData = request.workflowStages.find(
@@ -662,7 +662,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
     ).length;
 
     return (
-      <Card className="mb-4">
+      <Card key={request.id} className="mb-4">
         <CardHeader>
           <div className="flex items-start justify-between">
             <div className="flex-1">
@@ -675,22 +675,22 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                 </Badge>
                 {(request.specialConsideration ||
                   request.reconsiderationStatus) && (
-                  <Badge
-                    className={
-                      request.reconsiderationStatus === "granted"
-                        ? "bg-purple-600 text-white gap-1"
-                        : request.reconsiderationStatus === "declined"
-                          ? "bg-slate-500 text-white gap-1"
-                          : "bg-amber-500 text-white gap-1"
-                    }
-                  >
-                    <Sparkles className="w-3 h-3" />
-                    VIP / Special Consideration
-                    {request.reconsiderationStatus
-                      ? ` (${request.reconsiderationStatus})`
-                      : ""}
-                  </Badge>
-                )}
+                    <Badge
+                      className={
+                        request.reconsiderationStatus === "granted"
+                          ? "bg-purple-600 text-white gap-1"
+                          : request.reconsiderationStatus === "declined"
+                            ? "bg-slate-500 text-white gap-1"
+                            : "bg-amber-500 text-white gap-1"
+                      }
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      VIP / Special Consideration
+                      {request.reconsiderationStatus
+                        ? ` (${request.reconsiderationStatus})`
+                        : ""}
+                    </Badge>
+                  )}
               </CardTitle>
               <div className="mt-1 text-sm text-gray-600">
                 <div className="flex items-center gap-4 flex-wrap">
@@ -778,7 +778,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                           });
                         }
                       }
-                    } catch (e) {}
+                    } catch (e) { }
                     return (
                       <div className="flex justify-between items-center">
                         <span className="font-medium text-gray-900">
@@ -823,37 +823,35 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
           {/* Adviser Status Section */}
           {request.adviserName && (
             <div
-              className={`mb-4 rounded-lg border p-3 text-sm ${
-                request.adviserStatus === "confirmed"
-                  ? "bg-green-50 border-green-200"
-                  : request.adviserStatus === "declined"
-                    ? "bg-red-50 border-red-200"
-                    : request.adviserStatus === "endorsed"
-                      ? "bg-blue-50 border-blue-200"
-                      : request.adviserStatus === "deadline_missed"
-                        ? "bg-red-100 border-red-400 ring-1 ring-red-300"
-                        : request.adviserStatus === "gbmo_approved_no_adviser"
-                          ? "bg-orange-50 border-orange-200"
-                          : "bg-amber-50 border-amber-200"
-              }`}
+              className={`mb-4 rounded-lg border p-3 text-sm ${request.adviserStatus === "confirmed"
+                ? "bg-green-50 border-green-200"
+                : request.adviserStatus === "declined"
+                  ? "bg-red-50 border-red-200"
+                  : request.adviserStatus === "endorsed"
+                    ? "bg-blue-50 border-blue-200"
+                    : request.adviserStatus === "deadline_missed"
+                      ? "bg-red-100 border-red-400 ring-1 ring-red-300"
+                      : request.adviserStatus === "gbmo_approved_no_adviser"
+                        ? "bg-orange-50 border-orange-200"
+                        : "bg-amber-50 border-amber-200"
+                }`}
             >
               <div className="flex items-start justify-between flex-wrap gap-2">
                 <div className="flex-1 min-w-0">
                   <p
-                    className={`font-medium ${
-                      request.adviserStatus === "confirmed"
-                        ? "text-green-800"
-                        : request.adviserStatus === "declined"
-                          ? "text-red-800"
-                          : request.adviserStatus === "endorsed"
-                            ? "text-blue-800"
-                            : request.adviserStatus === "deadline_missed"
-                              ? "text-red-900 font-bold"
-                              : request.adviserStatus ===
-                                  "gbmo_approved_no_adviser"
-                                ? "text-orange-800"
-                                : "text-amber-800"
-                    }`}
+                    className={`font-medium ${request.adviserStatus === "confirmed"
+                      ? "text-green-800"
+                      : request.adviserStatus === "declined"
+                        ? "text-red-800"
+                        : request.adviserStatus === "endorsed"
+                          ? "text-blue-800"
+                          : request.adviserStatus === "deadline_missed"
+                            ? "text-red-900 font-bold"
+                            : request.adviserStatus ===
+                              "gbmo_approved_no_adviser"
+                              ? "text-orange-800"
+                              : "text-amber-800"
+                      }`}
                   >
                     Adviser: {request.adviserName}
                     <span className="ml-2 text-xs font-normal">
@@ -868,7 +866,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                               : request.adviserStatus === "deadline_missed"
                                 ? " DEADLINE MISSED — GBMO Action Required"
                                 : request.adviserStatus ===
-                                    "gbmo_approved_no_adviser"
+                                  "gbmo_approved_no_adviser"
                                   ? "️ GBMO Cleared to Proceed Without Adviser"
                                   : " Pending Confirmation"}
                     </span>
@@ -1133,12 +1131,12 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                                 src={payment.receiptPhotoUrl}
                                 alt="Receipt"
                                 className="w-full max-h-48 object-contain rounded border cursor-pointer hover:opacity-80 transition"
-                                onClick={() => { const w = window.open(); if(w) w.document.write(`<img src="${payment.receiptPhotoUrl}" style="max-width:100%;" />`); }}
+                                onClick={() => { const w = window.open(); if (w) w.document.write(`<img src="${payment.receiptPhotoUrl}" style="max-width:100%;" />`); }}
                                 title="Click to view full size"
                               />
                               <button
                                 className="text-xs text-blue-600 underline mt-1"
-                                onClick={() => { const w = window.open(); if(w) w.document.write(`<img src="${payment.receiptPhotoUrl}" style="max-width:100%;" />`); }}
+                                onClick={() => { const w = window.open(); if (w) w.document.write(`<img src="${payment.receiptPhotoUrl}" style="max-width:100%;" />`); }}
                               >
                                 {" "}
                                 View Full Size
@@ -1162,69 +1160,69 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
           {/* VIP / Special Consideration Panel */}
           {(request.specialConsideration ||
             request.reconsiderationStatus === "requested") && (
-            <div className="p-3 rounded-lg border border-purple-300 bg-gradient-to-r from-amber-50 to-purple-50 space-y-2">
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <span className="text-xs font-semibold text-purple-900 flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-amber-600" />
-                  VIP / Special Consideration
-                </span>
-                {request.reconsiderationStatus && (
-                  <Badge
-                    variant="outline"
-                    className="text-xs capitalize border-purple-300 text-purple-800 bg-white"
-                  >
-                    Status: {request.reconsiderationStatus}
-                  </Badge>
+              <div className="p-3 rounded-lg border border-purple-300 bg-gradient-to-r from-amber-50 to-purple-50 space-y-2">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <span className="text-xs font-semibold text-purple-900 flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-amber-600" />
+                    VIP / Special Consideration
+                  </span>
+                  {request.reconsiderationStatus && (
+                    <Badge
+                      variant="outline"
+                      className="text-xs capitalize border-purple-300 text-purple-800 bg-white"
+                    >
+                      Status: {request.reconsiderationStatus}
+                    </Badge>
+                  )}
+                </div>
+                {request.specialConsideration && (
+                  <p className="text-sm text-purple-950 bg-white/80 rounded p-2 border border-purple-100">
+                    {request.specialConsideration}
+                  </p>
                 )}
-              </div>
-              {request.specialConsideration && (
-                <p className="text-sm text-purple-950 bg-white/80 rounded p-2 border border-purple-100">
-                  {request.specialConsideration}
-                </p>
-              )}
-              {currentUser.role === "admin" &&
-                request.reconsiderationStatus === "requested" && (
-                  <div className="flex flex-col sm:flex-row gap-2 pt-1">
-                    <Input
-                      placeholder="Optional remarks for Grant / Decline..."
-                      value={reconsiderationRemarks[request.id] || ""}
-                      onChange={(e) =>
-                        setReconsiderationRemarks((prev) => ({
-                          ...prev,
-                          [request.id]: e.target.value,
-                        }))
-                      }
-                      className="bg-white text-xs h-8 flex-1"
-                    />
-                    <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        className="bg-purple-600 hover:bg-purple-700 h-8 text-xs"
-                        disabled={reconsiderationSaving === request.id}
-                        onClick={() =>
-                          handleReconsiderationDecision(request.id, "grant")
+                {currentUser.role === "admin" &&
+                  request.reconsiderationStatus === "requested" && (
+                    <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                      <Input
+                        placeholder="Optional remarks for Grant / Decline..."
+                        value={reconsiderationRemarks[request.id] || ""}
+                        onChange={(e) =>
+                          setReconsiderationRemarks((prev) => ({
+                            ...prev,
+                            [request.id]: e.target.value,
+                          }))
                         }
-                      >
-                        <CheckCircle className="w-3.5 h-3.5 mr-1" />
-                        Grant
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        className="h-8 text-xs"
-                        disabled={reconsiderationSaving === request.id}
-                        onClick={() =>
-                          handleReconsiderationDecision(request.id, "decline")
-                        }
-                      >
-                        <XCircle className="w-3.5 h-3.5 mr-1" />
-                        Decline
-                      </Button>
+                        className="bg-white text-xs h-8 flex-1"
+                      />
+                      <div className="flex gap-2">
+                        <Button
+                          size="sm"
+                          className="bg-purple-600 hover:bg-purple-700 h-8 text-xs"
+                          disabled={reconsiderationSaving === request.id}
+                          onClick={() =>
+                            handleReconsiderationDecision(request.id, "grant")
+                          }
+                        >
+                          <CheckCircle className="w-3.5 h-3.5 mr-1" />
+                          Grant
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          className="h-8 text-xs"
+                          disabled={reconsiderationSaving === request.id}
+                          onClick={() =>
+                            handleReconsiderationDecision(request.id, "decline")
+                          }
+                        >
+                          <XCircle className="w-3.5 h-3.5 mr-1" />
+                          Decline
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                )}
-            </div>
-          )}
+                  )}
+              </div>
+            )}
 
           {/* View Details & Heads-Up Notes Buttons */}
           <div className="pt-2 flex gap-2">
@@ -1399,7 +1397,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             </Card>
           ) : (
             pendingRequests.map((request) => (
-              <RequestCard key={request.id} request={request} />
+              renderRequestCard(request)
             ))
           )}
         </TabsContent>
@@ -1413,7 +1411,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             </Card>
           ) : (
             approvedRequests.map((request) => (
-              <RequestCard key={request.id} request={request} />
+              renderRequestCard(request)
             ))
           )}
         </TabsContent>
@@ -1427,7 +1425,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             </Card>
           ) : (
             rejectedRequests.map((request) => (
-              <RequestCard key={request.id} request={request} />
+              renderRequestCard(request)
             ))
           )}
         </TabsContent>
@@ -1441,7 +1439,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             </Card>
           ) : (
             expiredRequests.map((request) => (
-              <RequestCard key={request.id} request={request} />
+              renderRequestCard(request)
             ))
           )}
         </TabsContent>
@@ -1455,14 +1453,14 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             </Card>
           ) : (
             cancelledRequests.map((request) => (
-              <RequestCard key={request.id} request={request} />
+              renderRequestCard(request)
             ))
           )}
         </TabsContent>
 
         <TabsContent value="all" className="space-y-4">
           {filteredRequests.map((request) => (
-            <RequestCard key={request.id} request={request} />
+            renderRequestCard(request)
           ))}
         </TabsContent>
       </Tabs>
@@ -1507,39 +1505,39 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                 selectedRequest.workflowStages?.some(
                   (s: any) => s.roleType === "accountant",
                 )) && (() => {
-                const p = selectedRequest.payments?.[0];
-                return (
-                  <div className="space-y-2 p-3 bg-indigo-50 border border-indigo-200 rounded-lg text-sm">
-                    <p className="font-semibold text-indigo-900">
-                      Track B — Billing & Payment Summary (Read-Only)
-                    </p>
-                    {p ? (
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-white p-2.5 rounded border border-indigo-100">
-                        <div>
-                          <span className="text-xs text-gray-500 block">Amount Due</span>
-                          <span className="font-semibold text-indigo-900">
-                            ₱{Number(p.amountDue || 0).toLocaleString("en-PH", { minimumFractionDigits: 2 })}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-xs text-gray-500 block">Payment Status</span>
-                          <Badge variant="outline" className="text-xs capitalize">
-                            {p.paymentStatus || "unpaid"}
-                          </Badge>
-                        </div>
-                        <div>
-                          <span className="text-xs text-gray-500 block">OR Number</span>
-                          <span className="font-medium">{p.orNumber || "—"}</span>
-                        </div>
-                      </div>
-                    ) : (
-                      <p className="text-xs text-indigo-700">
-                        Track B (Chief Financial Officer) runs in parallel and will issue the invoice.
+                  const p = selectedRequest.payments?.[0];
+                  return (
+                    <div className="space-y-2 p-3 bg-indigo-50 border border-indigo-200 rounded-lg text-sm">
+                      <p className="font-semibold text-indigo-900">
+                        Track B — Billing & Payment Summary (Read-Only)
                       </p>
-                    )}
-                  </div>
-                );
-              })()}
+                      {p ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-white p-2.5 rounded border border-indigo-100">
+                          <div>
+                            <span className="text-xs text-gray-500 block">Amount Due</span>
+                            <span className="font-semibold text-indigo-900">
+                              ₱{Number(p.amountDue || 0).toLocaleString("en-PH", { minimumFractionDigits: 2 })}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-xs text-gray-500 block">Payment Status</span>
+                            <Badge variant="outline" className="text-xs capitalize">
+                              {p.paymentStatus || "unpaid"}
+                            </Badge>
+                          </div>
+                          <div>
+                            <span className="text-xs text-gray-500 block">OR Number</span>
+                            <span className="font-medium">{p.orNumber || "—"}</span>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-xs text-indigo-700">
+                          Track B (Chief Financial Officer) runs in parallel and will issue the invoice.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
 
             {/* Accountant Stage — Track B Invoice Builder */}
             {isAccountantStaff &&

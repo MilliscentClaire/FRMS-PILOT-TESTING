@@ -273,14 +273,14 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
       const requesterDept = getRequesterDepartment(request);
       const matchesOrg = Boolean(
         reqOrg &&
-          adviserOrgs.some(
-            (o: string) => reqOrg.includes(o) || o.includes(reqOrg),
-          ),
+        adviserOrgs.some(
+          (o: string) => reqOrg.includes(o) || o.includes(reqOrg),
+        ),
       );
       const matchesDept = Boolean(
         approverDept &&
-          requesterDept &&
-          isSameDepartment(approverDept, requesterDept),
+        requesterDept &&
+        isSameDepartment(approverDept, requesterDept),
       );
       return matchesOrg || matchesDept ? stage : undefined;
     }
@@ -516,7 +516,7 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
     return baseRole;
   };
 
-  const RequestCard = ({ request }: { request: any }) => {
+  const renderRequestCard = (request: any) => {
     const canApproveRequest = isMyTurn(request);
     // Find the stage to show in the blue box - prefer the pending one if it's our turn, otherwise fallback to any matching stage
     const myStage = canApproveRequest
@@ -533,7 +533,7 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
       : request.workflowStages.length;
 
     return (
-      <Card className="mb-4">
+      <Card key={request.id} className="mb-4">
         <CardHeader>
           <div className="flex items-start justify-between">
             <div className="flex-1">
@@ -686,7 +686,7 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
                           });
                         }
                       }
-                    } catch (e) {}
+                    } catch (e) { }
                     return (
                       <div className="flex justify-between items-center">
                         <span className="font-medium text-gray-900">
@@ -728,20 +728,57 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
             <p className="text-sm mt-1">{request.purpose}</p>
           </div>
 
-          {parseArrayField(request.equipmentNeeded).length > 0 && (
+          {request.specialConsideration && (
+            <div className="p-2.5 rounded-lg border border-amber-200 bg-amber-50 text-xs text-amber-900 space-y-0.5">
+              <p className="font-semibold">VIP / Special Consideration Directive:</p>
+              <p>{request.specialConsideration}</p>
+            </div>
+          )}
+
+          {((Array.isArray(request.resourceRequests) && request.resourceRequests.length > 0) ||
+            parseArrayField(request.equipmentNeeded).length > 0) && (
+              <div>
+                <span className="text-sm text-gray-600 flex items-center gap-1">
+                  <Wrench className="w-3 h-3" />
+                  Equipment Requested:
+                </span>
+                <div className="flex flex-wrap gap-1.5 mt-1">
+                  {Array.isArray(request.resourceRequests) && request.resourceRequests.length > 0
+                    ? request.resourceRequests.map((rr: any, idx: number) => (
+                      <Badge key={rr.id || idx} variant="outline" className="text-xs">
+                        {rr.resource?.name || rr.name || "Equipment"} × {rr.quantityRequested || 1}
+                      </Badge>
+                    ))
+                    : parseArrayField(request.equipmentNeeded).map(
+                      (item: string, idx: number) => (
+                        <Badge key={idx} variant="outline" className="text-xs">
+                          {item}
+                        </Badge>
+                      ),
+                    )}
+                </div>
+              </div>
+            )}
+
+          {Array.isArray(request.personnel) && request.personnel.length > 0 && (
             <div>
               <span className="text-sm text-gray-600 flex items-center gap-1">
-                <Wrench className="w-3 h-3" />
-                Equipment Needed:
+                <Users className="w-3 h-3" />
+                Personnel Requested:
               </span>
-              <div className="flex flex-wrap gap-1 mt-1">
-                {parseArrayField(request.equipmentNeeded).map(
-                  (item: string, idx: number) => (
-                    <Badge key={idx} variant="outline" className="text-xs">
-                      {item}
+              <div className="flex flex-wrap gap-1.5 mt-1">
+                {request.personnel.map((p: any, idx: number) => {
+                  const roleName = (p.role || "").replace(/_/g, " ");
+                  const countLabel =
+                    p.maxStaff && p.maxStaff !== p.minStaff
+                      ? `${p.minStaff || 1}–${p.maxStaff}`
+                      : `${p.minStaff || 1}`;
+                  return (
+                    <Badge key={p.id || idx} variant="outline" className="text-xs capitalize">
+                      {roleName} ({countLabel} staff)
                     </Badge>
-                  ),
-                )}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -957,7 +994,7 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
             </Card>
           ) : (
             myPendingRequests.map((request) => (
-              <RequestCard key={request.id} request={request} />
+              renderRequestCard(request)
             ))
           )}
         </TabsContent>
@@ -971,7 +1008,7 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
             </Card>
           ) : (
             myReviewedRequests.map((request) => (
-              <RequestCard key={request.id} request={request} />
+              renderRequestCard(request)
             ))
           )}
         </TabsContent>
@@ -985,7 +1022,7 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
             </Card>
           ) : (
             myCancelledRequests.map((request) => (
-              <RequestCard key={request.id} request={request} />
+              renderRequestCard(request)
             ))
           )}
         </TabsContent>
@@ -999,7 +1036,7 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
             </Card>
           ) : (
             allMyRequests.map((request) => (
-              <RequestCard key={request.id} request={request} />
+              renderRequestCard(request)
             ))
           )}
         </TabsContent>

@@ -310,7 +310,18 @@ function App() {
           timestamp: new Date(n.createdAt),
           read: n.read,
         }));
-        setNotifications(mapped);
+        setNotifications((prev) => {
+          if (
+            prev.length === mapped.length &&
+            prev.every(
+              (item, idx) =>
+                item.id === mapped[idx]?.id && item.read === mapped[idx]?.read,
+            )
+          ) {
+            return prev;
+          }
+          return mapped;
+        });
       }
     } catch (e) {
       console.error('Failed to fetch notifications', e);

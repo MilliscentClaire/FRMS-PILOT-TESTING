@@ -445,8 +445,8 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
     }
   };
 
-  const RequestCard = ({ request }: { request: FacilityRequest }) => (
-    <Card className="mb-4 hover:shadow-md transition-shadow">
+  const renderRequestCard = (request: FacilityRequest) => (
+    <Card key={request.id} className="mb-4 hover:shadow-md transition-shadow">
       <CardHeader>
         <div className="flex flex-col sm:flex-row items-start sm:justify-between gap-4 sm:gap-2">
           <div
@@ -602,7 +602,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
                         });
                       }
                     }
-                  } catch (e) {}
+                  } catch (e) { }
                   return (
                     <div className="flex justify-between items-center">
                       <span className="font-medium text-gray-900">
@@ -673,15 +673,15 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
               ?.comments ||
               request.approvalStages.find((s: any) => s.status === "rejected")
                 ?.rejectionReason) && (
-              <p className="text-red-700 text-xs mt-1">
-                {
-                  request.approvalStages.find((s: any) => s.status === "rejected")
-                    ?.comments ||
-                  request.approvalStages.find((s: any) => s.status === "rejected")
-                    ?.rejectionReason
-                }
-              </p>
-            )}
+                <p className="text-red-700 text-xs mt-1">
+                  {
+                    request.approvalStages.find((s: any) => s.status === "rejected")
+                      ?.comments ||
+                    request.approvalStages.find((s: any) => s.status === "rejected")
+                      ?.rejectionReason
+                  }
+                </p>
+              )}
           </div>
         )}
 
@@ -846,7 +846,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
             </Card>
           ) : (
             filteredRequests.map((request) => (
-              <RequestCard key={request.id} request={request} />
+              renderRequestCard(request)
             ))
           )}
         </TabsContent>
@@ -861,7 +861,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
             </Card>
           ) : (
             pendingRequests.map((request) => (
-              <RequestCard key={request.id} request={request} />
+              renderRequestCard(request)
             ))
           )}
         </TabsContent>
@@ -876,7 +876,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
             </Card>
           ) : (
             approvedRequests.map((request) => (
-              <RequestCard key={request.id} request={request} />
+              renderRequestCard(request)
             ))
           )}
         </TabsContent>
@@ -891,7 +891,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
             </Card>
           ) : (
             rejectedRequests.map((request) => (
-              <RequestCard key={request.id} request={request} />
+              renderRequestCard(request)
             ))
           )}
         </TabsContent>
@@ -906,7 +906,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
             </Card>
           ) : (
             cancelledRequests.map((request) => (
-              <RequestCard key={request.id} request={request} />
+              renderRequestCard(request)
             ))
           )}
         </TabsContent>
@@ -921,7 +921,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
             </Card>
           ) : (
             expiredRequests.map((request) => (
-              <RequestCard key={request.id} request={request} />
+              renderRequestCard(request)
             ))
           )}
         </TabsContent>
@@ -1025,13 +1025,13 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
                                 );
                               }
                             }
-                          } catch (e) {}
+                          } catch (e) { }
                           return (
                             <div className="flex justify-between">
                               <span>
                                 {new Date(
                                   selectedRequest.date ||
-                                    selectedRequest.timeStart,
+                                  selectedRequest.timeStart,
                                 ).toLocaleDateString("en-US", {
                                   weekday: "long",
                                   month: "long",
@@ -1042,20 +1042,20 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
                               <span className="text-gray-500">
                                 {selectedRequest.timeStart
                                   ? new Date(
-                                      selectedRequest.timeStart,
-                                    ).toLocaleTimeString([], {
-                                      hour: "2-digit",
-                                      minute: "2-digit",
-                                    })
+                                    selectedRequest.timeStart,
+                                  ).toLocaleTimeString([], {
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  })
                                   : ""}{" "}
                                 -{" "}
                                 {selectedRequest.timeEnd
                                   ? new Date(
-                                      selectedRequest.timeEnd,
-                                    ).toLocaleTimeString([], {
-                                      hour: "2-digit",
-                                      minute: "2-digit",
-                                    })
+                                    selectedRequest.timeEnd,
+                                  ).toLocaleTimeString([], {
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  })
                                   : ""}
                               </span>
                             </div>
@@ -1134,7 +1134,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
                   )}
                   {selectedRequest.updatedAt &&
                     selectedRequest.updatedAt !==
-                      selectedRequest.submittedAt && (
+                    selectedRequest.submittedAt && (
                       <p>
                         Resubmitted/Edited:{" "}
                         {new Date(selectedRequest.updatedAt).toLocaleString()}
@@ -1260,18 +1260,18 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
                     <p className="font-medium">
                       {requestToCancel.timeStart
                         ? new Date(
-                            requestToCancel.timeStart,
-                          ).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })
+                          requestToCancel.timeStart,
+                        ).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })
                         : ""}{" "}
                       -{" "}
                       {requestToCancel.timeEnd
                         ? new Date(requestToCancel.timeEnd).toLocaleTimeString(
-                            [],
-                            { hour: "2-digit", minute: "2-digit" },
-                          )
+                          [],
+                          { hour: "2-digit", minute: "2-digit" },
+                        )
                         : ""}
                     </p>
                   </div>

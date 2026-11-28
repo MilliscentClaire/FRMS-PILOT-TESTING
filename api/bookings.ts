@@ -180,7 +180,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       // Build resource requests list using resolved catalog entries (with fee snapshot)
       const resourceData = resolvedResources.items.map((item) => ({
-        resourceId: item.resourceId,
+        resourceId: String(item.resourceId),
         quantityRequested: item.quantityRequested,
         feeSnapshot: item.feeSnapshot,
       }));

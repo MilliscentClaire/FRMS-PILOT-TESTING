@@ -1107,6 +1107,12 @@ app.post('/api/bookings', async (req, res) => {
         dateTimes: dateTimes || null,
         userId: user.id,
         facilityId: facility.id,
+        adviserName: req.body.adviserName || null,
+        adviserEmail: req.body.adviserEmail || null,
+        adviserStatus: req.body.adviserName ? 'pending' : 'not_required',
+        layoutFileUrl: req.body.layoutFileUrl || null,
+        layoutDescription: req.body.layoutDescription || null,
+        agreedToGuidelines: Boolean(req.body.agreedToGuidelines),
         specialConsideration: formattedSpecialConsideration,
         reconsiderationStatus: formattedSpecialConsideration ? 'requested' : null,
         workflowStages: { create: stagesData },
@@ -1118,6 +1124,7 @@ app.post('/api/bookings', async (req, res) => {
         user: true,
         workflowStages: { orderBy: { stageOrder: 'asc' } },
         personnel: true,
+        resourceRequests: { include: { resource: true } },
       },
     });
 

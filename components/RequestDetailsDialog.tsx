@@ -144,47 +144,132 @@ export function RequestDetailsDialog({
 }: RequestDetailsDialogProps) {
   if (!request) return null;
 
-  const equipmentNeeded = parseArrayField(request.equipmentNeeded);
-  const personnelNeeded = parseArrayField(request.personnelNeeded);
+  // Normalize equipment from Prisma `resourceRequests` relation first, falling back to legacy `equipmentNeeded`
+  const structuredResources: Array<{
+    label: string;
+    isIct: boolean;
+    quantity: number;
+    status?: string;
+  }> =
+    Array.isArray(request.resourceRequests) && request.resourceRequests.length > 0
+      ? request.resourceRequests.map((rr: any) => {
+          const name = rr?.resource?.name || rr?.name || "Equipment";
+          const qty = Number(rr?.quantityRequested) || 1;
+          const cat = String(rr?.resource?.category || "").toLowerCase();
+          const managedBy = String(rr?.resource?.managedBy || "").toLowerCase();
+          const isIct =
+            cat === "ict" ||
+            managedBy === "ict" ||
+            ICT_KEYWORDS.some((kw) => name.toLowerCase().includes(kw));
+          return {
+            label: `${name} × ${qty}`,
+            isIct,
+            quantity: qty,
+            status: rr?.status,
+          };
+        })
+      : parseArrayField(request.equipmentNeeded).map((item: string) => ({
+          label: item,
+          isIct: ICT_KEYWORDS.some((kw) => item.toLowerCase().includes(kw)),
+          quantity: 1,
+        }));
 
-  // Split equipment into Physical and ICT
-  const physicalResources = equipmentNeeded.filter(
-    (item: string) =>
-      !ICT_KEYWORDS.some((kw) => item.toLowerCase().includes(kw)),
-  );
-  const ictResources = equipmentNeeded.filter((item: string) =>
-    ICT_KEYWORDS.some((kw) => item.toLowerCase().includes(kw)),
-  );
+  const physicalResources = structuredResources
+    .filter((item) => !item.isIct)
+    .map((item) => item.label);
+  const ictResources = structuredResources
+    .filter((item) => item.isIct)
+    .map((item) => item.label);
 
-  // Split personnel into staff vs social/special services
-  const regularPersonnel = personnelNeeded.filter(
-    (v: string) =>
-      PERSONNEL_KEYS.includes(v) ||
-      (!SPECIAL_KEYS.includes(v) && !PERSONNEL_KEYS.includes(v)),
-  );
-  const specialPersonnel = personnelNeeded.filter((v: string) =>
-    SPECIAL_KEYS.includes(v),
-  );
-  // Separate: check both lists explicitly
-  const staffPersonnel = personnelNeeded.filter((v: string) =>
-    PERSONNEL_KEYS.includes(v),
-  );
-  const socialPersonnel = personnelNeeded.filter((v: string) =>
-    SPECIAL_KEYS.includes(v),
-  );
-  // Any that don't match either list — show in staff section
-  const unknownPersonnel = personnelNeeded.filter(
-    (v: string) => !PERSONNEL_KEYS.includes(v) && !SPECIAL_KEYS.includes(v),
-  );
+  // Normalize personnel from Prisma `personnel` relation first, falling back to legacy `personnelNeeded`
+  const rawPersonnelEntries: Array<{
+    role: string;
+    minStaff: number;
+    maxStaff: number | null;
+    assignedNames: string[];
+    assignedBy?: string | null;
+  }> =
+    Array.isArray(request.personnel) && request.personnel.length > 0
+      ? request.personnel.map((p: any) => {
+          if (typeof p === "string") {
+            return { role: p, minStaff: 1, maxStaff: null, assignedNames: [] };
+          }
+          let assignedNames: string[] = [];
+          if (p?.assignedNames) {
+            try {
+              const parsed =
+                typeof p.assignedNames === "string"
+                  ? JSON.parse(p.assignedNames)
+                  : p.assignedNames;
+              if (Array.isArray(parsed)) {
+                assignedNames = parsed.map((n) => String(n).trim()).filter(Boolean);
+              }
+            } catch {
+              assignedNames = String(p.assignedNames)
+                .split(",")
+                .map((n) => n.trim())
+                .filter(Boolean);
+            }
+          }
+          return {
+            role: String(p?.role || ""),
+            minStaff: Number(p?.minStaff) || 1,
+            maxStaff: p?.maxStaff ? Number(p.maxStaff) : null,
+            assignedNames,
+            assignedBy: p?.assignedBy || null,
+          };
+        })
+      : parseArrayField(request.personnelNeeded).map((role: string) => ({
+          role,
+          minStaff: 1,
+          maxStaff: null,
+          assignedNames: [],
+        }));
 
   const getPersonnelLabel = (v: string) =>
-    PERSONNEL_LABELS[v] || SPECIAL_LABELS[v] || v;
+    PERSONNEL_LABELS[v] ||
+    SPECIAL_LABELS[v] ||
+    v.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+
+  const formatPersonnelBadge = (entry: {
+    role: string;
+    minStaff: number;
+    maxStaff: number | null;
+    assignedNames: string[];
+  }) => {
+    const baseLabel = getPersonnelLabel(entry.role);
+    const countStr =
+      entry.maxStaff && entry.maxStaff !== entry.minStaff
+        ? `${entry.minStaff}–${entry.maxStaff} staff`
+        : `${entry.minStaff || 1} staff`;
+    if (entry.assignedNames.length > 0) {
+      return `${baseLabel} (${countStr} · Assigned: ${entry.assignedNames.join(", ")})`;
+    }
+    return `${baseLabel} (${countStr})`;
+  };
+
+  const staffPersonnel = rawPersonnelEntries.filter(
+    (e) => !SPECIAL_KEYS.includes(e.role),
+  );
+  const socialPersonnel = rawPersonnelEntries.filter((e) =>
+    SPECIAL_KEYS.includes(e.role),
+  );
 
   let parsedDates: string[] = [];
   let parsedTimes: Record<string, { start: string; end: string }> = {};
   try {
-    if (request.dates) parsedDates = JSON.parse(request.dates);
-    if (request.dateTimes) parsedTimes = JSON.parse(request.dateTimes);
+    if (request.dates) {
+      parsedDates =
+        typeof request.dates === "string"
+          ? JSON.parse(request.dates)
+          : request.dates;
+    }
+    if (request.dateTimes) {
+      parsedTimes =
+        typeof request.dateTimes === "string"
+          ? JSON.parse(request.dateTimes)
+          : request.dateTimes;
+    }
   } catch (e) {}
 
   const firstDateKey = parsedDates[0]
@@ -229,7 +314,7 @@ export function RequestDetailsDialog({
     request.activityType ||
     "";
 
-  const hasPersonnel = staffPersonnel.length > 0 || unknownPersonnel.length > 0;
+  const hasPersonnel = staffPersonnel.length > 0;
   const hasSocial = socialPersonnel.length > 0;
 
   return (
@@ -285,18 +370,70 @@ export function RequestDetailsDialog({
               value={request.contactEmail || request.user?.email}
             />
             <InfoRow
+              label="Requester ID / Role"
+              value={
+                request.user?.idNumber
+                  ? `${request.user.idNumber} (${request.user?.role || ""})`
+                  : request.user?.role || null
+              }
+            />
+            {parsedDates.length > 1 && (
+              <div className="py-1.5 border-b border-gray-100 text-sm">
+                <p className="text-gray-500 mb-1">Per-Day Schedule</p>
+                <div className="space-y-1">
+                  {parsedDates.map((d: string, i: number) => {
+                    const dt = new Date(d);
+                    const key = dt.toDateString();
+                    const slot = parsedTimes[key];
+                    return (
+                      <div key={i} className="flex justify-between text-xs text-gray-800">
+                        <span className="font-medium">
+                          {dt.toLocaleDateString("en-US", {
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                          })}
+                        </span>
+                        <span>
+                          {slot ? `${slot.start} - ${slot.end}` : timeDisplay}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            <InfoRow
               label="Participants / Audiences"
-              value={request.participants}
+              value={
+                request.participants ||
+                (request.expectedAttendees
+                  ? `${request.expectedAttendees} expected attendees`
+                  : null)
+              }
             />
             <div className="py-1.5 border-b border-gray-100 last:border-0 text-sm">
               <p className="text-gray-500 mb-1">Program/Nature of Activity</p>
-              <p className="text-gray-900">{request.programDetails || "—"}</p>
+              <p className="text-gray-900">
+                {request.programDetails || request.purpose || "—"}
+              </p>
             </div>
+            {request.specialConsideration && (
+              <div className="mt-2 p-2.5 rounded border border-amber-200 bg-amber-50 text-xs text-amber-900 space-y-1">
+                <p className="font-semibold">
+                  VIP / Immediate Event Exception &amp; Special Consideration
+                  {request.reconsiderationStatus
+                    ? ` (${String(request.reconsiderationStatus).toUpperCase()})`
+                    : ""}
+                </p>
+                <p>{request.specialConsideration}</p>
+              </div>
+            )}
           </div>
 
           {/* ② Venue & Attendees */}
           <SectionTitle num={2} title="Venue & Attendees" />
-          <div className="bg-gray-50 rounded-lg p-4">
+          <div className="bg-gray-50 rounded-lg p-4 space-y-1">
             <InfoRow
               label="Venue"
               value={request.facility?.name || request.facility || "Unknown"}
@@ -309,16 +446,46 @@ export function RequestDetailsDialog({
                   : null
               }
             />
-            {request.suspendClasses && (
-              <InfoRow label="Suspension of Classes" value="Requested" />
+            <InfoRow
+              label="Suspension of Classes"
+              value={request.suspendClasses ? "Requested (Yes)" : "No"}
+            />
+            {request.layoutDescription && (
+              <InfoRow
+                label="Venue Layout / Setup Notes"
+                value={request.layoutDescription}
+              />
+            )}
+            {request.layoutFileUrl && (
+              <div className="py-1.5 text-sm">
+                <p className="text-gray-500 mb-1">Venue Layout / Floor Plan</p>
+                <button
+                  type="button"
+                  className="text-xs font-medium text-[#C41E3A] underline"
+                  onClick={() => {
+                    const w = window.open();
+                    if (w) {
+                      w.document.write(
+                        `<img src="${request.layoutFileUrl}" style="max-width:100%;" alt="Venue Layout" />`,
+                      );
+                    }
+                  }}
+                >
+                  View Attached Floor Plan / Layout
+                </button>
+              </div>
             )}
           </div>
 
           {/* ③ Resources & Equipment */}
-          {equipmentNeeded.length > 0 && (
-            <>
-              <SectionTitle num={3} title="Resources & Equipment" />
-              <div className="bg-gray-50 rounded-lg p-4 space-y-3">
+          <SectionTitle num={3} title="Resources & Equipment" />
+          <div className="bg-gray-50 rounded-lg p-4 space-y-3">
+            {structuredResources.length === 0 ? (
+              <p className="text-sm text-gray-500">
+                No additional equipment requested (venue only).
+              </p>
+            ) : (
+              <>
                 {physicalResources.length > 0 && (
                   <div>
                     <p className="text-xs font-medium text-gray-500 mb-2 uppercase tracking-wider">
@@ -355,32 +522,34 @@ export function RequestDetailsDialog({
                     </div>
                   </div>
                 )}
-              </div>
-            </>
-          )}
+              </>
+            )}
+          </div>
 
           {/* ④ Personnel Services */}
-          {(hasPersonnel || hasSocial) && (
-            <>
-              <SectionTitle num={4} title="Personnel Services" />
-              <div className="bg-gray-50 rounded-lg p-4 space-y-3">
+          <SectionTitle num={4} title="Personnel Services" />
+          <div className="bg-gray-50 rounded-lg p-4 space-y-3">
+            {!hasPersonnel && !hasSocial ? (
+              <p className="text-sm text-gray-500">
+                No personnel support services requested.
+              </p>
+            ) : (
+              <>
                 {hasPersonnel && (
                   <div>
                     <p className="text-xs font-medium text-gray-500 mb-2 uppercase tracking-wider">
-                      Staff Support
+                      Staff Support &amp; Requested Headcount
                     </p>
                     <div className="flex flex-wrap gap-2">
-                      {[...staffPersonnel, ...unknownPersonnel].map(
-                        (v: string, idx: number) => (
-                          <Badge
-                            key={idx}
-                            variant="outline"
-                            className="bg-green-50 text-green-700"
-                          >
-                            {getPersonnelLabel(v)}
-                          </Badge>
-                        ),
-                      )}
+                      {staffPersonnel.map((entry, idx) => (
+                        <Badge
+                          key={idx}
+                          variant="outline"
+                          className="bg-green-50 text-green-700"
+                        >
+                          {formatPersonnelBadge(entry)}
+                        </Badge>
+                      ))}
                     </div>
                   </div>
                 )}
@@ -390,21 +559,21 @@ export function RequestDetailsDialog({
                       Social / Special Services
                     </p>
                     <div className="flex flex-wrap gap-2">
-                      {socialPersonnel.map((v: string, idx: number) => (
+                      {socialPersonnel.map((entry, idx) => (
                         <Badge
                           key={idx}
                           variant="outline"
                           className="bg-purple-50 text-purple-700"
                         >
-                          {getPersonnelLabel(v)}
+                          {formatPersonnelBadge(entry)}
                         </Badge>
                       ))}
                     </div>
                   </div>
                 )}
-              </div>
-            </>
-          )}
+              </>
+            )}
+          </div>
 
           {/* Adviser Info */}
           {request.adviserName && (
