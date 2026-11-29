@@ -32,6 +32,7 @@ interface FacilityItem {
   description?: string | null;
   amenities?: string | null;
   imageUrl?: string | null;
+  socialMediaUrl?: string | null;
 }
 
 interface ResourceItem {
@@ -214,6 +215,16 @@ export function ExternalServicesCatalog({ currentUser }: { currentUser: User }) 
                         <p className="text-[11px] text-gray-500">
                           <strong>Inclusions:</strong> {f.amenities}
                         </p>
+                      )}
+                      {f.socialMediaUrl && (
+                        <a
+                          href={f.socialMediaUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[#C41E3A] hover:underline"
+                        >
+                          Official Venue Page ↗
+                        </a>
                       )}
                     </CardContent>
                   </div>

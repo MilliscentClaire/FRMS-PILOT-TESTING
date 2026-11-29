@@ -32,6 +32,7 @@ export const venueCategories = [
 export const internalActivityTypes = [
   { value: 'university', label: 'University Sponsored' },
   { value: 'student',    label: 'Student Sponsored' },
+  { value: 'others',     label: 'Others (Please specify)' },
 ];
 
 // External / Guest (UNC-FM-GB-26)

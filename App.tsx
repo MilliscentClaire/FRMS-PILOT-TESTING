@@ -461,10 +461,10 @@ function App() {
             // CFO / Accountant / Accounting Staff (Guest payment stage) → AdminApprovals
             ) : (currentUser.role === 'staff' && ['accountant', 'accounting_staff'].includes(currentUser.subtype || '')) ? (
               <AdminApprovals currentUser={currentUser} />
-            // Safety Officer, Venue Coordinator, ICT / Lab Roles, Sports Development Office, Faculty, or Endorsed Representative → FacultyApprovals
+            // Safety Officer, Venue Coordinator, ICT / Lab / Mechanical Roles, Sports Development Office, Faculty, or Endorsed Representative → FacultyApprovals
             ) : (currentUser.isEndorsed ||
                 currentUser.role === 'faculty' ||
-                (currentUser.role === 'staff' && ['safety_officer', 'venue_coordinator', 'ict_head', 'ict_tech_head', 'ict_supervisor', 'lab_custodian', 'sports_development_office'].includes(currentUser.subtype || ''))) ? (
+                (currentUser.role === 'staff' && ['safety_officer', 'venue_coordinator', 'ict_head', 'ict_tech_head', 'ict_supervisor', 'lab_custodian', 'mechanical_engineer', 'sports_development_office'].includes(currentUser.subtype || ''))) ? (
               <FacultyApprovals currentUser={currentUser} />
             ) : <Navigate to="/dashboard" replace />
           } />
@@ -472,7 +472,7 @@ function App() {
             (!currentUser.isEndorsed && (
               currentUser.role === 'faculty' ||
               currentUser.role === 'admin' ||
-              (currentUser.role === 'staff' && ['ict_head', 'ict_tech_head', 'ict_supervisor', 'lab_custodian', 'safety_officer', 'venue_coordinator', 'accountant', 'accounting_staff', 'sports_development_office'].includes(currentUser.subtype || ''))
+              (currentUser.role === 'staff' && ['ict_head', 'ict_tech_head', 'ict_supervisor', 'lab_custodian', 'mechanical_engineer', 'safety_officer', 'venue_coordinator', 'accountant', 'accounting_staff', 'sports_development_office'].includes(currentUser.subtype || ''))
             ))
               ? <Endorsements currentUser={currentUser} />
               : <Navigate to={currentUser.isEndorsed ? "/approvals" : "/dashboard"} replace />

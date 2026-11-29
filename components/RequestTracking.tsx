@@ -55,6 +55,8 @@ import {
   Bell,
   Sparkles,
   MessageSquare,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { ProgressTracker } from "./ProgressTracker";
 import { Button } from "./ui/button";
@@ -173,6 +175,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
   const [reconsiderTarget, setReconsiderTarget] = useState<any | null>(null);
   const [reconsiderMessage, setReconsiderMessage] = useState("");
   const [isSendingReconsider, setIsSendingReconsider] = useState(false);
+  const [expandedPendingMap, setExpandedPendingMap] = useState<Record<string, boolean>>({});
 
   const formatTrackedBooking = (b: any) => ({
     ...b,
@@ -230,6 +233,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
   const approvedRequests = userRequests.filter(
     (r) => r.status === "approved" || r.status === "confirmed"
   );
+  const completedRequests = userRequests.filter((r) => r.status === "completed");
   const rejectedRequests = userRequests.filter((r) => r.status === "rejected");
   const expiredRequests = userRequests.filter((r) => r.status === "expired");
   const cancelledRequests = userRequests.filter((r) => r.status === "cancelled");
@@ -242,6 +246,13 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
           <Badge className="bg-green-600">
             <CheckCircle2 className="w-3 h-3 mr-1" />
             {status === "confirmed" ? "Confirmed" : "Approved"}
+          </Badge>
+        );
+      case "completed":
+        return (
+          <Badge className="bg-violet-600">
+            <CheckCircle2 className="w-3 h-3 mr-1" />
+            Cleared / Completed
           </Badge>
         );
       case "rejected":
@@ -549,12 +560,38 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
         style={{ cursor: "pointer" }}
         aria-label="View full request details"
       >
-        {/* Progress Tracker */}
-        <div className="bg-gray-50 p-3 rounded-lg">
-          <h4 className="text-xs font-medium mb-2 text-gray-700">
+        {/* Progress Tracker & Expandable Pending Approver Dropdown */}
+        <div className="bg-gray-50 p-3 rounded-lg space-y-2">
+          <h4 className="text-xs font-medium text-gray-700">
             Approval Status
           </h4>
           <ProgressTracker stages={request.workflowStages || request.approvalStages || []} variant="compact" />
+          {request.status === "pending" && (() => {
+            const pendingStages = (request.workflowStages || request.approvalStages || []).filter((s: any) => s.status === "pending");
+            if (pendingStages.length === 0) return null;
+            const isExpanded = !!expandedPendingMap[request.id];
+            return (
+              <div className="pt-1 border-t border-gray-200/80" onClick={(e) => e.stopPropagation()}>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedPendingMap((prev) => ({ ...prev, [request.id]: !prev[request.id] }))
+                  }
+                  className="w-full flex items-center justify-between text-xs font-medium text-amber-800 hover:text-amber-950 py-1"
+                >
+                  <span>Awaiting Approval From ({pendingStages.length})</span>
+                  {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+                {isExpanded && (
+                  <ul className="mt-1 pl-4 list-disc text-xs text-gray-700 space-y-0.5">
+                    {pendingStages.map((s: any, idx: number) => (
+                      <li key={s.id || idx}>{s.stageName}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Request Summary */}
@@ -815,6 +852,14 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
           <TabsTrigger value="approved" className="whitespace-nowrap">
             Approved
           </TabsTrigger>
+          <TabsTrigger value="completed" className="whitespace-nowrap">
+            Completed / Cleared
+            {completedRequests.length > 0 && (
+              <Badge variant="secondary" className="ml-2">
+                {completedRequests.length}
+              </Badge>
+            )}
+          </TabsTrigger>
           <TabsTrigger value="rejected" className="whitespace-nowrap">
             Rejected
           </TabsTrigger>
@@ -876,6 +921,21 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
             </Card>
           ) : (
             approvedRequests.map((request) => (
+              renderRequestCard(request)
+            ))
+          )}
+        </TabsContent>
+
+        <TabsContent value="completed" className="space-y-4">
+          {completedRequests.length === 0 ? (
+            <Card>
+              <CardContent className="py-12 text-center text-gray-500">
+                <CheckCircle2 className="w-12 h-12 mx-auto mb-4 text-gray-400" />
+                <p>No cleared / completed events yet</p>
+              </CardContent>
+            </Card>
+          ) : (
+            completedRequests.map((request) => (
               renderRequestCard(request)
             ))
           )}

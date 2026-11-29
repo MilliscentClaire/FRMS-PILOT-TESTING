@@ -50,6 +50,7 @@ interface EventDetails {
   department?: string;
   activityType?: string;
   approvalStage?: string;
+  pendingApprovers?: string[];
   needsMyApproval: boolean;
   dates?: string;
   dateTimes?: string;
@@ -84,7 +85,7 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
     currentUser.role === "admin" ||
     currentUser.role === "faculty" ||
     (currentUser.role === "staff" &&
-      ["accountant", "safety_officer", "venue_coordinator", "sports_development_office"].includes(currentUser.subtype || ""));
+      ["accountant", "accounting_staff", "safety_officer", "venue_coordinator", "sports_development_office", "mechanical_engineer", "ict_head"].includes(currentUser.subtype || ""));
 
   const canActOnStage = (stage: any, booking?: any): boolean => {
     if (booking?.status && !["pending", "confirmed"].includes(booking.status)) return false;
@@ -119,7 +120,10 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
         safety_officer: ["safety-officer"],
         venue_coordinator: ["venue-coordinator"],
         sports_development_office: ["sports-development-office"],
+        mechanical_engineer: ["mechanical-engineer"],
+        ict_head: ["ict-director", "resource-ict"],
         accountant: ["accountant", "accountant-revalidation"],
+        accounting_staff: ["accountant", "accountant-revalidation"],
       };
       return roleTypesBySubtype[currentUser.subtype || ""]?.includes(stage.roleType) || false;
     }
@@ -229,6 +233,9 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                 }
               })(),
               approvalStage: b.workflowStages?.find((stage: any) => stage.status === "pending")?.stageName,
+              pendingApprovers: Array.isArray(b.workflowStages)
+                ? b.workflowStages.filter((s: any) => s.status === "pending").map((s: any) => s.stageName).filter(Boolean)
+                : [],
               needsMyApproval: b.workflowStages?.some((stage: any) => canActOnStage(stage, b)) || false,
               dates: b.dates,
               dateTimes: b.dateTimes,
@@ -786,11 +793,16 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                                     }}
                                     aria-label={`View details for ${event.purpose} at ${event.facility}, ${event.status}${event.needsMyApproval ? ", needs your review" : ""}`}
                                   >
-                                    <p className="text-xs truncate">
-                                      {event.needsMyApproval && (
-                                        <AlertTriangle className="w-3 h-3 inline mr-1" aria-label="Needs your review" />
+                                    <p className="text-xs truncate flex items-center gap-1">
+                                      {event.status === "pending" && (
+                                        <span
+                                          className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-red-600 text-white text-[9px] font-bold shrink-0"
+                                          title={event.pendingApprovers?.length ? `Pending: ${event.pendingApprovers.join(", ")}` : "Pending approval"}
+                                        >
+                                          !
+                                        </span>
                                       )}
-                                      {event.purpose}
+                                      <span className="truncate">{event.purpose}</span>
                                     </p>
                                     <p className="text-[10px] opacity-90 mt-1">
                                       <Clock className="w-3 h-3 inline mr-1" />
@@ -812,6 +824,7 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                                       status={event.status}
                                       equipment={event.equipment}
                                       approvalStage={event.approvalStage}
+                                      pendingApprovers={event.pendingApprovers}
                                       needsMyApproval={event.needsMyApproval}
                                       isVisible={hoveredEventId === event.id}
                                     />
@@ -918,11 +931,18 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                                   setSelectedEvent(event);
                                   setIsModalOpen(true);
                                 }}
-                                className={`${getEventColorClass(event, isThisEventNeeded)} cursor-pointer text-white text-[10px] px-1.5 py-0.5 rounded-sm truncate transition-colors w-full`}
-                                title={`${event.purpose} - ${event.facility} - ${event.status}${event.department ? ` - ${event.department}` : ""}${event.equipment?.length ? ` - Resources: ${event.equipment.join(", ")}` : ""}${event.needsMyApproval ? " - Needs your review" : ""}${isThisEventNeeded ? " - You are needed" : ""}`}
+                                className={`${getEventColorClass(event, isThisEventNeeded)} cursor-pointer text-white text-[10px] px-1.5 py-0.5 rounded-sm truncate transition-colors w-full flex items-center gap-1`}
+                                title={`${event.purpose} - ${event.facility} - ${event.status}${event.pendingApprovers?.length ? ` - Pending: ${event.pendingApprovers.join(", ")}` : ""}${event.department ? ` - ${event.department}` : ""}${event.equipment?.length ? ` - Resources: ${event.equipment.join(", ")}` : ""}${event.needsMyApproval ? " - Needs your review" : ""}${isThisEventNeeded ? " - You are needed" : ""}`}
                               >
-                                {event.needsMyApproval && <span className="font-bold mr-1">!</span>}
-                                {event.facility} - {event.purpose}
+                                {event.status === "pending" && (
+                                  <span
+                                    className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-red-600 text-white text-[9px] font-bold shrink-0"
+                                    aria-label="Pending approval alert"
+                                  >
+                                    !
+                                  </span>
+                                )}
+                                <span className="truncate">{event.facility} - {event.purpose}</span>
                               </div>
                             );
                           })}

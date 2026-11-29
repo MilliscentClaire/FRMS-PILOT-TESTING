@@ -234,6 +234,8 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
     currentUser.subtype === "sports_development_office";
   const isSafetyOfficer =
     currentUser.role === "staff" && currentUser.subtype === "safety_officer";
+  const isMechanicalEngineer =
+    currentUser.role === "staff" && currentUser.subtype === "mechanical_engineer";
   const isIctHead =
     currentUser.subtype === "ict_head" ||
     (currentUser.department || "").toLowerCase().includes("information and communications technology") ||
@@ -309,6 +311,16 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
           (s.roleType === "safety-officer" ||
             s.stageName.toLowerCase().includes("safety officer") ||
             s.stageName.toLowerCase().includes("safety compliance")),
+      );
+    }
+    if (isMechanicalEngineer) {
+      return stages.find(
+        (s: any) =>
+          (requirePending ? s.status === "pending" : true) &&
+          (s.roleType === "mechanical-engineer" ||
+            s.stageName.toLowerCase().includes("badiola") ||
+            s.stageName.toLowerCase().includes("mechanical engineer") ||
+            s.stageName.toLowerCase().includes("generator")),
       );
     }
     // NSTP Coordinator

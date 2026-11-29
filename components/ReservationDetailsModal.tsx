@@ -12,6 +12,7 @@ interface ReservationDetails {
   requester: string;
   department?: string;
   approvalStage?: string;
+  pendingApprovers?: string[];
   attendees?: number;
   equipment?: string[];
   personnel?: string[];
@@ -184,14 +185,25 @@ export function ReservationDetailsModal({
                   <p className="text-gray-900">{event.department}</p>
                 </div>
               )}
-              {event.approvalStage && event.status === "pending" && (
+              {(event.pendingApprovers && event.pendingApprovers.length > 0 && event.status === "pending") ? (
+                <div className="bg-red-50 border border-red-200 rounded-md p-2.5">
+                  <label className="text-xs font-semibold text-red-800 block mb-1">
+                    Still Awaiting Approval From ({event.pendingApprovers.length})
+                  </label>
+                  <ul className="list-disc pl-4 text-xs text-red-900 space-y-0.5">
+                    {event.pendingApprovers.map((ap, idx) => (
+                      <li key={idx}>{ap}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : event.approvalStage && event.status === "pending" ? (
                 <div>
                   <label className="text-sm text-gray-600 block mb-1">
                     Current Approval Stage
                   </label>
                   <p className="text-gray-900">{event.approvalStage}</p>
                 </div>
-              )}
+              ) : null}
             </div>
           </div>
 

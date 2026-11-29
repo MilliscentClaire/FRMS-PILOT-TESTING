@@ -13,6 +13,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { PrismaClient } from '@prisma/client';
 import { withNotificationMailer, sendEmail, getSmtpConfig } from '../lib/mailer.js';
+import { getSmsConfig, sendFieldStaffSms } from '../lib/smsNotifier.js';
 import { expireOverduePendingReservations, isReservationExpired } from '../lib/expirationUtils.js';
 import { cancelReservation } from '../lib/cancellationUtils.js';
 import { registerCollaborationRoutes } from './features/collaboration.js';
@@ -376,7 +377,7 @@ function isApproverUser(user) {
   if (!user) return false;
   if (user.role === 'admin') return true;
   if (user.role === 'faculty' && user.subtype !== 'advisor') return true;
-  if (user.role === 'staff' && ['ict_head', 'safety_officer', 'venue_coordinator', 'accountant', 'sports_development_office'].includes(user.subtype || '')) return true;
+  if (user.role === 'staff' && ['ict_head', 'ict_tech_head', 'ict_supervisor', 'lab_custodian', 'mechanical_engineer', 'safety_officer', 'venue_coordinator', 'accountant', 'sports_development_office'].includes(user.subtype || '')) return true;
   return false;
 }
 
@@ -433,11 +434,9 @@ app.get('/api/endorsements', authenticateToken, async (req, res) => {
 
     // Prioritize/filter eligible users based on the delegator's office/department
     let eligibleUsers = allStaffAndFaculty;
-    if (delegator.subtype === 'ict_head' || (delegator.department || '').toLowerCase().includes('information') || (delegator.department || '').toLowerCase().includes('ict')) {
+    if (['ict_head', 'ict_tech_head', 'ict_supervisor'].includes(delegator.subtype || '') || (delegator.department || '').toLowerCase().includes('information') || (delegator.department || '').toLowerCase().includes('ict')) {
       const ictUsers = allStaffAndFaculty.filter(u =>
-        u.subtype === 'ict_technician' ||
-        u.subtype === 'operator' ||
-        u.subtype === 'sound_operator' ||
+        ['ict_head', 'ict_tech_head', 'ict_supervisor', 'lab_custodian', 'ict_technician', 'operator', 'sound_operator'].includes(u.subtype || '') ||
         (u.department || '').toLowerCase().includes('ict') ||
         (u.department || '').toLowerCase().includes('computer') ||
         (u.department || '').toLowerCase().includes('technical')
@@ -495,6 +494,11 @@ app.post('/api/endorsements', authenticateToken, async (req, res) => {
     }
 
     if (assignedUser) {
+      if (['student', 'guest'].includes((assignedUser.role || '').toLowerCase())) {
+        return res.status(403).json({
+          error: 'Student Assistants and students cannot hold approval authority or endorsement codes due to equipment liability. Delegate strictly to a 2nd-level Faculty or Admin Staff member.',
+        });
+      }
       // Update the existing assigned Faculty/Staff user with the endorsement delegation
       assignedUser = await prisma.user.update({
         where: { id: assignedUser.id },
@@ -518,6 +522,11 @@ app.post('/api/endorsements', authenticateToken, async (req, res) => {
       const newEmail = recipientGmail || `endorsed_${temporaryCode.toLowerCase()}@freas.tmp`;
       const existingByEmail = await prisma.user.findUnique({ where: { email: newEmail } });
       if (existingByEmail) {
+        if (['student', 'guest'].includes((existingByEmail.role || '').toLowerCase())) {
+          return res.status(403).json({
+            error: 'Student Assistants and students cannot hold approval authority or endorsement codes due to equipment liability. Delegate strictly to a 2nd-level Faculty or Admin Staff member.',
+          });
+        }
         assignedUser = await prisma.user.update({
           where: { id: existingByEmail.id },
           data: {
@@ -693,7 +702,7 @@ app.post('/api/facilities', authenticateToken, async (req, res) => {
     if (req.user.role !== 'admin' && !isPropertyOffice) {
       return res.status(403).json({ error: 'Only Admin or Property Office Custodian can create facilities.' });
     }
-    const { name, type, capacity, description, amenities, imageUrl, rentalFee, facilityStatus } = req.body;
+    const { name, type, capacity, description, amenities, imageUrl, socialMediaUrl, rentalFee, facilityStatus } = req.body;
     if (!name || !type) return res.status(400).json({ error: 'Name and type are required' });
 
     const resolvedStatus = facilityStatus || 'available';
@@ -708,6 +717,7 @@ app.post('/api/facilities', authenticateToken, async (req, res) => {
         description,
         amenities,
         imageUrl,
+        socialMediaUrl: socialMediaUrl || null,
       },
     });
     await logActivity(prisma, {
@@ -733,7 +743,7 @@ app.patch('/api/facilities', authenticateToken, async (req, res) => {
     if (req.user.role !== 'admin' && !isPropertyOffice) {
       return res.status(403).json({ error: 'Only Admin or Property Office Custodian can edit facilities.' });
     }
-    const { id, name, type, capacity, isAvailable, facilityStatus, rentalFee, description, amenities, imageUrl } = req.body;
+    const { id, name, type, capacity, isAvailable, facilityStatus, rentalFee, description, amenities, imageUrl, socialMediaUrl } = req.body;
     if (!id) return res.status(400).json({ error: 'Facility ID is required' });
 
     const existingFac = await prisma.facility.findUnique({ where: { id } });
@@ -752,6 +762,7 @@ app.patch('/api/facilities', authenticateToken, async (req, res) => {
     if (description !== undefined) updateData.description = description;
     if (amenities !== undefined) updateData.amenities = amenities;
     if (imageUrl !== undefined) updateData.imageUrl = imageUrl;
+    if (socialMediaUrl !== undefined) updateData.socialMediaUrl = socialMediaUrl || null;
 
     const facility = await prisma.facility.update({
       where: { id },
@@ -1077,6 +1088,22 @@ app.post('/api/bookings', async (req, res) => {
       });
     }
 
+    // Ensure Mechanical Engineer (Engr. Badiola) signatory stage exists when Standby Generator is requested
+    const hasStandbyGenerator = resolvedResources.items.some((it) =>
+      /standby generator|genset/i.test(String(it.resourceName || ''))
+    );
+    const alreadyHasMechStage = stagesData.some(
+      (s) => s.roleType === 'mechanical-engineer' || (s.stageName || '').toLowerCase().includes('badiola')
+    );
+    if (hasStandbyGenerator && !alreadyHasMechStage) {
+      stagesData.push({
+        stageOrder: 1,
+        stageName: 'Mechanical Engineer — Engr. Badiola (Standby Generator Approval)',
+        roleType: 'mechanical-engineer',
+        status: 'pending',
+      });
+    }
+
     // Build personnel data
     const personnelNeeded = req.body.personnelNeeded || [];
     // Each entry is either a role string or { role, min, max } (required staff headcount range)
@@ -1224,6 +1251,20 @@ app.post('/api/bookings', async (req, res) => {
             },
           });
         }
+      }
+    }
+
+    // Notify field personnel (Generator Operators / Electricians) via SMS hook when Standby Generator or electrical support is requested
+    const fieldRolesRequested = new Set((personnelData || []).map((p) => p.role));
+    if (hasStandbyGenerator) fieldRolesRequested.add('generator_operator');
+    if (fieldRolesRequested.has('generator_operator') || fieldRolesRequested.has('electrician')) {
+      for (const roleKey of ['generator_operator', 'electrician']) {
+        if (!fieldRolesRequested.has(roleKey)) continue;
+        sendFieldStaffSms({
+          role: roleKey,
+          to: roleKey,
+          message: `UNC F.R.M.S. Alert: ${reservation.purpose} at ${facility.name} (${new Date(timeStart).toLocaleDateString()}) requested ${roleKey.replace(/_/g, ' ')}.`,
+        }).catch(() => {});
       }
     }
 
@@ -1655,6 +1696,13 @@ app.post('/api/approve', async (req, res) => {
                 reservationId: reservation.id,
               },
             });
+            if (['generator_operator', 'electrician'].includes(staff.subtype || '')) {
+              sendFieldStaffSms({
+                role: staff.subtype,
+                to: staff.email,
+                message: `APPROVED DEPLOYMENT: ${reservation.purpose} at ${reservation.facility.name} (${new Date(reservation.timeStart).toLocaleString()}). Required: ${rangeByRole.get(staff.subtype) || 1} staff.`,
+              }).catch(() => {});
+            }
           }
         }
         }
@@ -2621,7 +2669,7 @@ function extractReservationTimeSlots(reservation) {
   return slots;
 }
 
-function findBookingConflict(candidate, existingReservations, statusesToCheck = ['approved', 'confirmed']) {
+function findBookingConflict(candidate, existingReservations, statusesToCheck = ['approved', 'confirmed'], turnaroundBufferMinutes = 60) {
   const candidateSlots = extractReservationTimeSlots(candidate);
   if (candidateSlots.length === 0 || !candidate.facilityName) return null;
 
@@ -2644,7 +2692,11 @@ function findBookingConflict(candidate, existingReservations, statusesToCheck = 
     for (const reqSlot of candidateSlots) {
       for (const exSlot of existingSlots) {
         if (reqSlot.dateKey !== exSlot.dateKey) continue;
-        if (reqSlot.startMinutes < exSlot.endMinutes && reqSlot.endMinutes > exSlot.startMinutes) {
+        const directOverlap = reqSlot.startMinutes < exSlot.endMinutes && reqSlot.endMinutes > exSlot.startMinutes;
+        const bufferedOverlap =
+          reqSlot.startMinutes < exSlot.endMinutes + turnaroundBufferMinutes &&
+          reqSlot.endMinutes + turnaroundBufferMinutes > exSlot.startMinutes;
+        if (bufferedOverlap) {
           return {
             reservationId: existing.id,
             facilityName: existingFacilityName || candidate.facilityName,
@@ -2655,6 +2707,7 @@ function findBookingConflict(candidate, existingReservations, statusesToCheck = 
             existingEnd: exSlot.endStr,
             requestedStart: reqSlot.startStr,
             requestedEnd: reqSlot.endStr,
+            isTurnaroundConflict: !directOverlap,
           };
         }
       }
@@ -2667,6 +2720,9 @@ function findBookingConflict(candidate, existingReservations, statusesToCheck = 
 function formatConflictMessage(conflict) {
   const start12 = formatTime12Hour(conflict.existingStart);
   const end12 = formatTime12Hour(conflict.existingEnd);
+  if (conflict.isTurnaroundConflict) {
+    return `"${conflict.facilityName}" is booked on ${conflict.dateLabel} from ${start12} to ${end12} and requires a mandatory 1-hour preparation and reset interval between events.`;
+  }
   return `"${conflict.facilityName}" is already booked and approved on ${conflict.dateLabel} from ${start12} to ${end12}. Please select a different venue, date, or time.`;
 }
 
@@ -2688,6 +2744,9 @@ async function findApproversByStage(stage, requesterDept = '', reservation = nul
   }
   if (name.includes('safety') || roleType === 'safety-officer') {
     return prisma.user.findMany({ where: { role: 'staff', subtype: 'safety_officer' } });
+  }
+  if (roleType === 'mechanical-engineer' || name.includes('badiola') || name.includes('mechanical engineer')) {
+    return prisma.user.findMany({ where: { role: 'staff', subtype: 'mechanical_engineer' } });
   }
   if (name.includes('ict') || roleType === 'ict-director' || roleType === 'resource-ict') {
     return prisma.user.findMany({
@@ -2747,9 +2806,71 @@ registerCollaborationRoutes(app, {
 // Member roster ("sub-profile") management: owners edit, GBMO / VPAA / OSA view only
 registerRosterRoutes(app, { prisma, authenticateToken });
 
-// Mailer status check (tells UI/devs whether Gmail SMTP is active in .env)
+// POST /api/bookings/:id/clear - Mark a completed event as "Cleared" (GBMO, Global Admin, Security, Safety Officer)
+app.post('/api/bookings/:id/clear', authenticateToken, async (req, res) => {
+  try {
+    const actor = await prisma.user.findUnique({ where: { id: req.user.id } });
+    if (!actor) return res.status(404).json({ error: 'User not found' });
+    const canClear =
+      (actor.role === 'admin' && ['gbmo', 'global_admin'].includes(actor.subtype || 'gbmo')) ||
+      (actor.role === 'staff' && ['security', 'safety_officer'].includes(actor.subtype || ''));
+    if (!canClear) {
+      return res.status(403).json({ error: 'Only GBMO Admin, Global Admin, Security Head, or Safety Officer can mark events as Cleared.' });
+    }
+    const existing = await prisma.reservation.findUnique({
+      where: { id: req.params.id },
+      include: { facility: true },
+    });
+    if (!existing) return res.status(404).json({ error: 'Reservation not found' });
+
+    const notesText = String(req.body?.notes || '').trim();
+    const updated = await prisma.reservation.update({
+      where: { id: existing.id },
+      data: { status: 'completed' },
+    });
+
+    await prisma.reservationNote.create({
+      data: {
+        reservationId: existing.id,
+        kind: 'approver-note',
+        authorEmail: actor.email,
+        authorName: actor.name,
+        authorRole: actor.subtype || actor.role,
+        message: `Post-Event Clearance: Marked as Cleared${notesText ? ` — ${notesText}` : '.'}`,
+      },
+    });
+
+    await prisma.notification.create({
+      data: {
+        type: 'approval',
+        title: 'Event Marked as Cleared',
+        message: `Your completed event "${existing.purpose}" at ${existing.facility?.name || 'the venue'} has been marked as Cleared by ${actor.name}.`,
+        userId: existing.userId,
+        reservationId: existing.id,
+      },
+    });
+
+    await logActivity(prisma, {
+      action: 'EVENT_CLEARED',
+      entityType: 'Reservation',
+      entityId: existing.id,
+      oldValue: { status: existing.status },
+      newValue: { status: 'completed', clearedBy: actor.email },
+      performedBy: actor.email,
+      userId: actor.id,
+    });
+
+    res.json(updated);
+  } catch (error) {
+    console.error('POST /api/bookings/:id/clear error:', error);
+    res.status(500).json({ error: 'Failed to mark reservation as cleared' });
+  }
+});
+
+// Mailer & SMS status check (tells UI/devs whether Gmail SMTP and SMS webhook are active in .env)
 app.get('/api/system/mail-status', (_req, res) => {
   const cfg = getSmtpConfig();
+  const smsCfg = getSmsConfig();
   res.json({
     configured: cfg.configured,
     host: cfg.host,
@@ -2757,6 +2878,7 @@ app.get('/api/system/mail-status', (_req, res) => {
     sender: cfg.user ? cfg.user : null,
     safeMode: cfg.safeMode,
     allowedRecipients: cfg.safeMode ? cfg.allowedRecipients : 'all',
+    sms: smsCfg,
   });
 });
 

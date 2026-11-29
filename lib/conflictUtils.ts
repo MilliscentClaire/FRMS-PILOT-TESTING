@@ -7,6 +7,8 @@ export interface TimeSlot {
   endMinutes: number;
 }
 
+export const DEFAULT_TURNAROUND_BUFFER_MINUTES = 60;
+
 export interface ConflictDetail {
   reservationId?: string;
   facilityName: string;
@@ -17,6 +19,7 @@ export interface ConflictDetail {
   existingEnd: string;
   requestedStart: string;
   requestedEnd: string;
+  isTurnaroundConflict?: boolean;
 }
 
 function padHM(h: number, m: number): string {
@@ -168,6 +171,7 @@ export function findBookingConflict(
     dateTimes?: string | null;
   }>,
   statusesToCheck: string[] = ['approved', 'confirmed'],
+  turnaroundBufferMinutes: number = DEFAULT_TURNAROUND_BUFFER_MINUTES,
 ): ConflictDetail | null {
   const candidateSlots = extractReservationTimeSlots(candidate);
   if (candidateSlots.length === 0 || !candidate.facilityName) return null;
@@ -191,11 +195,14 @@ export function findBookingConflict(
     for (const reqSlot of candidateSlots) {
       for (const exSlot of existingSlots) {
         if (reqSlot.dateKey !== exSlot.dateKey) continue;
-        // Overlap condition: startA < endB && endA > startB
-        if (
+        // Overlap + minimum 1-hour preparation/reset turnaround buffer condition
+        const directOverlap =
           reqSlot.startMinutes < exSlot.endMinutes &&
-          reqSlot.endMinutes > exSlot.startMinutes
-        ) {
+          reqSlot.endMinutes > exSlot.startMinutes;
+        const bufferedOverlap =
+          reqSlot.startMinutes < exSlot.endMinutes + turnaroundBufferMinutes &&
+          reqSlot.endMinutes + turnaroundBufferMinutes > exSlot.startMinutes;
+        if (bufferedOverlap) {
           return {
             reservationId: existing.id,
             facilityName: existingFacilityName || candidate.facilityName,
@@ -206,6 +213,7 @@ export function findBookingConflict(
             existingEnd: exSlot.endStr,
             requestedStart: reqSlot.startStr,
             requestedEnd: reqSlot.endStr,
+            isTurnaroundConflict: !directOverlap,
           };
         }
       }
@@ -218,5 +226,8 @@ export function findBookingConflict(
 export function formatConflictMessage(conflict: ConflictDetail): string {
   const start12 = formatTime12Hour(conflict.existingStart);
   const end12 = formatTime12Hour(conflict.existingEnd);
+  if (conflict.isTurnaroundConflict) {
+    return `"${conflict.facilityName}" is booked on ${conflict.dateLabel} from ${start12} to ${end12} and requires a mandatory 1-hour preparation and reset interval between events.`;
+  }
   return `"${conflict.facilityName}" is already booked and approved on ${conflict.dateLabel} from ${start12} to ${end12}. Please select a different venue, date, or time.`;
 }

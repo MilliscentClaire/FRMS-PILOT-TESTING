@@ -19,6 +19,12 @@ import {
   normalizeResourceKey,
   resolveResourceRecord,
 } from "../../lib/resourceAvailabilityUtils";
+import {
+  getDiscontinuedResourceNotice,
+  isDiscontinuedResource,
+  isResourceCompatibleWithVenue,
+  requiresFloorLayout,
+} from "../../lib/venueResourceRules";
 
 interface Step3Props {
   selectedResources: { [key: string]: boolean };
@@ -178,6 +184,7 @@ function ResourceRow({
   isLocked,
   optedOut,
   onBundleToggle,
+  discontinuedNote,
 }: {
   id: string;
   label: string;
@@ -192,28 +199,35 @@ function ResourceRow({
   isLocked?: boolean;   // true when the row belongs to the venue bundle (no charge)
   optedOut?: boolean;   // bundled row the requester removed
   onBundleToggle?: () => void;
+  discontinuedNote?: string | null;
 }) {
   const bundled = !!isLocked;
-  const showChecked = bundled ? !optedOut : checked;
+  const discontinued = !!discontinuedNote;
+  const showChecked = bundled ? !optedOut : discontinued ? false : checked;
   return (
-    <div className={`flex items-center gap-3 py-2.5 px-3 border-b border-gray-100 last:border-0 transition-colors ${bundled ? (optedOut ? 'bg-gray-50' : 'bg-rose-50/40') : 'hover:bg-gray-50'
+    <div className={`flex items-center gap-3 py-2.5 px-3 border-b border-gray-100 last:border-0 transition-colors ${bundled ? (optedOut ? 'bg-gray-50' : 'bg-rose-50/40') : discontinued ? 'bg-gray-50/80' : 'hover:bg-gray-50'
       }`}>
       <Checkbox
         id={id}
         checked={showChecked}
-        onCheckedChange={bundled ? () => onBundleToggle?.() : onToggle}
+        onCheckedChange={bundled ? () => onBundleToggle?.() : discontinued ? undefined : onToggle}
         className="flex-shrink-0"
-        disabled={!bundled && availableQty === 0}
-        title={bundled ? (optedOut ? 'Re-include bundle item' : 'Opt out of bundle item') : undefined}
+        disabled={discontinued || (!bundled && availableQty === 0)}
+        title={discontinuedNote || (bundled ? (optedOut ? 'Re-include bundle item' : 'Opt out of bundle item') : undefined)}
       />
       <div className="flex-1 min-w-0">
         <label
           htmlFor={id}
-          className={`text-sm select-none cursor-pointer ${bundled && optedOut ? 'text-gray-400 line-through' : ''
+          className={`text-sm select-none ${discontinued ? 'text-gray-400 line-through cursor-not-allowed' : 'cursor-pointer'} ${bundled && optedOut ? 'text-gray-400 line-through' : ''
             } ${availableQty === 0 && !bundled ? 'text-gray-400' : ''}`}
         >
           {label}
         </label>
+        {discontinuedNote && (
+          <span className="ml-2 inline-flex items-center text-[11px] font-medium px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">
+            {discontinuedNote}
+          </span>
+        )}
         {bundled && (
           <span
             className={`ml-2 inline-flex items-center text-xs font-semibold border px-1.5 py-0.5 rounded ${optedOut ? 'text-gray-500 bg-gray-100 border-gray-200' : 'text-[#C41E3A] bg-rose-100 border-rose-200'}`}
@@ -222,7 +236,7 @@ function ResourceRow({
             {optedOut ? 'BUNDLE - removed' : 'BUNDLE'}
           </span>
         )}
-        {!isLocked && availableQty !== undefined && (
+        {!isLocked && !discontinued && availableQty !== undefined && (
           <span
             className={`ml-2 text-xs font-medium px-1.5 py-0.5 rounded ${availableQty > 0 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
               }`}
@@ -405,11 +419,42 @@ export function Step3ResourcesEquipment({
   });
 
   const dynamicPhysicalResources = catalogResources.filter(
-    (r) => !mappedCatalogIds.has(String(r.id)) && r.category !== "ict" && r.managedBy !== "ict"
+    (r) =>
+      !mappedCatalogIds.has(String(r.id)) &&
+      r.category !== "ict" &&
+      r.managedBy !== "ict" &&
+      isResourceCompatibleWithVenue(r.name, selectedFacility)
   );
   const dynamicIctResources = catalogResources.filter(
-    (r) => !mappedCatalogIds.has(String(r.id)) && (r.category === "ict" || r.managedBy === "ict")
+    (r) =>
+      !mappedCatalogIds.has(String(r.id)) &&
+      (r.category === "ict" || r.managedBy === "ict") &&
+      isResourceCompatibleWithVenue(r.name, selectedFacility)
   );
+
+  const visiblePhysicalResources = physicalResources.filter((r) =>
+    isResourceCompatibleWithVenue(r.id, selectedFacility)
+  );
+  const visibleQuantityResources = quantityResources.filter((r) =>
+    isResourceCompatibleWithVenue(r.id, selectedFacility)
+  );
+  const visibleIctResources = ictResources.filter((r) =>
+    isResourceCompatibleWithVenue(r.id, selectedFacility)
+  );
+  const visibleIctQuantityResources = ictQuantityResources.filter((r) =>
+    isResourceCompatibleWithVenue(r.id, selectedFacility)
+  );
+  const hiddenByVenueLabels = selectedFacility
+    ? [
+        ...physicalResources,
+        ...quantityResources,
+        ...ictResources,
+        ...ictQuantityResources,
+      ]
+        .filter((r) => !isResourceCompatibleWithVenue(r.id, selectedFacility))
+        .map((r) => r.label)
+    : [];
+  const floorLayoutMandatory = requiresFloorLayout(selectedResources, selectedICT);
 
   const getAvailability = (id: string, label: string, catalogItem?: CatalogResourceItem | null) => {
     if (availableQuantities) {
@@ -463,6 +508,11 @@ export function Step3ResourcesEquipment({
         <p className="text-sm text-gray-500">
           Select standalone supplementary resources and ICT equipment.
         </p>
+        {selectedFacility && hiddenByVenueLabels.length > 0 && (
+          <div className="mt-2 p-2.5 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-900">
+            <strong>Venue-Compatible Resource Filter ({selectedFacility}):</strong> Incompatible venue-locked items hidden: {hiddenByVenueLabels.join(", ")}.
+          </div>
+        )}
       </div>
 
       {/* Permanent Venue Bundled Amenities Banner */}
@@ -534,7 +584,7 @@ export function Step3ResourcesEquipment({
 
           <div className="border rounded-lg overflow-hidden">
             {/* Physical (single-count) */}
-            {physicalResources.map((r) => {
+            {visiblePhysicalResources.map((r) => {
               const catItem = resolveResourceRecord(r.id, catalogResources) || resolveResourceRecord(r.label, catalogResources);
               return (
                 <ResourceRow
@@ -551,6 +601,7 @@ export function Step3ResourcesEquipment({
                   availableQty={getAvailability(r.id, r.label, catItem)}
                   rentalFee={resolveFee(r.id, r.label, catItem)}
                   isGuest={currentUserRole === "guest"}
+                  discontinuedNote={getDiscontinuedResourceNotice(r.id)}
                   {...bundleRowProps(r.id)}
                 />
               );
@@ -559,8 +610,9 @@ export function Step3ResourcesEquipment({
             <div className="border-t border-gray-200" />
 
             {/* Quantity-based */}
-            {quantityResources.map((r) => {
+            {visibleQuantityResources.map((r) => {
               const catItem = resolveResourceRecord(r.id, catalogResources) || resolveResourceRecord(r.label, catalogResources);
+              const discontinuedNote = getDiscontinuedResourceNotice(r.id) || (isDiscontinuedResource(catItem?.name) ? getDiscontinuedResourceNotice(catItem?.name) : null);
               return (
                 <ResourceRow
                   key={r.id}
@@ -576,6 +628,7 @@ export function Step3ResourcesEquipment({
                   availableQty={getAvailability(r.id, r.label, catItem)}
                   rentalFee={resolveFee(r.id, r.label, catItem)}
                   isGuest={currentUserRole === "guest"}
+                  discontinuedNote={discontinuedNote}
                   {...bundleRowProps(r.id)}
                 />
               );
@@ -645,16 +698,21 @@ export function Step3ResourcesEquipment({
 
         {/* === Section IV: ICT Resources === */}
         <div className="space-y-3">
-          <div className="flex items-center gap-2 mb-1">
-            <div className="w-2.5 h-2.5 rounded-full bg-blue-600" />
-            <h4 className="font-semibold text-sm uppercase tracking-wide text-blue-800">
-              ICT RESOURCES
-            </h4>
+          <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
+            <div className="flex items-center gap-2">
+              <div className="w-2.5 h-2.5 rounded-full bg-blue-600" />
+              <h4 className="font-semibold text-sm uppercase tracking-wide text-blue-800">
+                ICT RESOURCES
+              </h4>
+            </div>
+            <span className="text-[11px] font-medium bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded">
+              Min. 1-day advance notice to ICT Technical (Victor Sabroso / Noel Bañola)
+            </span>
           </div>
 
           <div className="border rounded-lg overflow-hidden">
             {/* Single-count ICT */}
-            {ictResources.map((r) => {
+            {visibleIctResources.map((r) => {
               const catItem = resolveResourceRecord(r.id, catalogResources) || resolveResourceRecord(r.label, catalogResources);
               return (
                 <ResourceRow
@@ -679,7 +737,7 @@ export function Step3ResourcesEquipment({
             <div className="border-t border-gray-200" />
 
             {/* Quantity-based ICT */}
-            {ictQuantityResources.map((r) => {
+            {visibleIctQuantityResources.map((r) => {
               const catItem = resolveResourceRecord(r.id, catalogResources) || resolveResourceRecord(r.label, catalogResources);
               return (
                 <ResourceRow
@@ -811,13 +869,24 @@ export function Step3ResourcesEquipment({
 
       {setLayoutFileUrl && setLayoutDescription && (
         <div className="pt-8 mt-8 border-t">
-          <h3 className="text-[#C41E3A] mb-4">Layout of Tables and Chairs</h3>
+          <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
+            <h3 className="text-[#C41E3A] font-semibold">
+              Layout of Tables and Chairs
+              {floorLayoutMandatory && <span className="text-red-600 ml-1">*</span>}
+            </h3>
+            {floorLayoutMandatory && (
+              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 border border-red-200">
+                Mandatory per GBMO Policy (tables / chairs / sound / staging selected)
+              </span>
+            )}
+          </div>
           <p className="text-sm text-gray-600 mb-6">
-            In case there is a prescribed arrangement of the requested
-            facilities, please attach a proposed layout or describe it below.
+            {floorLayoutMandatory
+              ? "Per GBMO Policy (Engr. Christian Encila), a proposed floor layout (upload or arrangement description of rows, columns, tables, and stage) is mandatory whenever borrowing tables, chairs, sound systems, plants, or display equipment."
+              : "In case there is a prescribed arrangement of the requested facilities, please attach a proposed layout or describe it below."}
             <br />
             <span className="italic text-xs">
-              (Please indicate the location of the stage if applicable)
+              (Please indicate the location of the stage, table placement, and rows/columns of chairs)
             </span>
           </p>
 
@@ -827,7 +896,7 @@ export function Step3ResourcesEquipment({
                 htmlFor="layoutFile"
                 className="font-semibold text-gray-700"
               >
-                Upload Layout (Optional)
+                Upload Layout ({floorLayoutMandatory ? "Upload OR describe on right" : "Optional"})
               </Label>
               <div className="border-2 border-dashed border-gray-300 rounded-lg p-6 flex flex-col items-center justify-center text-center hover:bg-gray-50 transition-colors">
                 <Input

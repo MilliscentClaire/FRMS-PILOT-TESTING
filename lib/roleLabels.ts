@@ -24,6 +24,8 @@ const STAFF_LABELS: Record<string, string> = {
   technical: "TECHNICAL SERVICES HEAD",
   head_of_staff: "HEAD / SUPERVISOR OF STAFF",
   property_office: "PROPERTY OFFICE CUSTODIAN",
+  mechanical_engineer: "MECHANICAL ENGINEER (GENERATOR SIGNATORY)",
+  osa_staff: "OSA ADMINISTRATIVE STAFF",
 };
 
 const ADMIN_LABELS: Record<string, string> = {

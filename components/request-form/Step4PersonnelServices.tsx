@@ -114,6 +114,21 @@ export function Step4PersonnelServices({
                       {cap.note ? ` — ${cap.note}` : ""}
                     </p>
                   )}
+                  {service.value === "security" && (
+                    <p className="text-[11px] text-amber-700 mt-0.5">
+                      Check only if active traffic/crowd control is needed (ideal 1:500 ratio). Unchecked events still send Security an awareness copy.
+                    </p>
+                  )}
+                  {service.value === "janitorial" && (
+                    <p className="text-[11px] text-gray-500 mt-0.5">
+                      Every venue has assigned area janitors (26 total); standby reassignments are managed internally via Notice of Activity.
+                    </p>
+                  )}
+                  {service.value === "generator_operator" && (
+                    <p className="text-[11px] text-blue-700 mt-0.5">
+                      Auto-included when requesting Standby Generator (Engr. Badiola signatory; field crew SMS alert enabled).
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -159,19 +174,23 @@ export function Step4PersonnelServices({
       </div>
 
       <div className="pt-6 border-t space-y-3">
-        <h3 className="text-[#C41E3A] font-semibold text-base">Student Performing Organizations Notice</h3>
-        <div className="p-4 bg-amber-50/80 border border-amber-200/80 rounded-xl text-amber-950 text-sm leading-relaxed shadow-sm">
-          <p className="font-semibold text-amber-900 mb-1 flex items-center gap-2">
-            <span>ℹ️</span> Talent Scholar & Performing Organizations Engagement
-          </p>
-          <p className="text-xs sm:text-sm text-amber-900/90 mb-2">
-            Student talent and performing organizations (such as the <strong>University Band, Glee Club, Majorettes, DXMC, and ROTC Colors</strong>) operate under an independent student affairs engagement protocol and are <strong>not</strong> booked directly through facility requisition.
-          </p>
+        <h3 className="text-[#C41E3A] font-semibold text-base">Confirmed Out-of-Scope Services &amp; Separate Institutional Forms</h3>
+        <div className="p-4 bg-amber-50/80 border border-amber-200/80 rounded-xl text-amber-950 text-sm leading-relaxed shadow-sm space-y-3">
+          <div>
+            <p className="font-semibold text-amber-900 mb-1 flex items-center gap-2">
+              <span>ℹ️</span> Talent Scholar &amp; Performing Organizations Engagement (DSAA)
+            </p>
+            <p className="text-xs sm:text-sm text-amber-900/90 mb-2">
+              Student talent and performing organizations (such as the <strong>University Band, Glee Club, Majorettes, and DXMC</strong>) operate under an independent student affairs protocol and do <strong>not</strong> pass through GBMO facility requisition. Please coordinate directly with the <strong>Office of Student Affairs (AMS Building)</strong> under <strong>Dean Kenji E. Jimenea, MPA</strong> using the official <strong>Talent Scholar&apos;s Engagement Form</strong>.
+            </p>
+          </div>
           <div className="bg-white/80 border border-amber-200 rounded-lg p-3 text-xs sm:text-sm text-amber-950 space-y-1">
-            <p><strong>Action Required:</strong> If your activity requires university performing organizations, please inquire directly at:</p>
-            <p className="font-medium text-[#C41E3A]">📍 Office of Student Affairs (OSA) — AMS Building</p>
-            <p>External requestors and campus organizers must complete the official <strong>Talent Scholar&apos;s Engagement Form</strong> and secure endorsement from the Dean of Student and Alumni Affairs:</p>
-            <p className="font-semibold text-gray-900 mt-1">Dean Kenji E. Jimenea, MPA</p>
+            <p className="font-semibold text-[#C41E3A]">Other Separate University Requisitions (Not Handled by GBMO Facility Sheet):</p>
+            <ul className="list-disc pl-5 space-y-0.5 text-xs">
+              <li><strong>University Vehicles / Vans:</strong> Processed separately through the <strong>Human Resources (HR)</strong> vehicle requisition form.</li>
+              <li><strong>AMSCO Equipment:</strong> Requested separately through the <strong>AMSCO Office</strong> requisition form.</li>
+              <li><strong>Off-Campus Activities:</strong> Follow separate university off-campus clearance protocols with OSA / DSAA.</li>
+            </ul>
           </div>
         </div>
       </div>

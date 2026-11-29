@@ -46,6 +46,7 @@ import {
   Clock3,
   User as UserIcon,
 } from "lucide-react";
+import { toast } from "sonner";
 import type { User } from "../App";
 
 interface AllBookingsProps {
@@ -101,8 +102,37 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
   }, []);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<
-    "all" | "pending" | "approved" | "rejected" | "expired" | "cancelled"
+    "all" | "pending" | "approved" | "completed" | "rejected" | "expired" | "cancelled"
   >("all");
+  const [clearingId, setClearingId] = useState<string | null>(null);
+
+  const canMarkCleared =
+    (currentUser.role === "admin" && ["gbmo", "global_admin"].includes(currentUser.subtype || "gbmo")) ||
+    (currentUser.role === "staff" && ["security", "safety_officer"].includes(currentUser.subtype || ""));
+
+  const handleMarkCleared = async (bookingId: string) => {
+    setClearingId(bookingId);
+    try {
+      const res = await fetchWithAuth(`/api/bookings/${bookingId}/clear`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notes: "Marked as Cleared post-event." }),
+      });
+      if (res.ok) {
+        setBookings((prev) =>
+          prev.map((b) => (b.id === bookingId ? { ...b, status: "completed" } : b))
+        );
+        toast.success("Event marked as Cleared / Completed");
+      } else {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || "Failed to mark event as cleared");
+      }
+    } catch {
+      toast.error("Network error while marking event cleared");
+    } finally {
+      setClearingId(null);
+    }
+  };
   const [facilityFilter, setFacilityFilter] = useState("All Facilities");
   const [dateFilter, setDateFilter] = useState<"all" | "upcoming" | "past">(
     "upcoming",
@@ -151,6 +181,8 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
   const getStatusBadge = (status: string) => {
     const styles = {
       approved: "bg-green-100 text-green-800 hover:bg-green-100",
+      confirmed: "bg-green-100 text-green-800 hover:bg-green-100",
+      completed: "bg-violet-100 text-violet-800 hover:bg-violet-100",
       pending: "bg-yellow-100 text-yellow-800 hover:bg-yellow-100",
       rejected: "bg-red-100 text-red-800 hover:bg-red-100",
       expired: "bg-zinc-200 text-zinc-800 hover:bg-zinc-200",
@@ -309,6 +341,7 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
                 <SelectItem value="all">All Status</SelectItem>
                 <SelectItem value="pending">Pending</SelectItem>
                 <SelectItem value="approved">Approved</SelectItem>
+                <SelectItem value="completed">Cleared / Completed</SelectItem>
                 <SelectItem value="rejected">Rejected</SelectItem>
                 <SelectItem value="expired">Expired</SelectItem>
                 <SelectItem value="cancelled">Cancelled by User</SelectItem>
@@ -513,18 +546,33 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
                           >
                             {booking.status === "cancelled"
                               ? "Cancelled by User"
-                              : booking.status.charAt(0).toUpperCase() +
-                                booking.status.slice(1)}
+                              : booking.status === "completed"
+                                ? "Cleared / Completed"
+                                : booking.status.charAt(0).toUpperCase() +
+                                  booking.status.slice(1)}
                           </Badge>
                         </TableCell>
                         <TableCell className="text-right">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setSelectedBooking(booking)}
-                          >
-                            <Eye className="w-4 h-4" />
-                          </Button>
+                          <div className="inline-flex items-center gap-1 justify-end">
+                            {canMarkCleared && ["approved", "confirmed"].includes(booking.status) && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={clearingId === booking.id}
+                                onClick={() => handleMarkCleared(booking.id)}
+                                className="h-7 px-2 text-xs text-violet-700 border-violet-300 hover:bg-violet-50"
+                              >
+                                {clearingId === booking.id ? "Clearing..." : "Mark as Cleared"}
+                              </Button>
+                            )}
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setSelectedBooking(booking)}
+                            >
+                              <Eye className="w-4 h-4" />
+                            </Button>
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))

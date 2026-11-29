@@ -55,7 +55,7 @@ export interface RequestData {
 export class WorkflowEngine {
   generateApprovalChain(requestData: RequestData): ApprovalStageDefinition[] {
     if (requestData.isGuest || requestData.activityType === "guest") {
-      return this.generateGuestApprovalChain();
+      return this.generateGuestApprovalChain(requestData.facility || "");
     }
     const isStudent = requestData.activityType === "student";
     const chain =
@@ -83,31 +83,46 @@ export class WorkflowEngine {
 
   /** Standard 5-stage chain for students, faculty, university events */
   private generateInternalApprovalChain(facilityName: string): ApprovalStageDefinition[] {
-    const isSportsPalace = facilityName.toLowerCase().includes("sports palace");
+    const isSportsFacility = /sports palace|covered court/i.test(facilityName);
     const isCombinedCourt = facilityName.includes("Combined") || (facilityName.includes("Court A") && facilityName.includes("Court B"));
-    const venueApprover: ApprovalStageDefinition = isSportsPalace
-      ? {
-          roleType: "sports-development-office",
-          stageName: "Sports Development Office (Sports Palace Co-Approval)",
-          approver: {
-            id: "admin-sports-development-office",
-            name: "Sports Development Office",
-            role: "Sports Development Office",
-            email: "sportsdev@unc.edu.ph",
+    const venueStages: ApprovalStageDefinition[] = isSportsFacility
+      ? [
+          {
+            roleType: "venue-coordinator",
+            stageName: "Venue Coordinator (GBMO Staff)",
+            approver: {
+              id: "venue-coordinator",
+              name: "Venue Coordinator",
+              role: "Venue Coordinator",
+              email: "coord.sportspalace@unc.edu.ph",
+            },
+            priority: 2,
           },
-          priority: 2,
-        }
-      : {
-          roleType: "venue-coordinator",
-          stageName: "Venue Coordinator (GBMO Staff)",
-          approver: {
-            id: "venue-coordinator",
-            name: "Venue Coordinator",
-            role: "Venue Coordinator",
-            email: "coord.sportspalace@unc.edu.ph",
+          {
+            roleType: "sports-development-office",
+            stageName: "Sports Development Office (Sports Facility Co-Approval)",
+            approver: {
+              id: "admin-sports-development-office",
+              name: "Sports Development Office",
+              role: "Sports Development Office",
+              email: "sportsdev@unc.edu.ph",
+            },
+            priority: 2,
           },
-          priority: 2,
-        };
+        ]
+      : [
+          {
+            roleType: "venue-coordinator",
+            stageName: "Venue Coordinator (GBMO Staff)",
+            approver: {
+              id: "venue-coordinator",
+              name: "Venue Coordinator",
+              role: "Venue Coordinator",
+              email: "coord.sportspalace@unc.edu.ph",
+            },
+            priority: 2,
+          },
+        ];
     const finalAdminStageName = isCombinedCourt
       ? "Grounds and Buildings Superintendent (Special 1,000 Occupancy Clearance - Engr. Christian R. Encila)"
       : "Grounds and Buildings Superintendent (Final Admin Clearance - Engr. Christian R. Encila)";
@@ -135,7 +150,7 @@ export class WorkflowEngine {
         },
         priority: 1,
       },
-      venueApprover,
+      ...venueStages,
       {
         roleType: "final-admin",
         stageName: finalAdminStageName,
@@ -162,10 +177,10 @@ export class WorkflowEngine {
   }
 
   /**
-   * Student Fundraising chain (Rule 7), with SDO co-approval for Sports Palace.
+   * Student Fundraising chain (Rule 7), with SDO co-approval for Sports Palace & Covered Courts.
    */
   private generateStudentFundraisingChain(facilityName: string): ApprovalStageDefinition[] {
-    const isSportsPalace = facilityName.toLowerCase().includes("sports palace");
+    const isSportsFacility = /sports palace|covered court/i.test(facilityName);
     return [
       {
         roleType: "safety-officer",
@@ -200,10 +215,10 @@ export class WorkflowEngine {
         },
         priority: 2,
       },
-      ...(isSportsPalace
+      ...(isSportsFacility
         ? [{
             roleType: "sports-development-office" as const,
-            stageName: "Sports Development Office (Sports Palace Co-Approval)",
+            stageName: "Sports Development Office (Sports Facility Co-Approval)",
             approver: {
               id: "admin-sports-development-office",
               name: "Sports Development Office",
@@ -222,7 +237,7 @@ export class WorkflowEngine {
           role: "Grounds and Buildings Superintendent",
           email: "admin.gbmo@unc.edu.ph",
         },
-        priority: isSportsPalace ? 4 : 3,
+        priority: isSportsFacility ? 4 : 3,
       },
       {
         roleType: "accountant",
@@ -233,7 +248,7 @@ export class WorkflowEngine {
           role: "Chief Financial Officer",
           email: "accountant@unc.edu.ph",
         },
-        priority: isSportsPalace ? 5 : 4,
+        priority: isSportsFacility ? 5 : 4,
       },
       {
         roleType: "vp-admin",
@@ -244,7 +259,7 @@ export class WorkflowEngine {
           role: "VP for Administration & Auxiliary Services",
           email: "admin.vp@unc.edu.ph",
         },
-        priority: isSportsPalace ? 6 : 5,
+        priority: isSportsFacility ? 6 : 5,
       },
     ];
   }
@@ -258,7 +273,8 @@ export class WorkflowEngine {
    *                        -> Accountant cross-references OR
    *  Converge:             VPAA unlocks after Track A + Track B are approved.
    */
-  private generateGuestApprovalChain(): ApprovalStageDefinition[] {
+  private generateGuestApprovalChain(facilityName: string = ""): ApprovalStageDefinition[] {
+    const isSportsFacility = /sports palace|covered court/i.test(facilityName);
     return [
       {
         roleType: "safety-officer",
@@ -282,6 +298,21 @@ export class WorkflowEngine {
         },
         priority: 0,
       },
+      ...(isSportsFacility
+        ? [
+            {
+              roleType: "sports-development-office" as const,
+              stageName: "Sports Development Office (Sports Facility Co-Approval)",
+              approver: {
+                id: "admin-sports-development-office",
+                name: "Sports Development Office",
+                role: "Sports Development Office",
+                email: "sportsdev@unc.edu.ph",
+              },
+              priority: 0,
+            },
+          ]
+        : []),
       {
         roleType: "accountant",
         stageName: "Chief Financial Officer - Issue Invoice (Equipment x Rate x Duration)",

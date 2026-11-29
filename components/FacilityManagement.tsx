@@ -33,6 +33,7 @@ interface Facility {
   description?: string;
   amenities?: string;
   imageUrl?: string;
+  socialMediaUrl?: string;
   createdAt: string;
 }
 
@@ -115,7 +116,7 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
   const [selectedFacility, setSelectedFacility] = useState<Facility | null>(null);
 
   // Form state
-  const [formData, setFormData] = useState({ name: '', type: 'sports', capacity: 0, rentalFee: 0, facilityStatus: 'available', description: '', amenities: '', imageUrl: '' });
+  const [formData, setFormData] = useState({ name: '', type: 'sports', capacity: 0, rentalFee: 0, facilityStatus: 'available', description: '', amenities: '', imageUrl: '', socialMediaUrl: '' });
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState('');
   const [saving, setSaving] = useState(false);
@@ -217,12 +218,13 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
           description: formData.description,
           amenities: formData.amenities,
           imageUrl,
+          socialMediaUrl: formData.socialMediaUrl,
         },
       });
       if (res.ok) {
         toast.success('Facility created successfully');
         setIsAddOpen(false);
-        setFormData({ name: '', type: 'sports', capacity: 0, rentalFee: 0, facilityStatus: 'available', description: '', amenities: '', imageUrl: '' });
+        setFormData({ name: '', type: 'sports', capacity: 0, rentalFee: 0, facilityStatus: 'available', description: '', amenities: '', imageUrl: '', socialMediaUrl: '' });
         setSelectedImage(null);
         await fetchFacilities();
         await fetchAnalytics();
@@ -258,6 +260,7 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
           description: formData.description,
           amenities: formData.amenities,
           imageUrl,
+          socialMediaUrl: formData.socialMediaUrl,
         },
       });
       if (res.ok) {
@@ -342,6 +345,7 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
       description: facility.description || '',
       amenities: facility.amenities || '',
       imageUrl: facility.imageUrl || '',
+      socialMediaUrl: facility.socialMediaUrl || '',
     });
     setSelectedImage(null);
     setIsEditOpen(true);
@@ -374,7 +378,7 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
         />
         <Button
           onClick={() => {
-            setFormData({ name: '', type: 'sports', capacity: 0, rentalFee: 0, facilityStatus: 'available', description: '', amenities: '', imageUrl: '' });
+            setFormData({ name: '', type: 'sports', capacity: 0, rentalFee: 0, facilityStatus: 'available', description: '', amenities: '', imageUrl: '', socialMediaUrl: '' });
             setSelectedImage(null);
             setIsAddOpen(true);
           }}
@@ -888,6 +892,15 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
               />
             </div>
             <div className="space-y-1.5">
+              <Label htmlFor="add-social">Official Social Media / Page Link</Label>
+              <Input
+                id="add-social"
+                placeholder="https://www.facebook.com/..."
+                value={formData.socialMediaUrl || ''}
+                onChange={e => setFormData(prev => ({ ...prev, socialMediaUrl: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-1.5">
               <Label htmlFor="add-image">Facility Image</Label>
               <Input
                 id="add-image"
@@ -997,6 +1010,15 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
                 placeholder="Comma separated list of amenities"
                 value={formData.amenities || ''}
                 onChange={e => setFormData(prev => ({ ...prev, amenities: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-social">Official Social Media / Page Link</Label>
+              <Input
+                id="edit-social"
+                placeholder="https://www.facebook.com/..."
+                value={formData.socialMediaUrl || ''}
+                onChange={e => setFormData(prev => ({ ...prev, socialMediaUrl: e.target.value }))}
               />
             </div>
             <div className="space-y-1.5">

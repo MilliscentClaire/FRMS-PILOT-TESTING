@@ -10,6 +10,7 @@ interface EventTooltipProps {
   status: string;
   equipment?: string[];
   approvalStage?: string;
+  pendingApprovers?: string[];
   needsMyApproval?: boolean;
   isVisible: boolean;
 }
@@ -24,6 +25,7 @@ export function EventTooltip({
   status,
   equipment = [],
   approvalStage,
+  pendingApprovers = [],
   needsMyApproval = false,
   isVisible,
 }: EventTooltipProps) {
@@ -70,9 +72,13 @@ export function EventTooltip({
               {status.replace(/[-_]/g, " ")}
               {needsMyApproval ? " · Needs your review" : ""}
             </div>
-            {approvalStage && ["pending", "confirmed"].includes(status) && (
+            {pendingApprovers.length > 0 && ["pending", "confirmed"].includes(status) ? (
+              <div className="pl-5 text-amber-300">
+                Awaiting approval: {pendingApprovers.join("; ")}
+              </div>
+            ) : approvalStage && ["pending", "confirmed"].includes(status) ? (
               <div className="pl-5">Current stage: {approvalStage}</div>
-            )}
+            ) : null}
             {equipment.length > 0 && (
               <div className="pl-5">Resources: {equipment.join(", ")}</div>
             )}

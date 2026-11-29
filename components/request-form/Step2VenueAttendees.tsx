@@ -21,6 +21,7 @@ interface FacilityProfile {
   description?: string;
   amenities?: string;
   imageUrl?: string;
+  socialMediaUrl?: string;
 }
 
 interface SuggestedVenue {
@@ -446,6 +447,18 @@ export function Step2VenueAttendees({
                     </div>
                   </div>
                 )}
+                {facilities.find(f => f.name === selectedVenue)?.socialMediaUrl && (
+                  <div className="mt-3 pt-2 border-t border-gray-100">
+                    <a
+                      href={facilities.find(f => f.name === selectedVenue)?.socialMediaUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs font-medium text-[#C41E3A] hover:underline inline-flex items-center gap-1"
+                    >
+                      View Official Venue Page &amp; Photos ↗
+                    </a>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -499,6 +512,9 @@ export function Step2VenueAttendees({
       {/* ── Classroom — multi-add rows ── */}
       {venueCategory === 'classroom' && (
         <div className="space-y-3">
+          <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-900">
+            <strong>Office of the Registrar Coordination:</strong> Because classrooms serve primarily as instructional learning rooms, classroom requests are endorsed by GBMO to the Office of the Registrar to verify room vacancies.
+          </div>
           <div className="flex items-center justify-between">
             <Label>Classroom(s) <span className="text-red-600">*</span></Label>
             <Button

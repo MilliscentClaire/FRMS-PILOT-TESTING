@@ -170,10 +170,11 @@ export function Endorsements({ currentUser }: { currentUser: User }) {
       {/* Security & Exclusivity Notice */}
       <div className="flex items-start gap-3 bg-blue-50 border border-blue-200 p-4 rounded-xl">
         <Shield className="w-5 h-5 text-blue-600 mt-0.5 shrink-0" />
-        <div className="text-sm text-blue-900">
-          <strong className="block mb-0.5">Strict User-Bound Endorsement:</strong>
-          Each endorsement code is locked exclusively to the specific Faculty/Staff member you assign and their Gmail/Email address. When they sign in using the{' '}
-          <strong>Endorsement Code</strong> tab, they are granted a <strong>Temporary Approval Dashboard</strong> scoped strictly to your approval queue.
+        <div className="text-sm text-blue-900 space-y-1">
+          <strong className="block mb-0.5">Strict 2nd-Level Admin / Faculty Endorsement (No Student Assistants):</strong>
+          <p>
+            Due to equipment and facility accountability, Student Assistants (SAs) and student accounts cannot hold approval authority or endorsement codes. Delegation binds strictly to an authorized 2nd-level Faculty or Administrative Staff member (e.g., Noel Bañola for ICT Technical, Alan Catindig for Comp Labs, or your Department Head).
+          </p>
         </div>
       </div>
 

@@ -33,6 +33,10 @@ import {
   normalizeResourceKey,
   resolveResourceRecord,
 } from '../lib/resourceAvailabilityUtils';
+import {
+  isResourceCompatibleWithVenue,
+  requiresFloorLayout,
+} from '../lib/venueResourceRules';
 
 interface RequestFormProps {
   currentUser: User;
@@ -82,7 +86,8 @@ export function RequestForm({ currentUser }: RequestFormProps) {
   }, []);
 
   // Step 1: Activity Details
-  const [activityType, setActivityType] = useState<'student' | 'university' | ''>('');
+  const [activityType, setActivityType] = useState<string>('');
+  const [customActivityType, setCustomActivityType] = useState('');
   const [eventName, setEventName] = useState('');
   const [programDetails, setProgramDetails] = useState('');
   const [selectedDates, setSelectedDates] = useState<Date[]>([]);
@@ -245,6 +250,42 @@ export function RequestForm({ currentUser }: RequestFormProps) {
       })
       .catch(() => {});
   }, [currentStep, selectedDates, timeStart, timeEnd, dateTimes]);
+
+  // Auto-clear selected Step 3 items when the selected venue makes them incompatible
+  useEffect(() => {
+    const venue = getVenueDisplay();
+    if (!venue) return;
+    setSelectedResources((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const [k, checked] of Object.entries(next)) {
+        if (!checked || k === 'other') continue;
+        const labelHint = k.startsWith('db:')
+          ? catalogResources.find((r) => String(r.id) === k.slice(3))?.name || k
+          : k;
+        if (!isResourceCompatibleWithVenue(labelHint, venue)) {
+          next[k] = false;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+    setSelectedICT((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const [k, checked] of Object.entries(next)) {
+        if (!checked || k === 'other') continue;
+        const labelHint = k.startsWith('db:')
+          ? catalogResources.find((r) => String(r.id) === k.slice(3))?.name || k
+          : k;
+        if (!isResourceCompatibleWithVenue(labelHint, venue)) {
+          next[k] = false;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [venueCategory, selectedVenue, selectedCourts, catalogResources]);
 
   // Fetch schedule-accurate availability whenever dates/times change and reconcile stale selections
   useEffect(() => {
@@ -453,6 +494,11 @@ export function RequestForm({ currentUser }: RequestFormProps) {
     if (willCheck && id !== 'other' && !resourceQuantities[id]) {
       setResourceQuantities(prev => ({ ...prev, [id]: '1' }));
     }
+    if (willCheck && id === 'standbyGenerator') {
+      setSelectedPersonnel(prev => ({ ...prev, generator_operator: true }));
+      setPersonnelCounts(prev => prev.generator_operator ? prev : { ...prev, generator_operator: { min: 1, max: 1 } });
+      toast.info('Generator Set Operator automatically included with Standby Generator.');
+    }
   };
 
   const handleICTToggle = (id: string) => {
@@ -463,6 +509,11 @@ export function RequestForm({ currentUser }: RequestFormProps) {
     }));
     if (willCheck && id !== 'other' && !ictQuantities[id]) {
       setICTQuantities(prev => ({ ...prev, [id]: '1' }));
+    }
+    if (willCheck && id === 'ledWall') {
+      setSelectedPersonnel(prev => ({ ...prev, ict_technician: true }));
+      setPersonnelCounts(prev => prev.ict_technician ? prev : { ...prev, ict_technician: { min: 1, max: 1 } });
+      toast.info('ICT Technician automatically included to operate the LED Wall (NSTP approval also required).');
     }
   };
 
@@ -586,6 +637,10 @@ export function RequestForm({ currentUser }: RequestFormProps) {
             return false;
           }
         }
+        if (activityType === 'others' && !customActivityType.trim()) {
+          toast.error('Please specify the activity type');
+          return false;
+        }
         if (!eventName.trim()) {
           toast.error('Please enter the activity title');
           return false;
@@ -704,6 +759,10 @@ export function RequestForm({ currentUser }: RequestFormProps) {
             return false;
           }
         }
+        if (requiresFloorLayout(selectedResources, selectedICT) && !layoutFileUrl.trim() && !layoutDescription.trim()) {
+          toast.error('A proposed floor layout (upload or arrangement description of rows/columns/tables) is mandatory when borrowing tables, chairs, sound systems, or staging items.');
+          return false;
+        }
         return true;
       }
       default:
@@ -768,6 +827,7 @@ const confirmSubmit = async () => {
       setVenueCategory('');
       setSelectedVenue('');
       setSelectedCourts([]);
+      setCustomActivityType('');
       setClassrooms([{id:'1',building:'',room:''}]);
     }
   };
@@ -812,7 +872,7 @@ const confirmSubmit = async () => {
         },
         body: JSON.stringify({
           purpose: eventName,
-          activityType: activityType || (isGuestUser ? 'guest' : 'student'),
+          activityType: activityType === 'others' ? customActivityType.trim() : (activityType || (isGuestUser ? 'guest' : 'student')),
           requestingOrg: finalOrganization,
           expectedAttendees: parseInt(expectedNumber) || 0,
           suspendClasses: suspendClasses,
@@ -1024,9 +1084,9 @@ const confirmSubmit = async () => {
               <div className="space-y-3">
                 <h4 className="font-semibold text-[#C41E3A]">1. Submission & Scheduling Protocols</h4>
                 <div className="ml-4 space-y-2">
-                  <p><span className="font-medium">Online Filing (Rule 2):</span> Filing of the Activity / Facility Sheet must be done at least five (5) days prior to the start of the activity. The system automatically disables dates within 5 days from today.</p>
-                  <p><span className="font-medium">Availability Check:</span> Users must check the system calendar for venue availability before proceeding. The system prevents double-booking; however, conflicts with major university events will be flagged during review.</p>
-                  <p><span className="font-medium">Examination Ban:</span> Activities sponsored by student organizations are strictly prohibited ten (10) days prior to major examination periods. The system will disable booking during these dates.</p>
+                  <p><span className="font-medium">Online Filing (Rule 2):</span> Filing of the Activity / Facility Sheet must be done at least five (5) days prior to the start of the activity (30 days recommended as best practice). Exceptions (1–4 days ahead) are restricted to documented VIP / University President executive directives.</p>
+                  <p><span className="font-medium">OSA Proposal Prerequisite &amp; Availability Check:</span> Student organization activities require an approved Activity Proposal from OSA prior to facility sheet release. Users must check the system calendar first; minimum 1-hour preparation/reset interval is enforced between separate events at the same venue.</p>
+                  <p><span className="font-medium">Examination Ban (Updated Policy):</span> Activities sponsored by student organizations are strictly prohibited five (5) days prior to major examination periods (shortened from 10 days per Academic Council policy).</p>
                 </div>
               </div>
 
@@ -1068,7 +1128,8 @@ const confirmSubmit = async () => {
           {/* Step 1: Activity Details */}
           {currentStep === 1 && (
             <Step1ActivityDetails 
-              isGuestUser={isGuestUser} currentUser={currentUser} activityType={activityType} setActivityType={(val) => setActivityType(val as "" | "university" | "student")}
+              isGuestUser={isGuestUser} currentUser={currentUser} activityType={activityType} setActivityType={(val) => setActivityType(val)}
+              customActivityType={customActivityType} setCustomActivityType={setCustomActivityType}
               eventName={eventName} setEventName={setEventName} programDetails={programDetails} setProgramDetails={setProgramDetails}
               dates={dates} setDates={setDates} selectedDates={selectedDates} handleDateSelect={handleDateSelect} removeDate={removeDate}
               isDateDisabled={getLeadTimeDisabled}

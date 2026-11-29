@@ -27,6 +27,10 @@ export const STAFF_RENAMES = [
   { email: 'staff.electrician@unc.edu.ph', name: 'Herbert Odiamar' }, // Head Electric Technician (aircon)
   { email: 'staff.generator@unc.edu.ph', name: 'Romelo Corre' }, // Generator Operator - main staff
   { email: 'coordinator.sa@unc.edu.ph', name: 'Geo-Nell E. Rivera' }, // Director of Student Affairs
+  { email: 'safety.officer@unc.edu.ph', name: 'Erwin Oliver' }, // Safety Officer (Sports Palace right corner)
+  { email: 'staff.security@unc.edu.ph', name: 'Restituto Funtanilla' }, // Head of Security
+  { email: 'staff.sound@unc.edu.ph', name: 'Noel Bañola' }, // Sound System / Audio Room & ICT Technical alternate
+  { email: 'nstp.coordinator@unc.edu.ph', name: "Ma'am Glo (NSTP Coordinator)" }, // LED Wall owner/approver
 ];
 
 export const STAFF_ACCOUNTS = [
@@ -34,8 +38,47 @@ export const STAFF_ACCOUNTS = [
   { email: 'ict.techservices@unc.edu.ph', name: 'Victor Sabroso', subtype: 'ict_tech_head', department: 'ICT Tech Services' },
   { email: 'ict.supervisor@unc.edu.ph', name: 'Sandee Flores', subtype: 'ict_supervisor', department: ICT_OFFICE },
   { email: 'lab.custodian@unc.edu.ph', name: 'Casey', subtype: 'lab_custodian', department: 'Computer Laboratory' },
+  { email: 'comp.lab.alt@unc.edu.ph', name: 'Alan Catindig', subtype: 'lab_custodian', department: 'ICT Network & Communications' },
+  { email: 'mech.engineer@unc.edu.ph', name: 'Engr. Badiola', subtype: 'mechanical_engineer', department: 'Facilities & Maintenance' },
+  { email: 'osa.admin@unc.edu.ph', name: 'Angelo Ann Abenilla', subtype: 'osa_staff', department: 'Office of Student Affairs' },
   { email: 'property.office@unc.edu.ph', name: 'Property Office Custodian', subtype: 'property_office', department: 'Property & Supply Management Office' },
 ];
+
+export const VERIFIED_STAFF_CAPACITIES = [
+  { role: 'janitorial', available: 26, note: '26 janitors assigned per area; managed internally via Notice of Activity' },
+  { role: 'electrician', available: 6, note: '6 electricians on duty daily (7 total w/ rotating days off); default 2 per event; 24/7 shifts' },
+  { role: 'generator_operator', available: 2, note: '2 operators (Engineering: 2 gensets w/ backup; New Bldg/Pavilion: 1 genset); auto-included w/ Standby Generator' },
+  { role: 'security', available: 18, note: 'Ideal 1:500 crowd ratio; guard augmentation approved by TWG via Security Agency' },
+  { role: 'ict_technician', available: 4, note: '1-2 technicians per event; 1-day advance notice required (Victor Sabroso / Noel Bañola)' },
+  { role: 'sound_operator', available: 2, note: 'Audio room under Noel Bañola (ICT Technical Unit); 1-day advance notice required' },
+];
+
+export const VERIFIED_FACILITY_UPDATES = {
+  'Sports Palace': { capacity: 1500, type: 'sports', socialMediaUrl: 'https://www.facebook.com/uncnagacity' },
+  'Covered Court A': { capacity: 300, type: 'sports', socialMediaUrl: 'https://www.facebook.com/uncnagacity' },
+  'Covered Court B': { capacity: 500, type: 'sports', socialMediaUrl: 'https://www.facebook.com/uncnagacity' },
+  'Student Pavilion': { capacity: 400, type: 'events', socialMediaUrl: 'https://www.facebook.com/uncnagacity' },
+  'Chapel': { capacity: 300, type: 'events', socialMediaUrl: 'https://www.facebook.com/uncnagacity' },
+  'Social Hall': { capacity: 150, type: 'events', socialMediaUrl: 'https://www.facebook.com/uncnagacity' },
+  'AVR / E-Library': { socialMediaUrl: 'https://www.facebook.com/uncnagacity' },
+  'AVR-EA': { socialMediaUrl: 'https://www.facebook.com/uncnagacity' },
+  'Dance Studio': { socialMediaUrl: 'https://www.facebook.com/uncnagacity' },
+};
+
+export const VERIFIED_RESOURCE_UPDATES = {
+  'Monobloc Chairs': { quantity: 1000, condition: 'fair', notes: 'Capped at 1,000 max per request (GBMO policy)' },
+  'Display Boards': { quantity: 36, notes: '36 display boards available (verified w/ Engr. Encila)' },
+  'Pavilion Table': { quantity: 14, notes: '28 total owned; 14 allotted exclusively for Pavilion, capped at 14 for general lending' },
+  'Rostrum': { quantity: 3, notes: "1 available glass rostrum (1 glass rostrum exclusive to President's Office) + 2 wooden rostrums" },
+  'Philippine Flag': { quantity: 1, notes: '1 set remaining (formerly 3 sets)' },
+  'UNC Flag': { quantity: 1, notes: '1 set remaining (formerly 3 sets)' },
+  'Mako Fan': { quantity: 7, notes: 'Exclusive to Sports Palace (6) and Student Pavilion (1)' },
+  'Aeratron': { notes: 'Installed/exclusive to Social Hall & Student Pavilion' },
+  'Air Conditioner': { notes: 'Available only in Social Hall and enclosed air-conditioned rooms' },
+  'Multi-Media Projector': { quantity: 2, managedBy: 'ict', notes: '2 ICT service projectors; 1-day advance notice required (Victor Sabroso / Noel Bañola)' },
+  'LED Wall': { quantity: 1, managedBy: 'ict', isShareable: true, notes: "Owned & approved by NSTP (Ma'am Glo); operated by ICT Technical (Noel Bañola); Social Hall & Sports Palace only" },
+  'Long Table': { quantity: 0, condition: 'out_of_service', notes: 'Discontinued by GBMO — requestors are referred to Computer Labs or Engineering Labs' },
+};
 
 export const DEFAULT_FACILITY_RATES = {
   'Sports Palace': 5000,
@@ -104,9 +147,12 @@ export async function syncDirectory(prisma, log = console.log) {
     await prisma.resource.updateMany({ where: { name, rentalFee: 0 }, data: { rentalFee: fee } }).catch(() => {});
   }
 
-  // 1. Interviewed staff
+  // 1. Interviewed staff & departments
   for (const r of STAFF_RENAMES) {
-    const res = await prisma.user.updateMany({ where: { email: r.email, NOT: { name: r.name } }, data: { name: r.name } });
+    const data = r.email === 'staff.sound@unc.edu.ph'
+      ? { name: r.name, department: 'ICT Technical Unit' }
+      : { name: r.name };
+    const res = await prisma.user.updateMany({ where: { email: r.email, NOT: { name: r.name } }, data });
     stats.renamed += res.count;
   }
   for (const s of STAFF_ACCOUNTS) {
@@ -115,9 +161,19 @@ export async function syncDirectory(prisma, log = console.log) {
     await prisma.user.create({ data: { ...s, role: 'staff', passwordHash: hStaff, isVerified: true } });
     stats.staffAdded += 1;
   }
-  await prisma.staffCapacity
-    .updateMany({ where: { role: 'ict_technician' }, data: { updatedBy: 'Irvin Villanueva', note: 'Managed by the ICT Office (ICT Director: Irvin Villanueva)' } })
-    .catch(() => {});
+  for (const cap of VERIFIED_STAFF_CAPACITIES) {
+    await prisma.staffCapacity.upsert({
+      where: { role: cap.role },
+      update: { available: cap.available, note: cap.note, updatedBy: 'Engr. Christian R. Encila / Stakeholder Directory' },
+      create: { role: cap.role, available: cap.available, note: cap.note, updatedBy: 'Engr. Christian R. Encila / Stakeholder Directory' },
+    }).catch(() => {});
+  }
+  for (const [facName, updates] of Object.entries(VERIFIED_FACILITY_UPDATES)) {
+    await prisma.facility.updateMany({ where: { name: facName }, data: updates }).catch(() => {});
+  }
+  for (const [resName, updates] of Object.entries(VERIFIED_RESOURCE_UPDATES)) {
+    await prisma.resource.updateMany({ where: { name: resName }, data: updates }).catch(() => {});
+  }
 
   // 2. Organizations -> adviser + president accounts (grouped by email, in case one person covers several orgs)
   const advisers = new Map();

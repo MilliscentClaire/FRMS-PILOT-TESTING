@@ -33,6 +33,7 @@ export const OFFICER_POSITIONS = [
   "Treasurer",
   "Auditor",
   "PRO / Authorized Officer",
+  "Project Head / Logistics Officer / Committee Member",
 ];
 
 export interface UserScopeInfo {

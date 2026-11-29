@@ -93,7 +93,34 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
   const [noteKind, setNoteKind] = useState<"heads-up" | "damage">("heads-up");
   const [noteMessage, setNoteMessage] = useState("");
   const [postingNote, setPostingNote] = useState(false);
+  const [clearingId, setClearingId] = useState<string | null>(null);
   const navigate = useNavigate();
+
+  const canMarkCleared = ["security", "safety_officer"].includes(currentUser.subtype || "");
+
+  const handleMarkCleared = async (reservationId: string) => {
+    setClearingId(reservationId);
+    try {
+      const res = await fetchWithAuth(`/api/bookings/${reservationId}/clear`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notes: `Marked as Cleared post-event by ${currentUser.name}` }),
+      });
+      if (res.ok) {
+        setAssignments((prev) =>
+          prev.map((a) => (a.id === reservationId ? { ...a, status: "completed" } : a))
+        );
+        toast.success("Event marked as Cleared / Completed");
+      } else {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || "Could not mark event cleared");
+      }
+    } catch {
+      toast.error("Network error while marking event cleared");
+    } finally {
+      setClearingId(null);
+    }
+  };
 
   const isSafetyOfficer = currentUser.subtype === "safety_officer";
   const isSupportUnitHead = SUPPORT_UNIT_HEADS.has(currentUser.subtype || "");
@@ -927,7 +954,7 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
                             );
                           })}
 
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
                             <Button
                               type="button"
                               variant="outline"
@@ -947,6 +974,19 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
                               <MessageSquarePlus className="w-3.5 h-3.5 mr-1.5" />
                               {isNoteOpen ? "Close Heads-Up Note" : "Post Heads-Up Note"}
                             </Button>
+                            {canMarkCleared && ["approved", "confirmed"].includes(event.status) && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={clearingId === event.id}
+                                onClick={() => handleMarkCleared(event.id)}
+                                className="h-8 text-xs border-violet-300 text-violet-700 hover:bg-violet-50"
+                              >
+                                <CheckCircle className="w-3.5 h-3.5 mr-1.5" />
+                                {clearingId === event.id ? "Clearing..." : "Mark as Cleared"}
+                              </Button>
+                            )}
                           </div>
 
                           {isNoteOpen && (

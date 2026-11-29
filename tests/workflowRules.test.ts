@@ -42,10 +42,11 @@ describe("Dual-track workflowRules & WorkflowEngine", () => {
     expect(getStageTrack("accountant-revalidation")).toBe("B");
     expect(getStageTrack("vp-admin")).toBe("FINAL");
 
-    // Initial statuses: Safety + Venue Coord + Accountant start pending; GBMO, Client OR, Revalidation, VPAA start waiting
+    // Initial statuses: Safety + Venue Coord + Sports Dev (for Sports Palace) + Accountant start pending
     const byRole = (r: string) => stages.find((s) => s.roleType === r)!;
     expect(byRole("safety-officer").status).toBe("pending");
     expect(byRole("venue-coordinator").status).toBe("pending");
+    expect(byRole("sports-development-office").status).toBe("pending");
     expect(byRole("accountant").status).toBe("pending");
     expect(byRole("final-admin").status).toBe("waiting");
     expect(byRole("client-receipt-submission").status).toBe("waiting");
@@ -58,13 +59,15 @@ describe("Dual-track workflowRules & WorkflowEngine", () => {
       "client-receipt-submission",
     ]);
 
-    // Approving Safety alone does NOT unlock GBMO yet
+    // Approving Safety & Venue Coordinator without Sports Dev still keeps GBMO waiting
     byRole("client-receipt-submission").status = "pending";
     byRole("safety-officer").status = "approved";
     expect(getUnlockableStages(stages)).toEqual([]);
-
-    // Approving Venue Coordinator too unlocks GBMO
     byRole("venue-coordinator").status = "approved";
+    expect(getUnlockableStages(stages)).toEqual([]);
+
+    // Approving Sports Development Office too unlocks GBMO
+    byRole("sports-development-office").status = "approved";
     expect(getUnlockableStages(stages).map((s) => s.roleType)).toEqual([
       "final-admin",
     ]);

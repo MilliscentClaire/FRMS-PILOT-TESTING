@@ -32,6 +32,8 @@ interface Step1Props {
   currentUser: User;
   activityType: string;
   setActivityType: (val: string) => void;
+  customActivityType?: string;
+  setCustomActivityType?: (val: string) => void;
   eventName: string;
   setEventName: (val: string) => void;
   programDetails: string;
@@ -100,6 +102,8 @@ export function Step1ActivityDetails({
   currentUser,
   activityType,
   setActivityType,
+  customActivityType = "",
+  setCustomActivityType,
   eventName,
   setEventName,
   programDetails,
@@ -301,14 +305,40 @@ export function Step1ActivityDetails({
                   {t.label}
                 </SelectItem>
               ))
-              : internalActivityTypes.map((t) => (
-                <SelectItem key={t.value} value={t.value}>
-                  {t.label}
-                </SelectItem>
-              ))}
+            : internalActivityTypes.map((t) => (
+              <SelectItem key={t.value} value={t.value}>
+                {t.label}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
+        {activityType === "others" && setCustomActivityType && (
+          <div className="pt-2">
+            <Label htmlFor="customActivityType" className="text-xs text-gray-700">
+              Specify Activity Type <span className="text-red-600">*</span>
+            </Label>
+            <Input
+              id="customActivityType"
+              value={customActivityType}
+              onChange={(e) => setCustomActivityType(e.target.value)}
+              placeholder="e.g., Invitational Conference / Thanksgiving Mass"
+              className="mt-1"
+            />
+          </div>
+        )}
       </div>
+
+      {/* OSA Activity Proposal Prerequisite & Academic Council 5-Day Exam Prohibition Notice */}
+      {!isGuestUser && (
+        <div className="p-3 rounded-lg border border-blue-200 bg-blue-50/70 text-xs text-blue-900 space-y-1">
+          <p>
+            <strong>OSA Protocol:</strong> Student organization events require an approved <strong>Activity Proposal</strong> from the Office of Student Affairs before facility release and are prohibited within <strong>5 days prior to major exams</strong> (Academic Council Policy).
+          </p>
+          <p className="text-blue-800">
+            Separate university processes not handled here: <em>DSAA Talent Engagements, HR University Vans, AMSCO Equipment, and Off-Campus Activities.</em>
+          </p>
+        </div>
+      )}
 
       {/* Fundraising checkbox — only for Student Sponsored */}
       {activityType === "student" && setIsFundraising && (
@@ -437,7 +467,7 @@ export function Step1ActivityDetails({
                   {holiday.type === "regular"
                     ? "Regular Holiday"
                     : "Special Non-Working Day"}
-                  ) — extra approval may apply.
+                  ) — Holiday bookings are strongly discouraged due to staff holiday pay and inefficient standby generator diesel load for a single event. Extra approval applies.
                 </p>
               )}
               {weekend && !holiday && (
