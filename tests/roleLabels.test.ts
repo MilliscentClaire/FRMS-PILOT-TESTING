@@ -10,7 +10,7 @@ describe('getRoleLabel', () => {
     [{ role: 'staff', subtype: 'safety_officer' }, 'SAFETY / SECURITY OFFICER'],
     [{ role: 'staff', subtype: 'venue_coordinator' }, 'VENUE COORDINATOR'],
     [{ role: 'staff', subtype: 'accountant' }, 'CHIEF FINANCIAL OFFICER'],
-    [{ role: 'staff', subtype: 'accounting_staff' }, 'ACCOUNTING OFFICE STAFF'],
+    [{ role: 'staff', subtype: 'accounting_staff' }, 'ASSISTANT TO THE CFO / ACCOUNTING STAFF'],
     [{ role: 'faculty', subtype: 'sac' }, 'DIRECTOR OF STUDENT AFFAIRS'],
     [{ role: 'staff', subtype: 'sports_development_office' }, 'SPORTS DEVELOPMENT OFFICE'],
     [{ role: 'staff', subtype: 'janitorial' }, 'JANITORIAL HEAD'],

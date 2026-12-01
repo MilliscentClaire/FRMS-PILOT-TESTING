@@ -118,7 +118,8 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
     currentUser.subtype === "gbmo" ||
     !currentUser.subtype; // fallback for unset admin
   const isAccountantStaff =
-    currentUser.role === "staff" && currentUser.subtype === "accountant";
+    currentUser.role === "staff" &&
+    ["accountant", "accounting_staff"].includes(currentUser.subtype || "");
 
   const filteredRequests = requests.filter((r) => {
     if (focusedReservationId && r.id !== focusedReservationId) return false;
@@ -1547,7 +1548,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                     Track B: Issue Guest Invoice (Qty × Rate × Days)
                   </p>
                   <p className="text-xs text-indigo-700">
-                    Build or revise the itemized fee breakdown. Approving this stage sends the invoice to the client immediately.
+                    Build or revise the itemized fee breakdown strictly from the accomplished facility sheet (~half-day Accounting review). Include any applicable refundable security deposit before sending to the client.
                   </p>
                   <div className="hidden sm:grid sm:grid-cols-12 gap-2 text-[11px] font-medium text-indigo-700 px-1">
                     <span className="col-span-4">Description</span>
@@ -1627,18 +1628,38 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                       </div>
                     </div>
                   ))}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      setInvoiceItems([
-                        ...invoiceItems,
-                        { desc: "", qty: 1, amount: 0, multiplier: 1 },
-                      ])
-                    }
-                  >
-                    + Add Item
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setInvoiceItems([
+                          ...invoiceItems,
+                          { desc: "", qty: 1, amount: 0, multiplier: 1 },
+                        ])
+                      }
+                    >
+                      + Add Item
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="border-indigo-300 text-indigo-800 hover:bg-indigo-100"
+                      onClick={() =>
+                        setInvoiceItems([
+                          ...invoiceItems,
+                          {
+                            desc: "Refundable Security Deposit (Damage Bond — Reimbursable)",
+                            qty: 1,
+                            amount: 20000,
+                            multiplier: 1,
+                          },
+                        ])
+                      }
+                    >
+                      + Refundable Security Deposit
+                    </Button>
+                  </div>
                   <div className="font-bold text-right mt-2 text-indigo-900 border-t border-indigo-200 pt-2">
                     Total Amount Due: ₱
                     {invoiceItems

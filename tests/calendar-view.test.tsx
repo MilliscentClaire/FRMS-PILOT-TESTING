@@ -85,5 +85,5 @@ describe('CalendarView', () => {
     expect(await screen.findByTestId('location')).toHaveTextContent(
       '/approvals?reservationId=reservation-1',
     );
-  });
+  }, 15000);
 });

@@ -34,6 +34,7 @@ export interface RequestData {
   suspendClasses?: boolean;
   isGuest?: boolean;
   isFundraising?: boolean; // student-sponsored fundraising triggers CFO payment stage
+  formVariant?: "internal-academic" | "internal-non-academic" | "external";
 }
 
 /**
@@ -54,14 +55,14 @@ export interface RequestData {
  */
 export class WorkflowEngine {
   generateApprovalChain(requestData: RequestData): ApprovalStageDefinition[] {
-    if (requestData.isGuest || requestData.activityType === "guest") {
+    if (requestData.isGuest || requestData.activityType === "guest" || requestData.formVariant === "external") {
       return this.generateGuestApprovalChain(requestData.facility || "");
     }
     const isStudent = requestData.activityType === "student";
     const chain =
       requestData.isFundraising && isStudent
-        ? this.generateStudentFundraisingChain(requestData.facility)
-        : this.generateInternalApprovalChain(requestData.facility);
+        ? this.generateStudentFundraisingChain(requestData.facility, requestData.formVariant)
+        : this.generateInternalApprovalChain(requestData.facility, requestData.formVariant);
     // Students (organization requests) must be endorsed by their Organization Adviser first.
     return isStudent ? [this.organizationAdviserStage(), ...chain] : chain;
   }
@@ -82,7 +83,10 @@ export class WorkflowEngine {
   }
 
   /** Standard 5-stage chain for students, faculty, university events */
-  private generateInternalApprovalChain(facilityName: string): ApprovalStageDefinition[] {
+  private generateInternalApprovalChain(
+    facilityName: string,
+    formVariant?: "internal-academic" | "internal-non-academic" | "external",
+  ): ApprovalStageDefinition[] {
     const isSportsFacility = /sports palace|covered court/i.test(facilityName);
     const isCombinedCourt = facilityName.includes("Combined") || (facilityName.includes("Court A") && facilityName.includes("Court B"));
     const venueStages: ApprovalStageDefinition[] = isSportsFacility
@@ -123,9 +127,14 @@ export class WorkflowEngine {
             priority: 2,
           },
         ];
-    const finalAdminStageName = isCombinedCourt
+    const docTag = formVariant === "internal-non-academic"
+      ? " [UNC-FM-GB-25]"
+      : formVariant === "internal-academic"
+        ? " [UNC-FM-GB-24 — DSAA Recommending Oversight]"
+        : "";
+    const finalAdminStageName = (isCombinedCourt
       ? "Grounds and Buildings Superintendent (Special 1,000 Occupancy Clearance - Engr. Christian R. Encila)"
-      : "Grounds and Buildings Superintendent (Final Admin Clearance - Engr. Christian R. Encila)";
+      : "Grounds and Buildings Superintendent (Final Admin Clearance - Engr. Christian R. Encila)") + docTag;
 
     return [
       {
@@ -179,7 +188,10 @@ export class WorkflowEngine {
   /**
    * Student Fundraising chain (Rule 7), with SDO co-approval for Sports Palace & Covered Courts.
    */
-  private generateStudentFundraisingChain(facilityName: string): ApprovalStageDefinition[] {
+  private generateStudentFundraisingChain(
+    facilityName: string,
+    _formVariant?: "internal-academic" | "internal-non-academic" | "external",
+  ): ApprovalStageDefinition[] {
     const isSportsFacility = /sports palace|covered court/i.test(facilityName);
     return [
       {

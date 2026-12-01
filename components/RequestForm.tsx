@@ -37,6 +37,11 @@ import {
   isResourceCompatibleWithVenue,
   requiresFloorLayout,
 } from '../lib/venueResourceRules';
+import {
+  FACILITY_FORM_CONFIGS,
+  getDefaultFormVariant,
+  type FacilityFormVariant,
+} from '../lib/formTypeRules';
 
 interface RequestFormProps {
   currentUser: User;
@@ -86,6 +91,9 @@ export function RequestForm({ currentUser }: RequestFormProps) {
   }, []);
 
   // Step 1: Activity Details
+  const [formVariant, setFormVariant] = useState<FacilityFormVariant>(() =>
+    getDefaultFormVariant(currentUser.role),
+  );
   const [activityType, setActivityType] = useState<string>('');
   const [customActivityType, setCustomActivityType] = useState('');
   const [eventName, setEventName] = useState('');
@@ -175,6 +183,7 @@ export function RequestForm({ currentUser }: RequestFormProps) {
   const [layoutFileUrl, setLayoutFileUrl] = useState('');
   const [layoutDescription, setLayoutDescription] = useState('');
   const [specialConsideration, setSpecialConsideration] = useState('');
+  const [supportingLetterName, setSupportingLetterName] = useState('');
   const [agreedToGuidelines, setAgreedToGuidelines] = useState(false);
 
   // Availability State
@@ -850,9 +859,10 @@ const confirmSubmit = async () => {
       activityType: isGuestUser ? 'guest' : (activityType === 'university' ? 'university' : 'student'),
       facility: facilityValue,
       expectedAttendees: parseInt(expectedNumber) || undefined,
-      suspendClasses: suspendClasses,
+      suspendClasses: formVariant === 'internal-academic' ? suspendClasses : false,
       isGuest: isGuestUser,
       isFundraising: !isGuestUser && activityType === 'student' && isFundraising,
+      formVariant,
     });
     
     // Convert workflow chain to Prisma format using shared stage-gating rules
@@ -951,6 +961,9 @@ const confirmSubmit = async () => {
           vipAuthority: isVipException ? vipAuthority : null,
           agreedToGuidelines,
           isFundraising: !isGuestUser && activityType === 'student' && isFundraising,
+          supportingLetterName: supportingLetterName.trim() || null,
+          formVariant,
+          docControlNo: FACILITY_FORM_CONFIGS[formVariant].docControlNo,
         })
 
       });
@@ -1148,6 +1161,8 @@ const confirmSubmit = async () => {
               isVipException={isVipException} setIsVipException={setIsVipException}
               vipAuthority={vipAuthority} setVipAuthority={setVipAuthority}
               specialConsideration={specialConsideration} setSpecialConsideration={setSpecialConsideration}
+              supportingLetterName={supportingLetterName} setSupportingLetterName={setSupportingLetterName}
+              formVariant={formVariant} setFormVariant={setFormVariant}
             />
           )}
 
@@ -1221,6 +1236,7 @@ const confirmSubmit = async () => {
               specialConsideration={specialConsideration}
               setSpecialConsideration={setSpecialConsideration}
               agreedToGuidelines={agreedToGuidelines} setAgreedToGuidelines={setAgreedToGuidelines}
+              formVariant={formVariant}
             />
           )}
         </CardContent>

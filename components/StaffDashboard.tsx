@@ -38,7 +38,9 @@ const SUBTYPE_LABELS: Record<string, string> = {
   venue_coordinator: "Venue Coordinator",
   sports_development_office: "Sports Development Office",
   safety_officer: "Safety Officer",
-  accountant: "Accountant",
+  accountant: "Chief Financial Officer",
+  accounting_staff: "Assistant to the CFO / Accounting Staff",
+  lab_custodian: "Laboratory Custodian",
   technical: "Technical Services",
   janitorial: "Janitorial Services",
   security: "Security",
@@ -138,7 +140,8 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
           isSafetyOfficer ||
           currentUser.subtype === "venue_coordinator" ||
           currentUser.subtype === "sports_development_office" ||
-          currentUser.subtype === "accountant"
+          currentUser.subtype === "accountant" ||
+          currentUser.subtype === "accounting_staff"
         ) {
           // Determine which roleType we're looking for
           const myRoleType =
@@ -163,6 +166,11 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
             );
           });
           setPendingApprovals(waiting.length);
+        } else if (currentUser.subtype === "lab_custodian") {
+          const isLab = (name?: string) =>
+            /computer lab|gh\s*(20|22|23|26|27|28|32|34|35)|\bams\b|\bam\b/i.test(String(name || ""));
+          const labEvents = data.filter((b: any) => isLab(b.facility?.name));
+          setAssignments(labEvents);
         } else {
           const mySubtype = currentUser.subtype;
           const relevant = data.filter((b: any) => {
@@ -270,12 +278,25 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
   };
 
   const now = new Date();
-  const upcoming = assignments.filter(
-    (a) => new Date(a.timeEnd) >= now && a.status === "approved",
-  );
-  const past = assignments.filter(
-    (a) => new Date(a.timeEnd) < now && a.status === "approved",
-  );
+  const isLabCustodian = currentUser.subtype === "lab_custodian";
+  const upcoming = isLabCustodian
+    ? assignments.filter(
+        (a) =>
+          ["pending", "approved", "confirmed"].includes(a.status) &&
+          new Date(a.timeEnd) >= now,
+      )
+    : assignments.filter(
+        (a) => new Date(a.timeEnd) >= now && a.status === "approved",
+      );
+  const past = isLabCustodian
+    ? assignments.filter(
+        (a) =>
+          a.status === "completed" ||
+          (new Date(a.timeEnd) < now && ["approved", "confirmed"].includes(a.status)),
+      )
+    : assignments.filter(
+        (a) => new Date(a.timeEnd) < now && a.status === "approved",
+      );
   const subtypeLabel =
     getRoleLabel(currentUser);
 
@@ -783,7 +804,23 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
       </div>
 
       {/* Only show notification-only banner for genuine support staff */}
-      {!["safety_officer", "venue_coordinator", "accountant"].includes(
+      {isLabCustodian ? (
+        <Card className="border-indigo-200 bg-indigo-50">
+          <CardContent className="pt-4 pb-4">
+            <div className="flex items-start gap-3">
+              <Bell className="w-5 h-5 text-indigo-600 mt-0.5 flex-shrink-0" />
+              <div>
+                <p className="text-sm font-semibold text-indigo-950">
+                  Receiving &amp; Coordination Copy Only (Non-Approver — Lab Access &amp; Internet)
+                </p>
+                <p className="text-sm text-indigo-800 mt-0.5">
+                  Covers Computer Laboratories GH 20, 22, 23, 26, 27, 28, 32, 34, 35, AMS, and AM. You automatically receive digital schedule copies separating upcoming vs. completed events. No approval signature is required from your office; use incident notes below to log defective PCs (ICT Technical) or damaged/missing lab items.
+                </p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      ) : !["safety_officer", "venue_coordinator", "accountant", "accounting_staff"].includes(
         currentUser.subtype || "",
       ) && (
         <Card className="border-blue-200 bg-blue-50">
@@ -883,7 +920,7 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
                         </span>
                       </div>
 
-                      {isSupportUnitHead && (
+                      {(isSupportUnitHead || isLabCustodian) && (
                         <div className="mt-3 pt-3 border-t border-gray-100 space-y-3">
                           {matchingPersonnel.map((p: any) => {
                             const assignedList = parseAssignedNames(p.assignedNames);

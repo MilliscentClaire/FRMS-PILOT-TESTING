@@ -31,13 +31,15 @@ export const STAFF_RENAMES = [
   { email: 'staff.security@unc.edu.ph', name: 'Restituto Funtanilla' }, // Head of Security
   { email: 'staff.sound@unc.edu.ph', name: 'Noel Bañola' }, // Sound System / Audio Room & ICT Technical alternate
   { email: 'nstp.coordinator@unc.edu.ph', name: "Ma'am Glo (NSTP Coordinator)" }, // LED Wall owner/approver
+  { email: 'accounting.staff@unc.edu.ph', name: 'Raymart Tejero Santiago' }, // Assistant to the CFO
+  { email: 'lab.custodian@unc.edu.ph', name: 'Cassiopeia Obelidor' }, // Computer Laboratory Custodian
 ];
 
 export const STAFF_ACCOUNTS = [
-  { email: 'accounting.staff@unc.edu.ph', name: 'Rey Mark Santiago', subtype: 'accounting_staff', department: 'Accounting Office' },
+  { email: 'accounting.staff@unc.edu.ph', name: 'Raymart Tejero Santiago', subtype: 'accounting_staff', department: 'Accounting Office' },
   { email: 'ict.techservices@unc.edu.ph', name: 'Victor Sabroso', subtype: 'ict_tech_head', department: 'ICT Tech Services' },
   { email: 'ict.supervisor@unc.edu.ph', name: 'Sandee Flores', subtype: 'ict_supervisor', department: ICT_OFFICE },
-  { email: 'lab.custodian@unc.edu.ph', name: 'Casey', subtype: 'lab_custodian', department: 'Computer Laboratory' },
+  { email: 'lab.custodian@unc.edu.ph', name: 'Cassiopeia Obelidor', subtype: 'lab_custodian', department: 'Computer Laboratory' },
   { email: 'comp.lab.alt@unc.edu.ph', name: 'Alan Catindig', subtype: 'lab_custodian', department: 'ICT Network & Communications' },
   { email: 'mech.engineer@unc.edu.ph', name: 'Engr. Badiola', subtype: 'mechanical_engineer', department: 'Facilities & Maintenance' },
   { email: 'osa.admin@unc.edu.ph', name: 'Angelo Ann Abenilla', subtype: 'osa_staff', department: 'Office of Student Affairs' },
@@ -90,7 +92,86 @@ export const DEFAULT_FACILITY_RATES = {
   'AVR / E-Library': 1200,
   'AVR-EA': 1000,
   'Dance Studio': 800,
+  'Computer Lab GH 20': 1000,
+  'Computer Lab GH 22': 1000,
+  'Computer Lab GH 23': 1000,
+  'Computer Lab GH 26': 1000,
+  'Computer Lab GH 27': 1000,
+  'Computer Lab GH 28': 1000,
+  'Computer Lab GH 32': 1000,
+  'Computer Lab GH 34': 1000,
+  'Computer Lab GH 35': 1000,
+  'Computer Lab AMS': 1200,
+  'Computer Lab AM': 1000,
 };
+
+const LAB_COMMON_AMENITIES = 'Desktop Computers, High-Speed Internet / Wi-Fi, Lab Chairs, Air Conditioning';
+const LAB_COMMON_DESC =
+  'Computer laboratory managed by the Lab Custodian (Cassiopeia Obelidor) for room access and internet coordination. Sound systems and microphones are coordinated via ICT Technical Unit.';
+
+export const COMPUTER_LAB_FACILITIES = [
+  'Computer Lab GH 20',
+  'Computer Lab GH 22',
+  'Computer Lab GH 23',
+  'Computer Lab GH 26',
+  'Computer Lab GH 27',
+  'Computer Lab GH 28',
+  'Computer Lab GH 32',
+  'Computer Lab GH 34',
+  'Computer Lab GH 35',
+  'Computer Lab AMS',
+  'Computer Lab AM',
+].map((name) => ({
+  name,
+  type: 'academic',
+  capacity: name === 'Computer Lab AMS' ? 60 : 40,
+  isAvailable: true,
+  facilityStatus: 'available',
+  rentalFee: name === 'Computer Lab AMS' ? 1200 : 1000,
+  socialMediaUrl: 'https://www.facebook.com/uncnagacity',
+  amenities: LAB_COMMON_AMENITIES,
+  description: LAB_COMMON_DESC,
+}));
+
+export const OFFICIAL_LOBBY_FACILITIES = [
+  'DHS Lobby',
+  'EN Lobby',
+  'AMS Lobby 1st floor near Marketing',
+  'AMS Lobby 2nd floor near Old Museum',
+  'AMS Lobby 1st floor near Security',
+  'AMS Lobby 2nd floor side of AMS 213',
+  'AMS Lobby 1st floor near Criminology',
+  'AMS Lobby 2nd floor front of AMS 206',
+  "JH Lobby near President's Office",
+  'JH Lobby near Registrar Office',
+  'New Building 2nd floor Lobby',
+].map((name) => ({
+  name,
+  type: 'lobby',
+  capacity: 60,
+  isAvailable: true,
+  facilityStatus: 'available',
+  rentalFee: 500,
+  socialMediaUrl: 'https://www.facebook.com/uncnagacity',
+  amenities: 'Lobby Concourse, Foot Traffic Area',
+  description: `Official campus lobby location (${name}) listed on UNC-FM-GB-16 Notice of Activity.`,
+}));
+
+export const OFFICIAL_GROUNDS_FACILITIES = [
+  'Grounds in front of CC',
+  'Grounds in front of Lolo Brown',
+  'Grounds in front of Library',
+].map((name) => ({
+  name,
+  type: 'grounds',
+  capacity: 500,
+  isAvailable: true,
+  facilityStatus: 'available',
+  rentalFee: 1500,
+  socialMediaUrl: 'https://www.facebook.com/uncnagacity',
+  amenities: 'Open Outdoor Campus Grounds (Parade / Assembly Area)',
+  description: `Official outdoor grounds zone (${name}) from UNC-FM-GB-24/25/26.`,
+}));
 
 export const DEFAULT_RESOURCE_RATES = {
   'Sound System': 1500,
@@ -170,6 +251,19 @@ export async function syncDirectory(prisma, log = console.log) {
   }
   for (const [facName, updates] of Object.entries(VERIFIED_FACILITY_UPDATES)) {
     await prisma.facility.updateMany({ where: { name: facName }, data: updates }).catch(() => {});
+  }
+  for (const lab of [...COMPUTER_LAB_FACILITIES, ...OFFICIAL_LOBBY_FACILITIES, ...OFFICIAL_GROUNDS_FACILITIES]) {
+    await prisma.facility.upsert({
+      where: { name: lab.name },
+      update: {
+        type: lab.type,
+        capacity: lab.capacity,
+        socialMediaUrl: lab.socialMediaUrl,
+        amenities: lab.amenities,
+        description: lab.description,
+      },
+      create: lab,
+    }).catch(() => {});
   }
   for (const [resName, updates] of Object.entries(VERIFIED_RESOURCE_UPDATES)) {
     await prisma.resource.updateMany({ where: { name: resName }, data: updates }).catch(() => {});

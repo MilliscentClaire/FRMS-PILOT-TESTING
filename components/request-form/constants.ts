@@ -11,6 +11,20 @@ export const VENUE_MAX_PAX: Record<string, number> = {
   'Audio-Visual Room (AVR)': 80,
   'AVR-EA':                60,
   'Dance Studio':          50,
+  'Computer Lab GH 20':    40,
+  'Computer Lab GH 22':    40,
+  'Computer Lab GH 23':    40,
+  'Computer Lab GH 26':    40,
+  'Computer Lab GH 27':    40,
+  'Computer Lab GH 28':    40,
+  'Computer Lab GH 32':    40,
+  'Computer Lab GH 34':    40,
+  'Computer Lab GH 35':    40,
+  'Computer Lab AMS':      60,
+  'Computer Lab AM':       40,
+  'Grounds in front of CC': 500,
+  'Grounds in front of Lolo Brown': 500,
+  'Grounds in front of Library': 500,
 };
 
 export const COVERED_COURTS = ['Covered Court A', 'Covered Court B'];

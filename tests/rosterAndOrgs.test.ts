@@ -152,10 +152,10 @@ describe('Interviewed Stakeholder Directory Coverage', () => {
       'Herbert Odiamar',
       'Romelo Corre',
       'Geo-Nell E. Rivera',
-      'Rey Mark Santiago',
+      'Raymart Tejero Santiago',
       'Victor Sabroso',
       'Sandee Flores',
-      'Casey',
+      'Cassiopeia Obelidor',
     ]) {
       expect(allNames).toContain(expected);
     }

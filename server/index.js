@@ -42,6 +42,10 @@ const app = express();
 const PORT = process.env.PORT || 3001;
 const JWT_SECRET = process.env.JWT_SECRET || 'freas-unc-secret-key-2026';
 
+export function isComputerLabFacility(name) {
+  return /computer lab|gh\s*(20|22|23|26|27|28|32|34|35)|\bams\b|\bam\b/i.test(String(name || ''));
+}
+
 // Middleware
 app.use(cors());
 app.use(express.json({ limit: '8mb' }));
@@ -740,11 +744,33 @@ app.post('/api/facilities', authenticateToken, async (req, res) => {
 app.patch('/api/facilities', authenticateToken, async (req, res) => {
   try {
     const isPropertyOffice = req.user.role === 'staff' && req.user.subtype === 'property_office';
-    if (req.user.role !== 'admin' && !isPropertyOffice) {
-      return res.status(403).json({ error: 'Only Admin or Property Office Custodian can edit facilities.' });
+    const isAccounting = req.user.role === 'staff' && ['accountant', 'accounting_staff'].includes(req.user.subtype || '');
+    if (req.user.role !== 'admin' && !isPropertyOffice && !isAccounting) {
+      return res.status(403).json({ error: 'Only Admin, Property Office Custodian, or Accounting can edit facilities.' });
     }
     const { id, name, type, capacity, isAvailable, facilityStatus, rentalFee, description, amenities, imageUrl, socialMediaUrl } = req.body;
     if (!id) return res.status(400).json({ error: 'Facility ID is required' });
+
+    if (isAccounting && req.user.role !== 'admin' && !isPropertyOffice) {
+      if (rentalFee === undefined) {
+        return res.status(403).json({ error: 'Accounting accounts can only update facility rental tariffs.' });
+      }
+      const existingFac = await prisma.facility.findUnique({ where: { id } });
+      const facility = await prisma.facility.update({
+        where: { id },
+        data: { rentalFee: Number(rentalFee) || 0 },
+      });
+      await logActivity(prisma, {
+        action: 'FACILITY_TARIFF_UPDATED',
+        entityType: 'Facility',
+        entityId: facility.id,
+        oldValue: existingFac ? { rentalFee: existingFac.rentalFee } : null,
+        newValue: { name: facility.name, rentalFee: facility.rentalFee },
+        performedBy: req.user.email,
+        userId: req.user.id,
+      });
+      return res.json(facility);
+    }
 
     const existingFac = await prisma.facility.findUnique({ where: { id } });
     const updateData = {};
@@ -1163,12 +1189,34 @@ app.post('/api/bookings', async (req, res) => {
         purpose: reservation.purpose,
         facility: facility.name,
         activityType: reservation.activityType,
+        formVariant: req.body.formVariant || null,
+        docControlNo: req.body.docControlNo || null,
         isVipException,
         vipAuthority: isVipException ? vipAuthority : null,
       },
       performedBy: user.email,
       userId: user.id,
     });
+
+    // Save supporting letter / activity proposal reference if attached (Interview 12 policy)
+    if (req.body.supportingLetterName || req.body.supportingLetterUrl) {
+      try {
+        const refLabel = String(req.body.supportingLetterName || 'Supporting Event Letter').trim();
+        const refUrl = req.body.supportingLetterUrl ? ` (${String(req.body.supportingLetterUrl).slice(0, 120)})` : '';
+        await prisma.reservationNote.create({
+          data: {
+            reservationId: reservation.id,
+            kind: 'supporting-letter',
+            authorEmail: user.email,
+            authorName: user.name,
+            authorRole: user.subtype || user.role,
+            message: `Attached supporting document: ${refLabel}${refUrl ? ' [Uploaded]' : ''}`,
+          },
+        });
+      } catch (noteErr) {
+        console.error('Failed to record supporting letter note:', noteErr);
+      }
+    }
 
     // Auto-create initial billing invoice/payment record for guest users upon booking submission
     if (activityType === 'guest' || user.role === 'guest') {
@@ -1265,6 +1313,28 @@ app.post('/api/bookings', async (req, res) => {
           to: roleKey,
           message: `UNC F.R.M.S. Alert: ${reservation.purpose} at ${facility.name} (${new Date(timeStart).toLocaleDateString()}) requested ${roleKey.replace(/_/g, ' ')}.`,
         }).catch(() => {});
+      }
+    }
+
+    // Interview 13: Send receiving/coordination copy to active Lab Custodians when a Computer Lab is booked (non-approver)
+    if (isComputerLabFacility(facility.name)) {
+      try {
+        const custodians = await prisma.user.findMany({
+          where: { role: 'staff', subtype: 'lab_custodian', status: 'active' },
+        });
+        for (const custodian of custodians) {
+          await prisma.notification.create({
+            data: {
+              type: 'personnel',
+              title: 'Computer Lab Schedule Copy Received',
+              message: `Coordination copy: "${reservation.purpose}" scheduled at ${facility.name} on ${new Date(timeStart).toLocaleDateString()} by ${user.name}. (Receiving & internet/access coordination only — no approval signature required.)`,
+              userId: custodian.id,
+              reservationId: reservation.id,
+            },
+          });
+        }
+      } catch (labErr) {
+        console.error('Lab custodian notification error:', labErr);
       }
     }
 
@@ -1673,6 +1743,23 @@ app.post('/api/approve', async (req, res) => {
           },
         });
 
+        if (isComputerLabFacility(reservation.facility?.name)) {
+          const custodians = await prisma.user.findMany({
+            where: { role: 'staff', subtype: 'lab_custodian', status: 'active' },
+          });
+          for (const custodian of custodians) {
+            await prisma.notification.create({
+              data: {
+                type: 'personnel',
+                title: 'Confirmed Computer Lab Schedule Copy',
+                message: `Confirmed schedule: "${reservation.purpose}" at ${reservation.facility.name} (${new Date(reservation.timeStart).toLocaleString()}). Ready for room & internet coordination.`,
+                userId: custodian.id,
+                reservationId: reservation.id,
+              },
+            });
+          }
+        }
+
         // Notify all requested personnel (Janitors, Electricians, etc.)
         const personnelReqs = await prisma.reservationPersonnel.findMany({
           where: { reservationId: reservation.id }
@@ -2004,7 +2091,7 @@ app.post('/api/resources', async (req, res) => {
 app.patch('/api/resources', async (req, res) => {
   try {
     const {
-      id, name, category, quantity, condition, location, notes,
+      id, name, category, quantity, condition, location, notes, rentalFee,
       goodQuantity, fairQuantity, underRepairQuantity, damagedQuantity, unrepairableQuantity,
     } = req.body;
     if (!id) return res.status(400).json({ error: 'Resource ID required' });
@@ -2032,6 +2119,7 @@ app.patch('/api/resources', async (req, res) => {
         ...(condition !== undefined && { condition }),
         ...(location !== undefined && { location }),
         ...(notes !== undefined && { notes }),
+        ...(rentalFee !== undefined && { rentalFee: Number(rentalFee) || 0 }),
         ...(goodQuantity !== undefined && { goodQuantity: nextCounts[0] }),
         ...(fairQuantity !== undefined && { fairQuantity: nextCounts[1] }),
         ...(underRepairQuantity !== undefined && { underRepairQuantity: nextCounts[2] }),
@@ -2168,12 +2256,13 @@ app.post('/api/payments', async (req, res) => {
 // PATCH /api/payments — External client submits proof (SRS 3.1.3–3.1.4)
 app.patch('/api/payments', async (req, res) => {
   try {
-    const { id, orNumber, amountPaid, paymentDate, receiptPhotoUrl, paymentStatus, performedBy } = req.body;
+    const { id, orNumber, amountPaid, paymentDate, paymentMethod, receiptPhotoUrl, paymentStatus, performedBy } = req.body;
     if (!id) return res.status(400).json({ error: 'Payment ID required' });
     const data = {};
     if (orNumber !== undefined) data.orNumber = orNumber;
     if (amountPaid !== undefined) data.amountPaid = parseFloat(amountPaid);
     if (paymentDate) data.paymentDate = new Date(paymentDate);
+    if (paymentMethod !== undefined) data.paymentMethod = String(paymentMethod);
     if (receiptPhotoUrl !== undefined) data.receiptPhotoUrl = receiptPhotoUrl;
     if (paymentStatus) data.paymentStatus = paymentStatus;
 
@@ -2211,7 +2300,7 @@ app.patch('/api/payments', async (req, res) => {
         for (const next of getUnlockableStages(stages)) {
           await prisma.workflowStage.update({ where: { id: next.id }, data: { status: 'pending' } });
           if (next.roleType === 'accountant-revalidation') {
-            const accountants = await prisma.user.findMany({ where: { role: 'staff', subtype: 'accountant' } });
+            const accountants = await prisma.user.findMany({ where: { role: 'staff', subtype: { in: ['accountant', 'accounting_staff'] } } });
             for (const acc of accountants) {
               await prisma.notification.create({
                 data: {
@@ -2790,7 +2879,7 @@ async function findApproversByStage(stage, requesterDept = '', reservation = nul
     return prisma.user.findMany({ where: { role: 'admin', subtype: 'gbmo' } });
   }
   if (name.includes('accountant') || name.includes('cfo') || roleType === 'accountant' || roleType === 'accountant-revalidation') {
-    return prisma.user.findMany({ where: { role: 'staff', subtype: 'accountant' } });
+    return prisma.user.findMany({ where: { role: 'staff', subtype: { in: ['accountant', 'accounting_staff'] } } });
   }
   return prisma.user.findMany({ where: { role: 'admin' } });
 }

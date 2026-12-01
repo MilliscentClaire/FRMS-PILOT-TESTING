@@ -11,6 +11,10 @@ import {
 } from "../ui/dialog";
 import { Badge } from "../ui/badge";
 import {
+  FACILITY_FORM_CONFIGS,
+  type FacilityFormVariant,
+} from "../../lib/formTypeRules";
+import {
   physicalResources,
   quantityResources,
   ictResources,
@@ -48,6 +52,7 @@ interface Step5Props {
   setSpecialConsideration?: (val: string) => void;
   agreedToGuidelines?: boolean;
   setAgreedToGuidelines?: (val: boolean) => void;
+  formVariant?: FacilityFormVariant;
 }
 
 export function Step5ReviewSubmit({
@@ -78,7 +83,11 @@ export function Step5ReviewSubmit({
   setSpecialConsideration,
   agreedToGuidelines,
   setAgreedToGuidelines,
+  formVariant,
 }: Step5Props) {
+  const effectiveFormVariant: FacilityFormVariant =
+    formVariant ?? (isGuestUser ? "external" : "internal-academic");
+  const activeFormMeta = FACILITY_FORM_CONFIGS[effectiveFormVariant];
   return (
     <div className="space-y-6">
       <div>
@@ -364,6 +373,28 @@ export function Step5ReviewSubmit({
           )}
         </div>
       </div>
+
+      {setSpecialConsideration && (
+        <div className="p-4 rounded-lg border border-rose-200 bg-rose-50/50 text-xs space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-[#C41E3A]">
+              Official Routing Sheet: {activeFormMeta.title} ({activeFormMeta.docControlNo})
+            </span>
+            <Badge className="bg-[#C41E3A] text-white font-mono text-[10px]">
+              {activeFormMeta.docControlNo}
+            </Badge>
+          </div>
+          <p className="text-gray-700">
+            <strong>Recommending Approval:</strong> {activeFormMeta.recommendingApprovers.join(" · ")}
+          </p>
+          <p className="text-gray-700">
+            <strong>Final Signatory:</strong> {activeFormMeta.finalApprovers.join(" & ")}
+          </p>
+          <p className="text-gray-600">
+            <strong>Approved Copy Distribution:</strong> {activeFormMeta.distributionCopies.join(", ")}
+          </p>
+        </div>
+      )}
 
       {setSpecialConsideration && (
         <div className="space-y-2 pt-2">

@@ -45,8 +45,10 @@ import {
   XCircle,
   Clock3,
   User as UserIcon,
+  Printer,
 } from "lucide-react";
 import { toast } from "sonner";
+import { buildNoticeOfActivityHtml } from "../lib/noticeOfActivityUtils";
 import type { User } from "../App";
 
 interface AllBookingsProps {
@@ -109,6 +111,18 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
   const canMarkCleared =
     (currentUser.role === "admin" && ["gbmo", "global_admin"].includes(currentUser.subtype || "gbmo")) ||
     (currentUser.role === "staff" && ["security", "safety_officer"].includes(currentUser.subtype || ""));
+
+  // Notice of Activity (UNC-FM-GB-16 — GBMO Resources Quantity) is strictly for GBMO only
+  const isGbmoOnly =
+    (currentUser.role === "admin" && ["gbmo", "global_admin"].includes(currentUser.subtype || "gbmo")) ||
+    (currentUser.role === "staff" && currentUser.subtype === "venue_coordinator");
+
+  const handlePrintNoticeOfActivity = (booking: any) => {
+    const w = window.open("", "_blank");
+    if (!w) return;
+    w.document.write(buildNoticeOfActivityHtml(booking));
+    w.document.close();
+  };
 
   const handleMarkCleared = async (bookingId: string) => {
     setClearingId(bookingId);
@@ -554,6 +568,18 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="inline-flex items-center gap-1 justify-end">
+                            {isGbmoOnly && ["approved", "confirmed", "completed"].includes(booking.status) && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handlePrintNoticeOfActivity(booking)}
+                                title="Print GBMO Notice of Activity (UNC-FM-GB-16)"
+                                className="h-7 px-2 text-xs text-[#C41E3A] border-rose-300 hover:bg-rose-50"
+                              >
+                                <Printer className="w-3 h-3 mr-1" />
+                                Notice (GB-16)
+                              </Button>
+                            )}
                             {canMarkCleared && ["approved", "confirmed"].includes(booking.status) && (
                               <Button
                                 variant="outline"
@@ -714,6 +740,19 @@ export function AllBookings({ currentUser }: AllBookingsProps) {
                         </div>
                       )}
                     </div>
+                  </div>
+                )}
+                {isGbmoOnly && (
+                  <div className="pt-3 border-t flex justify-end">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handlePrintNoticeOfActivity(selectedBooking)}
+                      className="text-[#C41E3A] border-rose-300 hover:bg-rose-50"
+                    >
+                      <Printer className="w-4 h-4 mr-2" />
+                      Print Notice of Activity (UNC-FM-GB-16)
+                    </Button>
                   </div>
                 )}
               </div>

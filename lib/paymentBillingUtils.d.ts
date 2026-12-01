@@ -65,3 +65,20 @@ export function computeStageTransitionsAfterApproval<
   stagesToActivate: T[];
   isFullyApproved: boolean;
 };
+
+export const PAYMENT_METHODS: Array<{ value: string; label: string }>;
+export const EXTERNAL_RATE_DISCLAIMER: string;
+export function formatPaymentMethodLabel(method?: string | null): string;
+export function estimateExternalCost(params?: {
+  venueFeePerDay?: number;
+  equipmentItems?: Array<{ qty?: number; fee?: number; rentalFee?: number }>;
+  days?: number;
+  refundableDeposit?: number;
+}): {
+  venueTotal: number;
+  equipmentTotal: number;
+  rentalSubtotal: number;
+  refundableDeposit: number;
+  grandTotal: number;
+  disclaimer: string;
+};

@@ -26,6 +26,10 @@ import {
   isWeekend,
   isAfterHours,
 } from "../../lib/philippineHolidays";
+import {
+  FACILITY_FORM_CONFIGS,
+  type FacilityFormVariant,
+} from "../../lib/formTypeRules";
 
 interface Step1Props {
   isGuestUser: boolean;
@@ -95,6 +99,10 @@ interface Step1Props {
   setVipAuthority?: (val: string) => void;
   specialConsideration?: string;
   setSpecialConsideration?: (val: string) => void;
+  supportingLetterName?: string;
+  setSupportingLetterName?: (val: string) => void;
+  formVariant?: FacilityFormVariant;
+  setFormVariant?: (val: FacilityFormVariant) => void;
 }
 
 export function Step1ActivityDetails({
@@ -157,7 +165,14 @@ export function Step1ActivityDetails({
   setVipAuthority,
   specialConsideration = "",
   setSpecialConsideration,
+  supportingLetterName = "",
+  setSupportingLetterName,
+  formVariant,
+  setFormVariant,
 }: Step1Props) {
+  const effectiveFormVariant: FacilityFormVariant =
+    formVariant ?? (isGuestUser ? "external" : "internal-academic");
+  const activeFormMeta = FACILITY_FORM_CONFIGS[effectiveFormVariant];
   const [orgsList, setOrgsList] = useState<{ type: string; name: string }[]>(
     [],
   );
@@ -242,6 +257,54 @@ export function Step1ActivityDetails({
 
   return (
     <div className="space-y-8 animate-in fade-in duration-500">
+      {/* Official UNC Facility/Activity Sheet Selector (UNC-FM-GB-24 / 25 / 26) */}
+      <div className="p-4 rounded-xl border border-rose-200 bg-rose-50/60 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#C41E3A]">
+              Official UNC Form Classification · Eff. {activeFormMeta.effectivityDate}
+            </p>
+            <h3 className="text-sm sm:text-base font-bold text-gray-900 mt-0.5">
+              {activeFormMeta.title} ({activeFormMeta.docControlNo})
+            </h3>
+            <p className="text-xs text-gray-600 mt-0.5">{activeFormMeta.subtitle}</p>
+          </div>
+          <Badge className="bg-[#C41E3A] text-white text-xs font-mono">
+            {activeFormMeta.docControlNo}
+          </Badge>
+        </div>
+
+        {!isGuestUser && setFormVariant && (
+          <div className="flex flex-wrap gap-2 pt-1">
+            {(["internal-academic", "internal-non-academic"] as const).map((v) => {
+              const meta = FACILITY_FORM_CONFIGS[v];
+              const isSelected = effectiveFormVariant === v;
+              return (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => {
+                    setFormVariant(v);
+                    if (v !== "internal-academic" && suspendClasses) {
+                      setSuspendClasses(false);
+                    }
+                  }}
+                  className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition ${
+                    isSelected
+                      ? "bg-[#C41E3A] text-white border-[#C41E3A] shadow-sm"
+                      : "bg-white text-gray-700 border-gray-300 hover:border-[#C41E3A]/60"
+                  }`}
+                >
+                  {v === "internal-academic"
+                    ? "Internal – Academic (UNC-FM-GB-24)"
+                    : "Internal – Non-Academic (UNC-FM-GB-25)"}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       {/* Requesting As (If they have orgs) */}
       {!isGuestUser && orgsList.length > 0 && (
         <div className="space-y-4">
@@ -329,7 +392,7 @@ export function Step1ActivityDetails({
       </div>
 
       {/* OSA Activity Proposal Prerequisite & Academic Council 5-Day Exam Prohibition Notice */}
-      {!isGuestUser && (
+      {!isGuestUser && activeFormMeta.showAdviserAndOsa && (
         <div className="p-3 rounded-lg border border-blue-200 bg-blue-50/70 text-xs text-blue-900 space-y-1">
           <p>
             <strong>OSA Protocol:</strong> Student organization events require an approved <strong>Activity Proposal</strong> from the Office of Student Affairs before facility release and are prohibited within <strong>5 days prior to major exams</strong> (Academic Council Policy).
@@ -616,6 +679,21 @@ export function Step1ActivityDetails({
             Requests must be submitted at least 5 days before the event (per General Guidelines Rule #2).
           </p>
 
+          {(isGuestUser || isFundraising) &&
+            selectedDates.some((d) => {
+              const today = new Date();
+              today.setHours(0, 0, 0, 0);
+              const diffDays = (d.getTime() - today.getTime()) / (1000 * 60 * 60 * 24);
+              return diffDays < 14;
+            }) && (
+              <div className="mt-2 p-2.5 rounded-lg border border-blue-200 bg-blue-50 text-xs text-blue-900 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                <span>
+                  <strong>Accounting Lead-Time Advisory:</strong> For external and fundraising bookings, Accounting recommends filing at least <strong>2 weeks (14 days)</strong> before the event so GBMO review and ~half-day billing assessment finish ahead of schedule.
+                </span>
+              </div>
+            )}
+
           {/* VIP / Higher Authority Immediate Event Exception (1-4 Days Ahead Bypass) */}
           {setIsVipException && (
             <div className="mt-3 p-3 rounded-lg border border-amber-200 bg-amber-50/70 space-y-2">
@@ -776,30 +854,32 @@ export function Step1ActivityDetails({
         )}
       </div>
 
-      <div className="space-y-3 p-4 border rounded-lg bg-gray-50">
-        <div className="flex items-center space-x-2">
-          <Checkbox
-            id="suspend-classes"
-            checked={suspendClasses}
-            onCheckedChange={(checked) => setSuspendClasses(checked as boolean)}
-          />
-          <Label htmlFor="suspend-classes" className="cursor-pointer">
-            Request for suspension of classes
-          </Label>
-        </div>
-
-        {suspendClasses && (
-          <div className="ml-6 space-y-2">
-            <Label htmlFor="offset">Offset (specify):</Label>
-            <Input
-              id="offset"
-              value={offsetDetails}
-              onChange={(e) => setOffsetDetails(e.target.value)}
-              placeholder="Specify offset details"
+      {activeFormMeta.showSuspensionOfClasses && (
+        <div className="space-y-3 p-4 border rounded-lg bg-gray-50">
+          <div className="flex items-center space-x-2">
+            <Checkbox
+              id="suspend-classes"
+              checked={suspendClasses}
+              onCheckedChange={(checked) => setSuspendClasses(checked as boolean)}
             />
+            <Label htmlFor="suspend-classes" className="cursor-pointer">
+              Request for suspension of classes
+            </Label>
           </div>
-        )}
-      </div>
+
+          {suspendClasses && (
+            <div className="ml-6 space-y-2">
+              <Label htmlFor="offset">Offset (specify):</Label>
+              <Input
+                id="offset"
+                value={offsetDetails}
+                onChange={(e) => setOffsetDetails(e.target.value)}
+                placeholder="Specify offset details"
+              />
+            </div>
+          )}
+        </div>
+      )}
 
       <Separator />
 
@@ -1035,6 +1115,30 @@ export function Step1ActivityDetails({
             placeholder="e.g., All students, Faculty members"
           />
         </div>
+
+        {setSupportingLetterName && (
+          <div className="space-y-2 sm:col-span-2">
+            <Label htmlFor="supportingLetterName">
+              Supporting Event Letter / Proposal Reference{" "}
+              <span className="text-xs font-normal text-gray-500">(Optional reference or filename)</span>
+            </Label>
+            <Input
+              id="supportingLetterName"
+              value={supportingLetterName}
+              onChange={(e) => setSupportingLetterName(e.target.value)}
+              placeholder={
+                isGuestUser
+                  ? "e.g., Formal Letter of Intent / Email Approval to VPAES (Intent_Letter.pdf)"
+                  : "e.g., Signed Department / Adviser / OSA Activity Proposal Letter"
+              }
+            />
+            <p className="text-xs text-gray-500">
+              {isGuestUser
+                ? "External requests should attach or reference a formal Letter of Intent / email request alongside the accomplished facility sheet."
+                : "Internal student/academic requests require an approved OSA Activity Proposal or supporting letter signed by the Dean, Org, or Adviser."}
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

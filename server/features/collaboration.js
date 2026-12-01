@@ -37,7 +37,7 @@ export function registerCollaborationRoutes(app, deps) {
     return prisma.user.findUnique({ where: { email } });
   }
 
-  const isAccountant = (u) => u && u.role === 'staff' && u.subtype === 'accountant';
+  const isAccountant = (u) => u && u.role === 'staff' && ['accountant', 'accounting_staff'].includes(u.subtype);
   const isGbmo = (u) => u && u.role === 'admin' && (u.subtype === 'gbmo' || !u.subtype);
   const isApproverRole = (u) =>
     u && ['admin', 'staff', 'faculty'].includes(u.role);
@@ -95,7 +95,7 @@ export function registerCollaborationRoutes(app, deps) {
   app.post('/api/reservation-notes', async (req, res) => {
     try {
       const { reservationId, kind, message, userEmail } = req.body;
-      const allowedKinds = ['heads-up', 'follow-up', 'reconsideration', 'approver-note', 'damage'];
+      const allowedKinds = ['heads-up', 'follow-up', 'reconsideration', 'approver-note', 'damage', 'supporting-letter'];
       if (!reservationId || !allowedKinds.includes(kind) || !String(message || '').trim() || !userEmail) {
         return res.status(400).json({ error: 'reservationId, kind, message and userEmail are required' });
       }
@@ -372,7 +372,7 @@ export function registerCollaborationRoutes(app, deps) {
           message: summary,
         },
       });
-      const accountants = await prisma.user.findMany({ where: { role: 'staff', subtype: 'accountant' } });
+      const accountants = await prisma.user.findMany({ where: { role: 'staff', subtype: { in: ['accountant', 'accounting_staff'] } } });
       const ids = [...accountants.map((a) => a.id), ...(await allApproverIds(reservation))];
       await notifyMany(ids, {
         type: 'pending',

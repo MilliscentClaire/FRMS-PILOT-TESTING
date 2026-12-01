@@ -12,7 +12,7 @@ const STAFF_LABELS: Record<string, string> = {
   safety_officer: "SAFETY / SECURITY OFFICER",
   venue_coordinator: "VENUE COORDINATOR",
   accountant: "CHIEF FINANCIAL OFFICER",
-  accounting_staff: "ACCOUNTING OFFICE STAFF",
+  accounting_staff: "ASSISTANT TO THE CFO / ACCOUNTING STAFF",
   sports_development_office: "SPORTS DEVELOPMENT OFFICE",
   janitorial: "JANITORIAL HEAD",
   security: "SECURITY HEAD",

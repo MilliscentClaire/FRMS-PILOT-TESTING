@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { fetchWithAuth } from "../lib/apiClient";
+import { estimateExternalCost, EXTERNAL_RATE_DISCLAIMER } from "../lib/paymentBillingUtils";
 import { PageHeader } from "./PageHeader";
+import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -64,6 +66,53 @@ export function ExternalServicesCatalog({ currentUser }: { currentUser: User }) 
   const [selectedFacilityId, setSelectedFacilityId] = useState("");
   const [days, setDays] = useState(1);
   const [selectedResQty, setSelectedResQty] = useState<Record<string, number>>({});
+  const [securityDeposit, setSecurityDeposit] = useState<number>(0);
+
+  const canEditTariffs =
+    (currentUser.role === "admin" && currentUser.subtype === "global_admin") ||
+    (currentUser.role === "staff" && ["accountant", "accounting_staff"].includes(currentUser.subtype || ""));
+
+  const handleEditFacilityTariff = async (facility: FacilityItem) => {
+    const raw = window.prompt(
+      `Enter updated daily rental tariff (₱) for ${facility.name}:`,
+      String(Number(facility.rentalFee) || 0),
+    );
+    if (raw === null) return;
+    const fee = Math.max(0, Number(raw) || 0);
+    const res = await fetchWithAuth("/api/facilities", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: facility.id, rentalFee: fee }),
+    });
+    if (res.ok) {
+      setFacilities((prev) => prev.map((f) => (f.id === facility.id ? { ...f, rentalFee: fee } : f)));
+      toast.success(`Updated tariff for ${facility.name} to ₱${fee.toLocaleString()}/day`);
+    } else {
+      const err = await res.json().catch(() => ({}));
+      toast.error(err.error || "Failed to update facility tariff");
+    }
+  };
+
+  const handleEditResourceTariff = async (resource: ResourceItem) => {
+    const raw = window.prompt(
+      `Enter updated daily unit fee (₱) for ${resource.name}:`,
+      String(Number(resource.rentalFee) || 0),
+    );
+    if (raw === null) return;
+    const fee = Math.max(0, Number(raw) || 0);
+    const res = await fetchWithAuth("/api/resources", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: resource.id, rentalFee: fee }),
+    });
+    if (res.ok) {
+      setResources((prev) => prev.map((r) => (r.id === resource.id ? { ...r, rentalFee: fee } : r)));
+      toast.success(`Updated tariff for ${resource.name} to ₱${fee.toLocaleString()}/day`);
+    } else {
+      const err = await res.json().catch(() => ({}));
+      toast.error(err.error || "Failed to update resource tariff");
+    }
+  };
 
   useEffect(() => {
     Promise.all([
@@ -109,14 +158,26 @@ export function ExternalServicesCatalog({ currentUser }: { currentUser: User }) 
   const safeDays = Math.max(1, Number(days) || 1);
 
   const estimatedTotal = useMemo(() => {
-    const venueFee = (Number(selectedFacility?.rentalFee) || 3500) * safeDays;
-    const equipFee = Object.entries(selectedResQty).reduce((sum, [resId, qty]) => {
-      if (!qty || qty <= 0) return sum;
-      const item = resources.find((r) => r.id === resId);
-      return sum + (Number(item?.rentalFee) || 50) * qty * safeDays;
-    }, 0);
-    return { venueFee, equipFee, total: venueFee + equipFee };
-  }, [selectedFacility, selectedResQty, resources, safeDays]);
+    const equipmentItems = Object.entries(selectedResQty)
+      .filter(([, qty]) => qty > 0)
+      .map(([resId, qty]) => {
+        const item = resources.find((r) => r.id === resId);
+        return { qty, fee: Number(item?.rentalFee) || 50 };
+      });
+    const res = estimateExternalCost({
+      venueFeePerDay: Number(selectedFacility?.rentalFee) || 3500,
+      equipmentItems,
+      days: safeDays,
+      refundableDeposit: securityDeposit,
+    });
+    return {
+      venueFee: res.venueTotal,
+      equipFee: res.equipmentTotal,
+      rentalSubtotal: res.rentalSubtotal,
+      refundableDeposit: res.refundableDeposit,
+      total: res.grandTotal,
+    };
+  }, [selectedFacility, selectedResQty, resources, safeDays, securityDeposit]);
 
   return (
     <div className="space-y-6">
@@ -138,15 +199,21 @@ export function ExternalServicesCatalog({ currentUser }: { currentUser: User }) 
         </Button>
       </div>
 
-      {/* Search bar */}
-      <div className="relative max-w-md">
-        <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search venues, amenities, or equipment..."
-          className="pl-9 bg-white"
-        />
+      {/* Search bar & Confidentiality/Price-Variance Notice */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div className="relative max-w-md w-full">
+          <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search venues, amenities, or equipment..."
+            className="pl-9 bg-white"
+          />
+        </div>
+        <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2 max-w-2xl">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <span>{EXTERNAL_RATE_DISCLAIMER}</span>
+        </div>
       </div>
 
       {loading ? (
@@ -228,21 +295,33 @@ export function ExternalServicesCatalog({ currentUser }: { currentUser: User }) 
                       )}
                     </CardContent>
                   </div>
-                  <div className="px-6 py-3 bg-gray-50 border-t flex items-center justify-between">
+                  <div className="px-6 py-3 bg-gray-50 border-t flex items-center justify-between gap-2">
                     <div>
-                      <span className="text-[11px] text-gray-500 block">Applicable Rate / Day</span>
+                      <span className="text-[11px] text-gray-500 block">Indicative Rate / Day</span>
                       <span className="text-base font-bold text-[#C41E3A]">₱{rate.toLocaleString()}</span>
                     </div>
-                    {currentUser.role !== "staff" || currentUser.subtype !== "accountant" ? (
-                      <Button
-                        size="sm"
-                        disabled={!isAvail}
-                        onClick={() => navigate("/request")}
-                        className="bg-[#C41E3A] hover:bg-[#A01830] text-white h-8 text-xs"
-                      >
-                        Reserve
-                      </Button>
-                    ) : null}
+                    <div className="flex items-center gap-2">
+                      {canEditTariffs && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleEditFacilityTariff(f)}
+                          className="h-8 text-xs border-indigo-300 text-indigo-700 hover:bg-indigo-50"
+                        >
+                          Edit Rate
+                        </Button>
+                      )}
+                      {currentUser.role !== "staff" || !["accountant", "accounting_staff"].includes(currentUser.subtype || "") ? (
+                        <Button
+                          size="sm"
+                          disabled={!isAvail}
+                          onClick={() => navigate("/request")}
+                          className="bg-[#C41E3A] hover:bg-[#A01830] text-white h-8 text-xs"
+                        >
+                          Reserve
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
                 </Card>
               );
@@ -293,7 +372,18 @@ export function ExternalServicesCatalog({ currentUser }: { currentUser: User }) 
                             </Badge>
                           </td>
                           <td className="py-2.5 px-4 text-right font-semibold text-[#C41E3A]">
-                            ₱{unitRate.toLocaleString()}
+                            <div className="inline-flex items-center gap-2">
+                              <span>₱{unitRate.toLocaleString()}</span>
+                              {canEditTariffs && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditResourceTariff(r)}
+                                  className="text-[11px] text-indigo-700 underline hover:text-indigo-900 font-normal"
+                                >
+                                  Edit
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -344,11 +434,12 @@ export function ExternalServicesCatalog({ currentUser }: { currentUser: User }) 
                 <CardTitle className="text-base">External Billing &amp; Payment Protocol</CardTitle>
                 <CardDescription>How applicable fees are billed and verified</CardDescription>
               </CardHeader>
-              <CardContent className="space-y-3 text-xs text-gray-700 leading-relaxed">
-                <p><strong>1. Simultaneous Early Invoicing:</strong> Once you submit a booking, the Chief Financial Officer / Accounting Office receives Track B immediately so you can review exact fees early while Track A (Safety &amp; Venue) is ongoing.</p>
-                <p><strong>2. Affordability &amp; Adjustment Option:</strong> If your computed invoice exceeds your budget, you may submit a one-click Cost-Reduction Heads-Up to drop optional equipment before paying.</p>
-                <p><strong>3. UNC Cashier Payment &amp; OR Cross-Reference:</strong> Pay at the UNC Cashier, upload your Official Receipt (OR) photo + OR number on the Payments page, and the CFO cross-references it prior to final VPAA confirmation.</p>
-                <p><strong>4. Advance Lead Time Policy:</strong> Requests must be filed at least 5 days ahead (per Rule #2), unless cleared under an authorized VIP / Immediate Event directive.</p>
+              <CardContent className="space-y-2.5 text-xs text-gray-700 leading-relaxed">
+                <p><strong>1. Accomplished Facility Sheet Prerequisite (~Half-Day Review):</strong> Billing is computed strictly from a fully accomplished facility sheet (plus attached letter of intent). Accounting reviews and issues quotations within approximately half a day.</p>
+                <p><strong>2. Full Upfront Payment &amp; Refundable Security Deposit:</strong> External bookings require full payment of rental fees plus an additional refundable security deposit (e.g., ₱20,000 damage bond), which is reimbursed after the event if no damages occur.</p>
+                <p><strong>3. Accepted Channels &amp; OR Cross-Reference:</strong> Pay via <strong>University Teller</strong> (over-the-counter) or deposit into the official <strong>UNC Bank Account</strong> (present deposit slip). Accounting cross-references your <strong>OR Number</strong> and <strong>Date of Payment</strong> prior to VPAA sign-off.</p>
+                <p><strong>4. Affordability Adjustments &amp; Fortuitous Refunds:</strong> Clients may reduce optional equipment without automatic cancellation. Paid events canceled due to typhoons or fortuitous events are eligible for rescheduling or full reimbursement.</p>
+                <p><strong>5. Recommended Advance Lead Time:</strong> Minimum 5 days required (unless VIP directive applies); Accounting strongly recommends filing <strong>2 weeks ahead</strong> for external billing.</p>
               </CardContent>
             </Card>
           </TabsContent>
@@ -363,7 +454,7 @@ export function ExternalServicesCatalog({ currentUser }: { currentUser: User }) 
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div className="space-y-1.5">
                     <Label>Select Venue</Label>
                     <select
@@ -387,6 +478,20 @@ export function ExternalServicesCatalog({ currentUser }: { currentUser: User }) 
                       value={days}
                       onChange={(e) => setDays(Math.max(1, parseInt(e.target.value || "1", 10)))}
                     />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Est. Refundable Security Deposit (₱)</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      step={500}
+                      placeholder="e.g. 20000"
+                      value={securityDeposit || ""}
+                      onChange={(e) => setSecurityDeposit(Math.max(0, Number(e.target.value) || 0))}
+                    />
+                    <p className="text-[11px] text-gray-500">
+                      Reimbursable damage bond (set by Accounting per event).
+                    </p>
                   </div>
                 </div>
 
@@ -425,8 +530,17 @@ export function ExternalServicesCatalog({ currentUser }: { currentUser: User }) 
                     <p className="text-gray-700">
                       Add-on Equipment / Services: <strong>₱{estimatedTotal.equipFee.toLocaleString()}</strong>
                     </p>
+                    <p className="text-gray-700">
+                      Rental Subtotal: <strong>₱{estimatedTotal.rentalSubtotal.toLocaleString()}</strong>
+                      {estimatedTotal.refundableDeposit > 0 && (
+                        <> + Refundable Security Deposit: <strong>₱{estimatedTotal.refundableDeposit.toLocaleString()}</strong></>
+                      )}
+                    </p>
                     <p className="text-lg font-bold text-[#C41E3A]">
-                      Estimated Total Fee: ₱{estimatedTotal.total.toLocaleString()}
+                      Estimated Total Payable: ₱{estimatedTotal.total.toLocaleString()}
+                    </p>
+                    <p className="text-[11px] text-amber-800">
+                      * Subject to price variance upon semi-annual/annual CFO tariff review and official Accounting confirmation (~half day).
                     </p>
                   </div>
                   <Button
