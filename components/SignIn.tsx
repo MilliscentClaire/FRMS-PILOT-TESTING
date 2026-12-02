@@ -19,7 +19,7 @@ import {
   X,
 } from "lucide-react";
 import imgSealOfUniversityOfNuevaCaceres1 from "../imports/asset/seal.png";
-import imgUnsplashEVgsAbL51Rk from "../imports/asset/cover.jpg";
+import imgLoginIllustration from "../imports/asset/login-illustration.png";
 import { ForgotPassword } from "./ForgotPassword";
 
 interface SignInProps {
@@ -36,6 +36,7 @@ export function SignIn({
   const [selectedRole, setSelectedRole] = useState<UserRole>("student");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [isForgotPasswordOpen, setIsForgotPasswordOpen] = useState(false);
   const [showDemoAccounts, setShowDemoAccounts] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -80,229 +81,299 @@ export function SignIn({
   };
 
   return (
-    <div className="flex relative min-h-screen bg-zinc-50 font-sans">
-      {/* Left Side */}
-      <div className="flex flex-col w-full lg:w-1/2 items-center justify-center p-6 lg:p-12 relative z-10">
-        {/* Main Login Card */}
-        <div className="w-full max-w-[420px] bg-white rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.08)] p-8 border border-zinc-100 flex flex-col items-center">
-          {/* UNC Seal Logo */}
-          <div className="w-24 h-24 mb-4">
-            <img
-              alt="UNC Seal"
-              className="w-full h-full object-contain filter drop-shadow-sm"
-              src={imgSealOfUniversityOfNuevaCaceres1}
-            />
-          </div>
+    <div className="relative min-h-screen w-full flex items-center justify-center p-4 sm:p-8 lg:p-12 font-sans bg-[#F1F2F4] overflow-hidden">
+      {/* 1. Outer Page Background: 50/50 Vertical Split (Plain Solid Gray / Deep UNC Crimson) */}
+      <div
+        aria-hidden="true"
+        className="hidden lg:block absolute inset-y-0 left-0 w-1/2 bg-[#F1F2F4]"
+      />
+      <div
+        aria-hidden="true"
+        className="hidden lg:block absolute inset-y-0 right-0 w-1/2 bg-[#8B1522]"
+      />
 
-          {/* Heading */}
-          <div className="text-center mb-8">
-            <h1 className="text-2xl font-bold text-zinc-900 tracking-tight mb-1">
-              Welcome Back
-            </h1>
-            <p className="text-sm font-medium text-rose-600 tracking-wide uppercase">
-              Facility Reservation Management System-UNC
-            </p>
-          </div>
-
-          {/* Form */}
-          <form onSubmit={handleSubmit} className="w-full flex flex-col gap-5">
-            {/* Login Mode Toggle */}
-            <div className="flex bg-zinc-100 rounded-lg p-1 mt-4">
-              <button
-                type="button"
-                className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition ${loginMode === 'email' ? 'bg-white shadow-sm text-zinc-900' : 'text-zinc-500 hover:text-zinc-700'}`}
-                onClick={() => setLoginMode('email')}
-              >
-                Email
-              </button>
-              <button
-                type="button"
-                className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition ${loginMode === 'endorsement' ? 'bg-white shadow-sm text-zinc-900' : 'text-zinc-500 hover:text-zinc-700'}`}
-                onClick={() => setLoginMode('endorsement')}
-              >
-                Endorsement Code
-              </button>
+      {/* 2. Main Floating Card Container */}
+      <div className="relative z-10 w-full max-w-5xl bg-white rounded-3xl shadow-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-2">
+        {/* 3. Left Half — White Login Form Panel */}
+        <div className="bg-[#FFFFFF] p-8 sm:p-10 lg:p-12 flex flex-col justify-between">
+          <div>
+            {/* Brand Header */}
+            <div className="flex items-center gap-3.5">
+              <img
+                alt="UNC Seal"
+                className="w-12 h-12 object-contain shrink-0"
+                src={imgSealOfUniversityOfNuevaCaceres1}
+              />
+              <div>
+                <p className="text-xs sm:text-[13px] font-bold uppercase tracking-wider text-[#8B1522]">
+                  UNIVERSITY OF NUEVA CACERES
+                </p>
+                <p className="text-xs sm:text-[13px] text-[#374151]">
+                  Facility Reservation Management System
+                </p>
+              </div>
             </div>
 
-            {loginMode === "email" ? (
-              <>
-                {/* Login As Field — visual hint only */}
-                <div className="flex flex-col gap-1.5 mt-2">
-                  <label className="text-xs font-semibold text-zinc-500 uppercase tracking-widest">
-                    Login As
-                  </label>
-                  <div className="bg-zinc-50 border border-zinc-200 hover:border-zinc-300 transition-colors rounded-lg w-full">
-                    <Select
-                      value={selectedRole}
-                      onValueChange={(value) => setSelectedRole(value as UserRole)}
+            {/* Heading */}
+            <div className="mt-7 mb-5">
+              <h1 className="text-3xl sm:text-[34px] font-bold text-[#18181B] tracking-tight">
+                Login
+              </h1>
+              <p className="text-sm text-[#6B7280] mt-1">
+                Enter your account details
+              </p>
+            </div>
+
+            {/* Form */}
+            <form onSubmit={handleSubmit} className="w-full flex flex-col gap-4">
+              {/* Auth Mode Toggle (Full-Width Rounded Pill Track) */}
+              <div className="flex bg-[#E5E7EB] rounded-full p-1">
+                <button
+                  type="button"
+                  className={`flex-1 py-2 text-xs font-semibold rounded-full transition-all ${
+                    loginMode === "email"
+                      ? "bg-[#8B1522] text-white shadow-sm"
+                      : "text-[#374151] hover:text-[#18181B]"
+                  }`}
+                  onClick={() => setLoginMode("email")}
+                >
+                  Email
+                </button>
+                <button
+                  type="button"
+                  className={`flex-1 py-2 text-xs font-semibold rounded-full transition-all ${
+                    loginMode === "endorsement"
+                      ? "bg-[#8B1522] text-white shadow-sm"
+                      : "text-[#374151] hover:text-[#18181B]"
+                  }`}
+                  onClick={() => setLoginMode("endorsement")}
+                >
+                  Endorsement Code
+                </button>
+              </div>
+
+              {loginMode === "email" ? (
+                <>
+                  {/* LOGIN AS Dropdown — visual hint only */}
+                  <div className="flex flex-col gap-1.5 mt-1">
+                    <label className="text-[11px] font-semibold text-[#6B7280] uppercase tracking-wider">
+                      LOGIN AS
+                    </label>
+                    <div className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 transition-colors rounded-xl w-full">
+                      <Select
+                        value={selectedRole}
+                        onValueChange={(value) => setSelectedRole(value as UserRole)}
+                      >
+                        <SelectTrigger className="bg-transparent border-0 h-11 rounded-xl text-sm text-[#18181B] shadow-none focus:ring-2 focus:ring-[#8B1522]">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent className="bg-white border-zinc-200">
+                          <SelectItem value="student">Student</SelectItem>
+                          <SelectItem value="faculty">Faculty</SelectItem>
+                          <SelectItem value="staff">Staff</SelectItem>
+                          <SelectItem value="admin">Administrator</SelectItem>
+                          <SelectItem value="guest">Guest</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  {/* USERNAME Input */}
+                  <div className="flex flex-col gap-1.5">
+                    <label
+                      htmlFor="username-input"
+                      className="text-[11px] font-semibold text-[#6B7280] uppercase tracking-wider"
                     >
-                      <SelectTrigger className="bg-transparent border-0 h-10 shadow-none focus:ring-1 focus:ring-rose-500">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent className="bg-white border-zinc-200">
-                        <SelectItem value="student">Student</SelectItem>
-                        <SelectItem value="faculty">Faculty</SelectItem>
-                        <SelectItem value="staff">Staff</SelectItem>
-                        <SelectItem value="admin">Administrator</SelectItem>
-                        <SelectItem value="guest">Guest</SelectItem>
-                      </SelectContent>
-                    </Select>
+                      USERNAME
+                    </label>
+                    <input
+                      id="username-input"
+                      type="text"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 h-11 rounded-xl w-full px-3.5 outline-none text-sm text-[#18181B] focus:bg-white focus:border-[#8B1522] focus:ring-2 focus:ring-[#8B1522]/25 transition-all"
+                      placeholder={
+                        selectedRole === "guest"
+                          ? "guest@example.com or external email"
+                          : "your@unc.edu.ph"
+                      }
+                      required={loginMode === "email"}
+                    />
+                  </div>
+                </>
+              ) : (
+                <div className="flex flex-col gap-4 mt-1">
+                  <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-xs text-rose-900">
+                    <strong>Temporary Approver Access:</strong> Enter the Email/Gmail address assigned to you by your Approving Head (e.g., ICT Head, Dean, Officer) and the 6-character Endorsement Code sent to your Gmail.
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label
+                      htmlFor="endorsement-email-input"
+                      className="text-[11px] font-semibold text-[#6B7280] uppercase tracking-wider"
+                    >
+                      ASSIGNED EMAIL / GMAIL
+                    </label>
+                    <input
+                      id="endorsement-email-input"
+                      type="email"
+                      value={endorsementEmail}
+                      onChange={(e) => setEndorsementEmail(e.target.value)}
+                      className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 h-11 rounded-xl w-full px-3.5 outline-none text-sm text-[#18181B] focus:bg-white focus:border-[#8B1522] focus:ring-2 focus:ring-[#8B1522]/25 transition-all"
+                      placeholder="e.g. staff.ict@unc.edu.ph"
+                      required={loginMode === "endorsement"}
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label
+                      htmlFor="endorsement-input"
+                      className="text-[11px] font-semibold text-[#6B7280] uppercase tracking-wider"
+                    >
+                      ENDORSEMENT CODE
+                    </label>
+                    <input
+                      id="endorsement-input"
+                      type="text"
+                      value={endorsementCode}
+                      onChange={(e) => setEndorsementCode(e.target.value.toUpperCase())}
+                      className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 h-11 rounded-xl w-full px-3.5 outline-none font-mono text-center tracking-[0.2em] text-lg text-[#18181B] uppercase focus:bg-white focus:border-[#8B1522] focus:ring-2 focus:ring-[#8B1522]/25 transition-all"
+                      placeholder="XXXXXX"
+                      required={loginMode === "endorsement"}
+                      maxLength={6}
+                    />
                   </div>
                 </div>
+              )}
 
-                {/* Username Field */}
+              {loginMode === "email" && (
                 <div className="flex flex-col gap-1.5">
-                  <label
-                    htmlFor="username-input"
-                    className="text-xs font-semibold text-zinc-500 uppercase tracking-widest"
-                  >
-                    Username
-                  </label>
-                  <input
-                    id="username-input"
-                    type="text"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    className="bg-zinc-50 border border-zinc-200 hover:border-zinc-300 h-10 rounded-lg w-full px-3 outline-none text-sm focus:bg-white focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all opacity-100 text-zinc-900"
-                    placeholder={
-                      selectedRole === "guest"
-                        ? "guest@example.com or external email"
-                        : "your@unc.edu.ph"
-                    }
-                    required={loginMode === 'email'}
-                  />
+                  <div className="flex justify-between items-center w-full">
+                    <label
+                      htmlFor="password-input"
+                      className="text-[11px] font-semibold text-[#6B7280] uppercase tracking-wider"
+                    >
+                      PASSWORD
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setIsForgotPasswordOpen(true)}
+                      className="text-xs font-medium text-[#18181B] hover:text-[#8B1522] transition-colors"
+                    >
+                      Forgot Password?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <input
+                      id="password-input"
+                      type={showPassword ? "text" : "password"}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 h-11 rounded-xl w-full pl-3.5 pr-10 outline-none text-sm text-[#18181B] focus:bg-white focus:border-[#8B1522] focus:ring-2 focus:ring-[#8B1522]/25 transition-all"
+                      placeholder="Enter your password"
+                      required={loginMode === "email"}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#18181B] transition-colors p-1"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
                 </div>
-              </>
-            ) : (
-              <div className="flex flex-col gap-4 mt-2">
-                <div className="bg-rose-50 border border-rose-200 rounded-lg p-3 text-xs text-rose-900">
-                  <strong>Temporary Approver Access:</strong> Enter the Email/Gmail address assigned to you by your Approving Head (e.g., ICT Head, Dean, Officer) and the 6-character Endorsement Code sent to your Gmail.
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <label
-                    htmlFor="endorsement-email-input"
-                    className="text-xs font-semibold text-zinc-500 uppercase tracking-widest"
-                  >
-                    Assigned Email / Gmail
-                  </label>
-                  <input
-                    id="endorsement-email-input"
-                    type="email"
-                    value={endorsementEmail}
-                    onChange={(e) => setEndorsementEmail(e.target.value)}
-                    className="bg-zinc-50 border border-zinc-200 hover:border-zinc-300 h-10 rounded-lg w-full px-3 outline-none text-sm focus:bg-white focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all opacity-100 text-zinc-900"
-                    placeholder="e.g. staff.ict@unc.edu.ph"
-                    required={loginMode === 'endorsement'}
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <label
-                    htmlFor="endorsement-input"
-                    className="text-xs font-semibold text-zinc-500 uppercase tracking-widest"
-                  >
-                    Endorsement Code
-                  </label>
-                  <input
-                    id="endorsement-input"
-                    type="text"
-                    value={endorsementCode}
-                    onChange={(e) => setEndorsementCode(e.target.value.toUpperCase())}
-                    className="bg-zinc-50 border border-zinc-200 hover:border-zinc-300 h-10 rounded-lg w-full px-3 outline-none font-mono text-center tracking-[0.2em] text-lg focus:bg-white focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all opacity-100 text-zinc-900 uppercase"
-                    placeholder="XXXXXX"
-                    required={loginMode === 'endorsement'}
-                    maxLength={6}
-                  />
-                </div>
-              </div>
-            )}
+              )}
 
-            {loginMode === "email" && (
-              <div className="flex flex-col gap-1.5">
-                <div className="flex justify-between items-center w-full">
-                  <label
-                    htmlFor="password-input"
-                    className="text-xs font-semibold text-zinc-500 uppercase tracking-widest"
-                  >
-                    Password
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setIsForgotPasswordOpen(true)}
-                    className="text-xs font-medium text-rose-600 hover:text-rose-500 transition-colors"
-                  >
-                    Forgot Password?
-                  </button>
-                </div>
-                <div className="relative">
-                  <input
-                    id="password-input"
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="bg-zinc-50 border border-zinc-200 hover:border-zinc-300 h-10 rounded-lg w-full pl-3 pr-10 outline-none text-sm focus:bg-white focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all opacity-100 text-zinc-900"
-                    placeholder="Enter your password"
-                    required={loginMode === 'email'}
-                  />
-                </div>
-              </div>
-            )}
+              {/* Primary CTA */}
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="mt-2 bg-[#8B1522] hover:bg-[#72111C] h-11 rounded-xl text-white disabled:opacity-60 disabled:cursor-not-allowed transition-colors duration-200 flex items-center justify-center shadow-sm font-bold text-sm w-full"
+              >
+                <span>{isLoading ? "Signing in…" : "Sign In to Portal"}</span>
+              </button>
+            </form>
+          </div>
 
-            {/* Sign In Button */}
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="mt-2 bg-zinc-900 h-11 rounded-lg text-white hover:bg-rose-600 disabled:opacity-60 disabled:cursor-not-allowed transition-all duration-300 flex items-center justify-center shadow-lg shadow-zinc-900/20 font-medium text-sm w-full relative overflow-hidden group"
-            >
-              <div className="absolute inset-0 w-full h-full bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity"></div>
-              <span>{isLoading ? "Signing in…" : "Sign In to Portal"}</span>
-            </button>
-
-            <div className="mt-4 text-center">
-              <span className="text-zinc-500 text-xs">New to Facility Reservation Management System? </span>
+          {/* Bottom Footer Row */}
+          <div className="mt-7 pt-5 border-t border-gray-200 flex items-center justify-between gap-3 flex-wrap text-xs">
+            <div>
+              <span className="text-[#6B7280]">Don&apos;t have an account?</span>
               <button
                 type="button"
                 onClick={onShowSignUp}
-                className="text-xs font-semibold text-rose-600 hover:text-rose-700 hover:underline transition-colors focus:outline-none"
+                className="ml-1.5 font-semibold text-[#8B1522] hover:text-[#72111C] hover:underline transition-colors"
               >
-                Sign up here
+                Sign up
               </button>
             </div>
-          </form>
+            <button
+              type="button"
+              onClick={() => setShowDemoAccounts(true)}
+              className="inline-flex items-center gap-1.5 font-medium text-[#18181B] hover:text-[#8B1522] transition-colors"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>Demo Credentials</span>
+            </button>
+          </div>
         </div>
 
-        {/* View Demo Accounts Button */}
-        <div className="mt-4 flex justify-center">
-          <button
-            onClick={() => setShowDemoAccounts(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-zinc-200 hover:bg-zinc-300 border border-zinc-300 rounded-full text-zinc-700 text-xs font-semibold transition-all"
+        {/* 4. Right Half — Deep UNC Crimson Illustration Panel */}
+        <div className="hidden lg:flex relative flex-col justify-between bg-[#8B1522] overflow-hidden p-10 xl:p-12">
+          {/* Subtle Darker Maroon Organic Curved Blobs Strictly Inside Right Half */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 600 720"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-0 w-full h-full"
           >
-            <KeyRound className="w-3.5 h-3.5" />
-            View Demo Credentials
-          </button>
-        </div>
-      </div>
-      {/* END Left Side */}
+            <path
+              d="M150,-40 C260,-60 360,-20 355,60 C350,130 220,145 140,100 C70,60 65,-25 150,-40 Z"
+              fill="#6B0F1A"
+            />
+            <path
+              d="M360,-30 C490,-70 640,10 640,170 C640,305 510,335 415,280 C315,225 270,5 360,-30 Z"
+              fill="#590B14"
+            />
+            <circle cx="35" cy="405" r="115" fill="#6B0F1A" />
+            <path
+              d="M-30,545 C80,535 160,605 170,740 L-30,740 Z"
+              fill="#590B14"
+            />
+            <path
+              d="M380,435 C470,350 610,355 640,465 L640,740 L260,740 C265,610 315,500 380,435 Z"
+              fill="#6B0F1A"
+            />
+          </svg>
 
-      {/* Right Side - Image with Overlay */}
-      <div className="hidden lg:flex relative w-1/2 justify-center items-center overflow-hidden bg-zinc-900">
-        <img
-          alt="UNC Campus"
-          className="absolute inset-0 w-full h-full object-cover opacity-60 mix-blend-overlay"
-          src={imgUnsplashEVgsAbL51Rk}
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-zinc-950/90 via-zinc-900/50 to-transparent"></div>
-        {/* Text Overlay */}
-        <div className="relative z-10 flex flex-col items-center justify-center p-12 text-center text-white h-full w-full">
-          <div className="bg-zinc-950/40 backdrop-blur-sm border border-white/10 p-8 rounded-2xl shadow-2xl max-w-lg">
-            <h2 className="text-4xl font-bold mb-4 tracking-tight text-white drop-shadow-sm font-serif">
-              University of Nueva Caceres
+          {/* Top Text Block */}
+          <div className="relative z-10 text-left">
+            <h2 className="text-4xl xl:text-[46px] font-bold leading-[1.08] tracking-tight text-white">
+              <span className="block">Welcome to</span>
+              <span className="block mt-1">UNC F.R.M.S.</span>
             </h2>
-            <p className="text-zinc-200 text-sm leading-relaxed">
-              Facility and Event Management System. Streamline your bookings,
-              track approvals, and manage campus resources from one centralized
-              platform.
+            <p className="mt-3.5 text-sm xl:text-[15px] text-white/90 leading-relaxed max-w-sm">
+              Login to access the Facility Reservation Management System.
             </p>
           </div>
+
+          {/* Middle-Bottom Illustration */}
+          <div className="relative z-10 flex-1 flex items-end justify-center pt-4 pb-3">
+            <img
+              alt="UNC F.R.M.S. Student Portal Illustration"
+              src={imgLoginIllustration}
+              className="w-full max-w-[410px] max-h-[340px] object-contain select-none"
+            />
+          </div>
+
+          {/* Bottom Caption */}
+          <p className="relative z-10 text-center text-xs text-white/80">
+            University of Nueva Caceres - Campus Venues, Approvals &amp;
+            Resources
+          </p>
         </div>
       </div>
 
