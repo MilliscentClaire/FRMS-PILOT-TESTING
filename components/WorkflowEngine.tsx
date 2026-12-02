@@ -1,6 +1,8 @@
 // Dynamic Workflow Engine for F.R.M.S.-UNC
 // Updated per GBM Facility/Activity Sheet UNC-FM-GB-25
 
+import { resolveSponsorRouting } from "../lib/sponsorRoutingUtils.js";
+
 export interface ApproverInfo {
   id: string;
   name: string;
@@ -59,10 +61,15 @@ export class WorkflowEngine {
       return this.generateGuestApprovalChain(requestData.facility || "");
     }
     const isStudent = requestData.activityType === "student";
-    const chain =
+    const sponsorRouting = resolveSponsorRouting(requestData.requestingDepartment);
+    const rawChain =
       requestData.isFundraising && isStudent
         ? this.generateStudentFundraisingChain(requestData.facility, requestData.formVariant)
         : this.generateInternalApprovalChain(requestData.facility, requestData.formVariant);
+    // University-wide organizations (under OSA, not tied to a college) skip the college Dean stage
+    const chain = sponsorRouting.shouldSkipDeanStage
+      ? rawChain.filter((stage) => stage.roleType !== "initial-faculty")
+      : rawChain;
     // Students (organization requests) must be endorsed by their Organization Adviser first.
     return isStudent ? [this.organizationAdviserStage(), ...chain] : chain;
   }

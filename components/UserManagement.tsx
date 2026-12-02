@@ -1,5 +1,5 @@
 import { getRoleLabel } from "../lib/roleLabels";
-import { getUserManagementScope } from "../lib/accreditedOrgs";
+import { getUserManagementScope, ACCREDITED_ORGANIZATIONS } from "../lib/accreditedOrgs";
 import { isSameDepartment } from "../lib/departmentUtils";
 import { fetchWithAuth } from "../lib/apiClient";
 import { PageHeader } from "./PageHeader";
@@ -24,6 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "./ui/select";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import {
   Users,
   Plus,
@@ -38,6 +39,8 @@ import {
   UserCheck,
   Eye,
   ChevronRight,
+  ChevronDown,
+  Check,
   AlertTriangle,
   CheckCircle2,
   Clock,
@@ -331,6 +334,8 @@ export function UserManagement({ currentUser }: UserManagementProps) {
   const [formData, setFormData] = useState({ ...EMPTY_FORM });
   const [deleteUser, setDeleteUser] = useState<DBUser | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deptPickerOpen, setDeptPickerOpen] = useState(false);
+  const [deptPickerSearch, setDeptPickerSearch] = useState("");
 
   const fetchUsers = async () => {
     try {
@@ -799,7 +804,7 @@ export function UserManagement({ currentUser }: UserManagementProps) {
         if (!isOpen) onClose();
       }}
     >
-      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-gray-300/50 hover:[&::-webkit-scrollbar-thumb]:bg-gray-400 [&::-webkit-scrollbar-thumb]:rounded-full">
+      <DialogContent className="w-[95vw] sm:max-w-lg max-h-[88vh] overflow-y-auto [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-gray-300/50 hover:[&::-webkit-scrollbar-thumb]:bg-gray-400 [&::-webkit-scrollbar-thumb]:rounded-full">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
@@ -807,8 +812,8 @@ export function UserManagement({ currentUser }: UserManagementProps) {
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4 pt-2">
-          <div className="grid grid-cols-2 gap-3">
-            <div className="col-span-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2 space-y-1.5">
               <Label>Full Name *</Label>
               <Input
                 value={formData.name}
@@ -818,7 +823,7 @@ export function UserManagement({ currentUser }: UserManagementProps) {
                 placeholder="e.g. Maria Santos"
               />
             </div>
-            <div className="col-span-2">
+            <div className="sm:col-span-2 space-y-1.5">
               <Label>Email *</Label>
               <Input
                 type="email"
@@ -829,7 +834,7 @@ export function UserManagement({ currentUser }: UserManagementProps) {
                 placeholder="user@unc.edu.ph"
               />
             </div>
-            <div>
+            <div className="space-y-1.5 min-w-0">
               <Label>Role *</Label>
               <Select
                 value={formData.role}
@@ -838,10 +843,10 @@ export function UserManagement({ currentUser }: UserManagementProps) {
                   setFormData((p) => ({ ...p, role: v, subtype: "" }))
                 }
               >
-                <SelectTrigger>
+                <SelectTrigger className="w-full">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent position="popper" className="max-h-60">
                   {ROLE_OPTIONS.map((r) => (
                     <SelectItem key={r} value={r}>
                       {r.charAt(0).toUpperCase() + r.slice(1)}
@@ -850,37 +855,178 @@ export function UserManagement({ currentUser }: UserManagementProps) {
                 </SelectContent>
               </Select>
             </div>
-            <div>
-              <Label>Department</Label>
-              <Select
-                value={formData.department || "_none"}
-                onValueChange={(v) =>
-                  setFormData((p) => ({
-                    ...p,
-                    department: v === "_none" ? "" : v,
-                  }))
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select department..." />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="_none">— Select Department —</SelectItem>
-                  {Array.from(
-                    new Set([
-                      ...DEPARTMENT_OPTIONS,
-                      ...(formData.department ? [formData.department] : []),
-                    ]),
-                  ).map((dept) => (
-                    <SelectItem key={dept} value={dept}>
-                      {dept}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <div className="space-y-1.5 min-w-0">
+              <Label>Department / Organization</Label>
+              {(() => {
+                const query = deptPickerSearch.trim().toLowerCase();
+                const allDeptOptions = Array.from(
+                  new Set([
+                    ...DEPARTMENT_OPTIONS,
+                    ...(formData.department &&
+                    !ACCREDITED_ORGANIZATIONS.some(
+                      (o) => o.name.toLowerCase() === formData.department.toLowerCase(),
+                    )
+                      ? [formData.department]
+                      : []),
+                  ]),
+                );
+                const filteredDepts = allDeptOptions.filter(
+                  (d) => !query || d.toLowerCase().includes(query),
+                );
+                const filteredOrgs = ACCREDITED_ORGANIZATIONS.filter(
+                  (o) =>
+                    !query ||
+                    o.name.toLowerCase().includes(query) ||
+                    o.department.toLowerCase().includes(query) ||
+                    o.category.toLowerCase().includes(query),
+                );
+                const selectValue = (val: string) => {
+                  setFormData((p) => ({ ...p, department: val }));
+                  setDeptPickerOpen(false);
+                  setDeptPickerSearch("");
+                };
+                return (
+                  <Popover open={deptPickerOpen} onOpenChange={setDeptPickerOpen}>
+                    <PopoverTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        role="combobox"
+                        aria-expanded={deptPickerOpen}
+                        className="w-full justify-between font-normal h-10 px-3 text-left"
+                      >
+                        <span
+                          className={
+                            formData.department
+                              ? "truncate text-gray-900"
+                              : "truncate text-gray-500"
+                          }
+                        >
+                          {formData.department || "— Select Department / Org —"}
+                        </span>
+                        <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent
+                      className="w-[320px] sm:w-[380px] p-0"
+                      align="end"
+                    >
+                      <div className="flex items-center border-b px-3 py-2 bg-white sticky top-0 z-10">
+                        <Search className="h-4 w-4 text-gray-400 mr-2 shrink-0" />
+                        <input
+                          type="text"
+                          value={deptPickerSearch}
+                          onChange={(e) => setDeptPickerSearch(e.target.value)}
+                          placeholder="Search department or organization..."
+                          className="w-full text-sm bg-transparent outline-none placeholder:text-gray-400"
+                          autoFocus
+                        />
+                        {deptPickerSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setDeptPickerSearch("")}
+                            className="text-xs text-gray-400 hover:text-gray-600 ml-1"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                      <div className="max-h-64 overflow-y-auto p-1">
+                        {!query && (
+                          <button
+                            type="button"
+                            onClick={() => selectValue("")}
+                            className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 text-left text-sm rounded-sm hover:bg-gray-100 ${
+                              !formData.department
+                                ? "bg-rose-50 text-[#C41E3A] font-medium"
+                                : "text-gray-600"
+                            }`}
+                          >
+                            <span>— None / Unassigned —</span>
+                            {!formData.department && <Check className="h-3.5 w-3.5 shrink-0" />}
+                          </button>
+                        )}
+
+                        {filteredDepts.length === 0 && filteredOrgs.length === 0 && (
+                          <div className="py-6 text-center text-xs text-gray-500">
+                            No matching department or organization found.
+                          </div>
+                        )}
+
+                        {filteredDepts.length > 0 && (
+                          <div className="mt-1">
+                            <div className="px-2 py-1 text-[11px] font-semibold text-gray-500 uppercase">
+                              Departments &amp; Offices ({filteredDepts.length})
+                            </div>
+                            {filteredDepts.map((dept) => {
+                              const selected = formData.department === dept;
+                              return (
+                                <button
+                                  key={dept}
+                                  type="button"
+                                  onClick={() => selectValue(dept)}
+                                  className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 text-left text-sm rounded-sm hover:bg-gray-100 ${
+                                    selected
+                                      ? "bg-rose-50 text-[#C41E3A] font-medium"
+                                      : "text-gray-800"
+                                  }`}
+                                >
+                                  <span className="truncate">{dept}</span>
+                                  {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {filteredOrgs.length > 0 && (
+                          <div className="mt-1 pt-1 border-t border-gray-100">
+                            <div className="px-2 py-1 text-[11px] font-semibold text-gray-500 uppercase">
+                              University Organizations ({filteredOrgs.length})
+                            </div>
+                            {filteredOrgs.map((org) => {
+                              const selected = formData.department === org.name;
+                              const isUniWide = org.department
+                                .toLowerCase()
+                                .includes("student affairs");
+                              return (
+                                <button
+                                  key={org.name}
+                                  type="button"
+                                  onClick={() => selectValue(org.name)}
+                                  className={`w-full flex items-start justify-between gap-2 px-2 py-1.5 text-left text-sm rounded-sm hover:bg-gray-100 ${
+                                    selected
+                                      ? "bg-rose-50 text-[#C41E3A] font-medium"
+                                      : "text-gray-800"
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <div className="truncate">{org.name}</div>
+                                    <div className="text-[11px] text-gray-500 truncate">
+                                      {isUniWide ? "University-wide (OSA)" : org.department} •{" "}
+                                      {org.category}
+                                    </div>
+                                  </div>
+                                  {selected && (
+                                    <Check className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+                );
+              })()}
             </div>
             {formData.role === "student" && (
-              <div>
+              <div
+                className={`space-y-1.5 min-w-0 ${
+                  availableSubtypes.length === 0 ? "sm:col-span-2" : ""
+                }`}
+              >
                 <Label>Student ID Number</Label>
                 <Input
                   value={formData.idNumber}
@@ -892,7 +1038,11 @@ export function UserManagement({ currentUser }: UserManagementProps) {
               </div>
             )}
             {availableSubtypes.length > 0 && (
-              <div className="col-span-2">
+              <div
+                className={`space-y-1.5 min-w-0 ${
+                  formData.role !== "student" ? "sm:col-span-2" : ""
+                }`}
+              >
                 <Label>Subtype / Position</Label>
                 <Select
                   value={formData.subtype || "_none"}
@@ -903,10 +1053,10 @@ export function UserManagement({ currentUser }: UserManagementProps) {
                     }))
                   }
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className="w-full">
                     <SelectValue placeholder="Select subtype..." />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent position="popper" className="max-h-60">
                     <SelectItem value="_none">— None —</SelectItem>
                     {availableSubtypes.map((s) => (
                       <SelectItem key={s.value} value={s.value}>
@@ -917,39 +1067,41 @@ export function UserManagement({ currentUser }: UserManagementProps) {
                 </Select>
               </div>
             )}
-            <div className="col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              <div>
-                <Label>Account Status *</Label>
-                <Select
-                  value={formData.status || "active"}
-                  onValueChange={(v) => setFormData((p) => ({ ...p, status: v }))}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="active">Active (Allowed Transactions)</SelectItem>
-                    <SelectItem value="temporarily_disabled">Temporarily Disabled (Blocked)</SelectItem>
-                    <SelectItem value="inactive">Inactive / Deactivated (Blocked)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              {isGlobalAdminActor(currentUser) && (
-                <div className="flex items-end pb-2">
-                  <label className="flex items-center gap-2 text-xs font-medium text-purple-900 bg-purple-50 border border-purple-200 rounded-md px-3 py-2 w-full cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(formData.isSuperUser)}
-                      onChange={(e) => setFormData((p) => ({ ...p, isSuperUser: e.target.checked }))}
-                      className="rounded border-purple-300 text-purple-600"
-                    />
-                    <Crown className="w-3.5 h-3.5 text-purple-700" />
-                    <span>Super-User / Global Admin</span>
-                  </label>
-                </div>
-              )}
+            <div
+              className={`space-y-1.5 min-w-0 ${
+                !isGlobalAdminActor(currentUser) ? "sm:col-span-2" : ""
+              }`}
+            >
+              <Label>Account Status *</Label>
+              <Select
+                value={formData.status || "active"}
+                onValueChange={(v) => setFormData((p) => ({ ...p, status: v }))}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper" className="max-h-60">
+                  <SelectItem value="active">Active (Allowed Transactions)</SelectItem>
+                  <SelectItem value="temporarily_disabled">Temporarily Disabled (Blocked)</SelectItem>
+                  <SelectItem value="inactive">Inactive / Deactivated (Blocked)</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
-            <div className="col-span-2">
+            {isGlobalAdminActor(currentUser) && (
+              <div className="flex items-end">
+                <label className="flex items-center gap-2 text-xs font-medium text-purple-900 bg-purple-50 border border-purple-200 rounded-md px-3 h-10 w-full cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(formData.isSuperUser)}
+                    onChange={(e) => setFormData((p) => ({ ...p, isSuperUser: e.target.checked }))}
+                    className="rounded border-purple-300 text-purple-600 shrink-0"
+                  />
+                  <Crown className="w-3.5 h-3.5 text-purple-700 shrink-0" />
+                  <span className="truncate">Super-User / Global Admin</span>
+                </label>
+              </div>
+            )}
+            <div className="sm:col-span-2 space-y-1.5">
               <Label>
                 {editUser ? "New Password (leave blank to keep)" : "Password *"}
               </Label>
@@ -963,7 +1115,7 @@ export function UserManagement({ currentUser }: UserManagementProps) {
               />
             </div>
           </div>
-          <div className="flex gap-2 pt-2">
+          <div className="flex gap-3 pt-3 border-t border-gray-100">
             <Button
               onClick={handleSave}
               disabled={saving}

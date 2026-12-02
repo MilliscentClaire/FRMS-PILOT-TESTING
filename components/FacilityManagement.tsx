@@ -1,4 +1,9 @@
 import { fetchWithAuth, apiFetch } from '../lib/apiClient';
+import {
+  parseFacilityAmenities,
+  serializeFacilityAmenities,
+  type FacilityAmenity,
+} from '../lib/amenityUtils';
 import { PageHeader } from './PageHeader';
 import { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
@@ -117,6 +122,8 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
 
   // Form state
   const [formData, setFormData] = useState({ name: '', type: 'sports', capacity: 0, rentalFee: 0, facilityStatus: 'available', description: '', amenities: '', imageUrl: '', socialMediaUrl: '' });
+  const [amenityItems, setAmenityItems] = useState<FacilityAmenity[]>([]);
+  const [newAmenityInput, setNewAmenityInput] = useState('');
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState('');
   const [saving, setSaving] = useState(false);
@@ -216,7 +223,7 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
           rentalFee: Number(formData.rentalFee) || 0,
           facilityStatus: formData.facilityStatus || 'available',
           description: formData.description,
-          amenities: formData.amenities,
+          amenities: serializeFacilityAmenities(amenityItems),
           imageUrl,
           socialMediaUrl: formData.socialMediaUrl,
         },
@@ -225,6 +232,8 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
         toast.success('Facility created successfully');
         setIsAddOpen(false);
         setFormData({ name: '', type: 'sports', capacity: 0, rentalFee: 0, facilityStatus: 'available', description: '', amenities: '', imageUrl: '', socialMediaUrl: '' });
+        setAmenityItems([]);
+        setNewAmenityInput('');
         setSelectedImage(null);
         await fetchFacilities();
         await fetchAnalytics();
@@ -258,7 +267,7 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
           rentalFee: Number(formData.rentalFee) || 0,
           facilityStatus: formData.facilityStatus || 'available',
           description: formData.description,
-          amenities: formData.amenities,
+          amenities: serializeFacilityAmenities(amenityItems),
           imageUrl,
           socialMediaUrl: formData.socialMediaUrl,
         },
@@ -267,6 +276,8 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
         toast.success('Facility updated successfully');
         setIsEditOpen(false);
         setSelectedFacility(null);
+        setAmenityItems([]);
+        setNewAmenityInput('');
         setSelectedImage(null);
         await fetchFacilities();
         await fetchAnalytics();
@@ -347,8 +358,113 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
       imageUrl: facility.imageUrl || '',
       socialMediaUrl: facility.socialMediaUrl || '',
     });
+    setAmenityItems(parseFacilityAmenities(facility.amenities));
+    setNewAmenityInput('');
     setSelectedImage(null);
     setIsEditOpen(true);
+  };
+
+  const addAmenityItem = (rawName: string) => {
+    const trimmed = rawName.trim();
+    if (!trimmed) return;
+    setAmenityItems((prev) => {
+      if (prev.some((a) => a.name.toLowerCase() === trimmed.toLowerCase())) {
+        toast.info(`"${trimmed}" is already in the amenities list`);
+        return prev;
+      }
+      return [...prev, { name: trimmed, available: true }];
+    });
+    setNewAmenityInput('');
+  };
+
+  const toggleAmenityAvailability = (idx: number) => {
+    setAmenityItems((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, available: !item.available } : item)),
+    );
+  };
+
+  const removeAmenityItem = (idx: number) => {
+    setAmenityItems((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const renderAmenitiesEditor = (inputId: string) => {
+    return (
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor={inputId}>Amenities</Label>
+          <span className="text-[11px] text-gray-500">
+            Click status badge to toggle Available / Unavailable
+          </span>
+        </div>
+
+        <div className="flex gap-2">
+          <Input
+            id={inputId}
+            placeholder="Add an amenity (e.g. Projector, Air Conditioning)"
+            value={newAmenityInput}
+            onChange={(e) => setNewAmenityInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                addAmenityItem(newAmenityInput);
+              }
+            }}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => addAmenityItem(newAmenityInput)}
+            disabled={!newAmenityInput.trim()}
+            className="shrink-0"
+          >
+            <Plus className="w-4 h-4 mr-1" />
+            Add
+          </Button>
+        </div>
+
+        {amenityItems.length > 0 ? (
+          <div className="space-y-1.5 max-h-40 overflow-y-auto rounded-lg border bg-gray-50 p-2">
+            {amenityItems.map((item, idx) => (
+              <div
+                key={`${item.name}-${idx}`}
+                className="flex items-center justify-between gap-2 rounded-md bg-white border px-2.5 py-1.5 text-xs"
+              >
+                <span
+                  className={`font-medium truncate ${
+                    item.available ? 'text-gray-800' : 'text-gray-400 line-through'
+                  }`}
+                >
+                  {item.name}
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => toggleAmenityAvailability(idx)}
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border transition-colors ${
+                      item.available
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                        : 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
+                    }`}
+                  >
+                    {item.available ? 'Available' : 'Unavailable'}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${item.name}`}
+                    onClick={() => removeAmenityItem(idx)}
+                    className="p-0.5 text-gray-400 hover:text-red-600 rounded"
+                  >
+                    <XCircle className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-gray-400">No amenities added yet.</p>
+        )}
+      </div>
+    );
   };
 
   const openDelete = (facility: Facility) => {
@@ -379,6 +495,8 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
         <Button
           onClick={() => {
             setFormData({ name: '', type: 'sports', capacity: 0, rentalFee: 0, facilityStatus: 'available', description: '', amenities: '', imageUrl: '', socialMediaUrl: '' });
+            setAmenityItems([]);
+            setNewAmenityInput('');
             setSelectedImage(null);
             setIsAddOpen(true);
           }}
@@ -882,15 +1000,7 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
                 onChange={e => setFormData(prev => ({ ...prev, description: e.target.value }))}
               />
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="add-amenities">Amenities</Label>
-              <Input
-                id="add-amenities"
-                placeholder="Comma separated list of amenities"
-                value={formData.amenities || ''}
-                onChange={e => setFormData(prev => ({ ...prev, amenities: e.target.value }))}
-              />
-            </div>
+            {renderAmenitiesEditor('add-amenities')}
             <div className="space-y-1.5">
               <Label htmlFor="add-social">Official Social Media / Page Link</Label>
               <Input
@@ -1003,15 +1113,7 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
                 onChange={e => setFormData(prev => ({ ...prev, description: e.target.value }))}
               />
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-amenities">Amenities</Label>
-              <Input
-                id="edit-amenities"
-                placeholder="Comma separated list of amenities"
-                value={formData.amenities || ''}
-                onChange={e => setFormData(prev => ({ ...prev, amenities: e.target.value }))}
-              />
-            </div>
+            {renderAmenitiesEditor('edit-amenities')}
             <div className="space-y-1.5">
               <Label htmlFor="edit-social">Official Social Media / Page Link</Label>
               <Input

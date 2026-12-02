@@ -26,6 +26,8 @@ import {
   ChevronRight,
   UserCheck,
   MessageSquarePlus,
+  Plus,
+  X,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import type { User } from "../App";
@@ -85,11 +87,21 @@ function parseAssignedNames(raw: unknown): string[] {
   return [];
 }
 
+function buildInitialStaffSlots(raw: unknown, minStaff = 1): string[] {
+  const parsed = parseAssignedNames(raw);
+  const targetLen = Math.max(1, minStaff || 1, parsed.length);
+  const slots = [...parsed];
+  while (slots.length < targetLen) {
+    slots.push("");
+  }
+  return slots;
+}
+
 export function StaffDashboard({ currentUser }: StaffDashboardProps) {
   const [assignments, setAssignments] = useState<any[]>([]);
   const [pendingApprovals, setPendingApprovals] = useState<number>(0);
   const [loading, setLoading] = useState(true);
-  const [staffInputs, setStaffInputs] = useState<Record<string, string>>({});
+  const [staffInputs, setStaffInputs] = useState<Record<string, string[]>>({});
   const [savingPersonnelId, setSavingPersonnelId] = useState<string | null>(null);
   const [openNoteReservationId, setOpenNoteReservationId] = useState<string | null>(null);
   const [noteKind, setNoteKind] = useState<"heads-up" | "damage">("heads-up");
@@ -179,28 +191,38 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
             return b.personnel.some((p: any) => p.role === mySubtype);
           });
           setAssignments(relevant);
-          const initialInputs: Record<string, string> = {};
+          const initialInputs: Record<string, string[]> = {};
           for (const b of relevant) {
             for (const p of b.personnel || []) {
-              const parsed = parseAssignedNames(p.assignedNames);
-              if (parsed.length > 0) {
-                initialInputs[p.id] = parsed.join(", ");
-              }
+              initialInputs[p.id] = buildInitialStaffSlots(p.assignedNames, p.minStaff || 1);
             }
           }
           setStaffInputs(initialInputs);
         }
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => setLoading(false));
   }, [currentUser.subtype]);
 
-  const handleSaveAssignedStaff = async (personnelId: string) => {
-    const raw = staffInputs[personnelId] || "";
-    const names = raw
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
+  const handleSaveAssignedStaff = async (
+    personnelId: string,
+    minStaff = 1,
+    maxStaff: number | null = null,
+  ) => {
+    const slots = staffInputs[personnelId] || [];
+    const names = slots.map((s) => s.trim()).filter(Boolean);
+    const requiredMin = Math.max(1, minStaff || 1);
+
+    if (names.length < requiredMin) {
+      toast.error(
+        `Please enter at least ${requiredMin} staff name${requiredMin > 1 ? "s" : ""}.`,
+      );
+      return;
+    }
+    if (maxStaff && names.length > maxStaff) {
+      toast.error(`No more than ${maxStaff} staff may be assigned.`);
+      return;
+    }
 
     setSavingPersonnelId(personnelId);
     try {
@@ -219,20 +241,25 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
         return;
       }
       const updated = await res.json().catch(() => null);
+      const savedNames = parseAssignedNames(updated?.assignedNames ?? names);
+      setStaffInputs((prev) => ({
+        ...prev,
+        [personnelId]: buildInitialStaffSlots(savedNames, requiredMin),
+      }));
       setAssignments((prev) =>
         prev.map((ev) => ({
           ...ev,
           personnel: Array.isArray(ev.personnel)
             ? ev.personnel.map((p: any) =>
-                p.id === personnelId
-                  ? {
-                      ...p,
-                      assignedNames: updated?.assignedNames ?? JSON.stringify(names),
-                      assignedBy: updated?.assignedBy ?? currentUser.email,
-                      assignedAt: updated?.assignedAt ?? new Date().toISOString(),
-                    }
-                  : p,
-              )
+              p.id === personnelId
+                ? {
+                  ...p,
+                  assignedNames: updated?.assignedNames ?? JSON.stringify(names),
+                  assignedBy: updated?.assignedBy ?? currentUser.email,
+                  assignedAt: updated?.assignedAt ?? new Date().toISOString(),
+                }
+                : p,
+            )
             : ev.personnel,
         })),
       );
@@ -281,22 +308,22 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
   const isLabCustodian = currentUser.subtype === "lab_custodian";
   const upcoming = isLabCustodian
     ? assignments.filter(
-        (a) =>
-          ["pending", "approved", "confirmed"].includes(a.status) &&
-          new Date(a.timeEnd) >= now,
-      )
+      (a) =>
+        ["pending", "approved", "confirmed"].includes(a.status) &&
+        new Date(a.timeEnd) >= now,
+    )
     : assignments.filter(
-        (a) => new Date(a.timeEnd) >= now && a.status === "approved",
-      );
+      (a) => new Date(a.timeEnd) >= now && a.status === "approved",
+    );
   const past = isLabCustodian
     ? assignments.filter(
-        (a) =>
-          a.status === "completed" ||
-          (new Date(a.timeEnd) < now && ["approved", "confirmed"].includes(a.status)),
-      )
+      (a) =>
+        a.status === "completed" ||
+        (new Date(a.timeEnd) < now && ["approved", "confirmed"].includes(a.status)),
+    )
     : assignments.filter(
-        (a) => new Date(a.timeEnd) < now && a.status === "approved",
-      );
+      (a) => new Date(a.timeEnd) < now && a.status === "approved",
+    );
   const subtypeLabel =
     getRoleLabel(currentUser);
 
@@ -503,9 +530,7 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
                   ICT Resource Management
                 </p>
                 <p className="text-sm text-gray-600 mt-0.5">
-                  You manage Sound Systems, Projectors, Computers, Microphones,
-                  LED Wall, Printers, and Projection Screens. Physical resources
-                  (chairs, tables, ACs) are handled by GBMO.
+                  Oversee ICT equipment inventory, review and approve ICT resource requests, and coordinate technical support for campus events.
                 </p>
               </div>
             </div>
@@ -920,6 +945,25 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
                         </span>
                       </div>
 
+                      {Array.isArray(event.requestedAmenities) && event.requestedAmenities.length > 0 && (
+                        <div className="mt-2.5 p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200 space-y-1">
+                          <p className="text-[11px] font-semibold text-emerald-900">
+                            Built-In Venue Amenities Requested to Prepare / Use:
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {event.requestedAmenities.map((amenity: string, idx: number) => (
+                              <Badge
+                                key={`${event.id}-amenity-${idx}`}
+                                variant="secondary"
+                                className="bg-white text-emerald-800 border border-emerald-200 text-xs"
+                              >
+                                {amenity}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
                       {(isSupportUnitHead || isLabCustodian) && (
                         <div className="mt-3 pt-3 border-t border-gray-100 space-y-3">
                           {matchingPersonnel.map((p: any) => {
@@ -961,31 +1005,104 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
                                   </div>
                                 )}
 
-                                <div className="space-y-1">
-                                  <label className="text-[11px] font-medium text-gray-600 block">
-                                    Assign Staff Names (for Liability) — comma-separated
-                                  </label>
-                                  <div className="flex gap-2">
-                                    <Input
-                                      value={staffInputs[p.id] ?? assignedList.join(", ")}
-                                      onChange={(e) =>
-                                        setStaffInputs((prev) => ({
-                                          ...prev,
-                                          [p.id]: e.target.value,
-                                        }))
-                                      }
-                                      placeholder="e.g. Juan Dela Cruz, Maria Santos"
-                                      className="h-8 text-xs bg-white"
-                                    />
-                                    <Button
-                                      size="sm"
-                                      disabled={savingPersonnelId === p.id}
-                                      onClick={() => handleSaveAssignedStaff(p.id)}
-                                      className="h-8 px-3 text-xs bg-[#C41E3A] hover:bg-[#a01830] text-white flex-shrink-0"
-                                    >
-                                      {savingPersonnelId === p.id ? "Saving..." : "Save"}
-                                    </Button>
-                                  </div>
+                                <div className="space-y-2">
+                                  {(() => {
+                                    const minReq = Math.max(1, p.minStaff || 1);
+                                    const maxReq: number | null = p.maxStaff ? Number(p.maxStaff) : null;
+                                    const currentSlots =
+                                      staffInputs[p.id] ||
+                                      buildInitialStaffSlots(p.assignedNames, minReq);
+                                    const canAddSlot = !maxReq || currentSlots.length < maxReq;
+
+                                    return (
+                                      <>
+                                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                                          <label className="text-[11px] font-medium text-gray-600 block">
+                                            Assign Staff Names — Enter one full name per field
+                                          </label>
+                                          {canAddSlot && (
+                                            <Button
+                                              type="button"
+                                              size="sm"
+                                              variant="outline"
+                                              className="h-6 px-2 text-[11px] bg-white"
+                                              onClick={() =>
+                                                setStaffInputs((prev) => ({
+                                                  ...prev,
+                                                  [p.id]: [...currentSlots, ""],
+                                                }))
+                                              }
+                                            >
+                                              <Plus className="w-3 h-3 mr-1" />
+                                              Add Staff
+                                            </Button>
+                                          )}
+                                        </div>
+
+                                        <div className="space-y-1.5">
+                                          {currentSlots.map((slotVal, slotIdx) => (
+                                            <div key={`${p.id}-slot-${slotIdx}`} className="flex items-center gap-2">
+                                              <span className="text-[11px] font-medium text-gray-500 w-14 shrink-0">
+                                                Staff #{slotIdx + 1}
+                                              </span>
+                                              <Input
+                                                value={slotVal}
+                                                onChange={(e) => {
+                                                  const nextVal = e.target.value;
+                                                  setStaffInputs((prev) => {
+                                                    const base =
+                                                      prev[p.id] ||
+                                                      buildInitialStaffSlots(p.assignedNames, minReq);
+                                                    const updated = [...base];
+                                                    updated[slotIdx] = nextVal;
+                                                    return { ...prev, [p.id]: updated };
+                                                  });
+                                                }}
+                                                placeholder={`Full name of Staff #${slotIdx + 1} (e.g. Juan Dela Cruz)`}
+                                                className="h-8 text-xs bg-white flex-1"
+                                              />
+                                              {currentSlots.length > minReq && (
+                                                <Button
+                                                  type="button"
+                                                  size="icon"
+                                                  variant="ghost"
+                                                  aria-label={`Remove Staff #${slotIdx + 1}`}
+                                                  className="h-8 w-8 text-gray-400 hover:text-red-600 shrink-0"
+                                                  onClick={() =>
+                                                    setStaffInputs((prev) => {
+                                                      const base =
+                                                        prev[p.id] ||
+                                                        buildInitialStaffSlots(p.assignedNames, minReq);
+                                                      return {
+                                                        ...prev,
+                                                        [p.id]: base.filter((_, i) => i !== slotIdx),
+                                                      };
+                                                    })
+                                                  }
+                                                >
+                                                  <X className="w-3.5 h-3.5" />
+                                                </Button>
+                                              )}
+                                            </div>
+                                          ))}
+                                        </div>
+
+                                        <div className="flex justify-end pt-1">
+                                          <Button
+                                            type="button"
+                                            size="sm"
+                                            disabled={savingPersonnelId === p.id}
+                                            onClick={() =>
+                                              handleSaveAssignedStaff(p.id, minReq, maxReq)
+                                            }
+                                            className="h-8 px-3 text-xs bg-[#C41E3A] hover:bg-[#a01830] text-white"
+                                          >
+                                            {savingPersonnelId === p.id ? "Saving..." : "Save Assigned Staff"}
+                                          </Button>
+                                        </div>
+                                      </>
+                                    );
+                                  })()}
                                 </div>
                               </div>
                             );

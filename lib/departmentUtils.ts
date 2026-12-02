@@ -1,6 +1,9 @@
 // Canonical department normalization and matching utilities
 // Ensures that Department Heads / Deans only see, receive notifications for,
-// and approve/reject requests originating from their own department.
+// and approve/reject requests originating from their own sponsoring department.
+
+import { resolveSponsorRouting } from './sponsorRoutingUtils.js';
+export { resolveSponsorRouting, findAccreditedOrganization } from './sponsorRoutingUtils.js';
 
 export function normalizeDepartment(dept?: string | null): string {
   if (!dept) return '';
@@ -115,9 +118,10 @@ export function isSameDepartment(
 }
 
 export function getRequesterDepartment(request: any): string {
-  const userDept = request?.user?.department;
-  if (normalizeDepartment(userDept)) return userDept;
-  const orgDept = request?.requestingOrg;
-  if (normalizeDepartment(orgDept)) return orgDept;
-  return request?.department || userDept || orgDept || '';
+  const routing = resolveSponsorRouting(
+    request?.requestingOrg,
+    request?.user?.department || request?.department,
+  );
+  if (routing.shouldSkipDeanStage) return '';
+  return routing.targetDepartment || '';
 }

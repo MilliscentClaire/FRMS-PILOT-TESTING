@@ -27,6 +27,7 @@ import { Step5ReviewSubmit } from './request-form/Step5ReviewSubmit';
 import { StepProgressBar } from './request-form/StepProgressBar';
 import { venueCategories, physicalResources, quantityResources, ictResources, ictQuantityResources, personnelServices, type CatalogResourceItem } from './request-form/constants';
 import { findBookingConflict, formatConflictMessage, type ConflictDetail } from '../lib/conflictUtils';
+import { canPerformVipOverride } from '../lib/vipOverrideUtils.js';
 import {
   FRONTEND_TO_DB_NAME_ALIASES,
   RESOURCE_ID_TO_DB_NAME,
@@ -169,6 +170,12 @@ export function RequestForm({ currentUser }: RequestFormProps) {
   const [selectedICT, setSelectedICT] = useState<{[key: string]: boolean}>({});
   const [ictQuantities, setICTQuantities] = useState<{[key: string]: string}>({});
   const [otherICT, setOtherICT] = useState('');
+  const [selectedVenueAmenities, setSelectedVenueAmenities] = useState<Record<string, boolean>>({});
+
+  // Reset selected built-in venue amenities whenever the user switches venues
+  useEffect(() => {
+    setSelectedVenueAmenities({});
+  }, [selectedVenue, venueCategory]);
 
   // Step 4: Personnel Services
   const [selectedPersonnel, setSelectedPersonnel] = useState<{[key: string]: boolean}>({});
@@ -180,6 +187,9 @@ export function RequestForm({ currentUser }: RequestFormProps) {
   const [isFundraising, setIsFundraising] = useState(false); // student-sponsored fundraising
   const [isVipException, setIsVipException] = useState(false); // VIP / Higher Authority 1-4 day immediate event bypass
   const [vipAuthority, setVipAuthority] = useState('University President');
+  const [vipOverrideConflict, setVipOverrideConflict] = useState(false);
+  const [vipOverrideReason, setVipOverrideReason] = useState('');
+  const canVipOverride = canPerformVipOverride(currentUser);
   const [layoutFileUrl, setLayoutFileUrl] = useState('');
   const [layoutDescription, setLayoutDescription] = useState('');
   const [specialConsideration, setSpecialConsideration] = useState('');
@@ -728,10 +738,18 @@ export function RequestForm({ currentUser }: RequestFormProps) {
         {
           const conflict = getConflictForVenue();
           if (conflict) {
-            toast.error('Venue Schedule Conflict', {
-              description: formatConflictMessage(conflict),
-            });
-            return false;
+            if (canVipOverride && isVipException && vipOverrideConflict) {
+              const reasonText = (vipOverrideReason || specialConsideration).trim();
+              if (reasonText.length < 10) {
+                toast.error('Please enter a VIP override justification (at least 10 characters) explaining why the conflicting event must be displaced.');
+                return false;
+              }
+            } else {
+              toast.error('Venue Schedule Conflict', {
+                description: formatConflictMessage(conflict),
+              });
+              return false;
+            }
           }
         }
         return true;
@@ -768,8 +786,8 @@ export function RequestForm({ currentUser }: RequestFormProps) {
             return false;
           }
         }
-        if (requiresFloorLayout(selectedResources, selectedICT) && !layoutFileUrl.trim() && !layoutDescription.trim()) {
-          toast.error('A proposed floor layout (upload or arrangement description of rows/columns/tables) is mandatory when borrowing tables, chairs, sound systems, or staging items.');
+        if (!layoutFileUrl.trim() && !layoutDescription.trim()) {
+          toast.error('A proposed floor layout (upload a layout file or provide a layout description) is mandatory to proceed.');
           return false;
         }
         return true;
@@ -843,7 +861,15 @@ const confirmSubmit = async () => {
 
   const handleSubmit = async (): Promise<boolean> => {
     const conflict = getConflictForVenue();
-    if (conflict) {
+    const effectiveOverrideReason = (vipOverrideReason || specialConsideration).trim();
+    const hasAuthorizedVipOverride = Boolean(
+      conflict &&
+      canVipOverride &&
+      isVipException &&
+      vipOverrideConflict &&
+      effectiveOverrideReason.length >= 10
+    );
+    if (conflict && !hasAuthorizedVipOverride) {
       toast.error('Venue Schedule Conflict', {
         description: formatConflictMessage(conflict),
       });
@@ -851,7 +877,14 @@ const confirmSubmit = async () => {
     }
 
     const facilityValue = getVenueDisplay();
-    const finalOrganization = (requestingDept === 'Others' || requestingDept === 'External Organization') ? customOrganization : requestingDept;
+    const explicitDeptOrCustom =
+      (requestingDept === 'Others' || requestingDept === 'External Organization')
+        ? customOrganization
+        : requestingDept;
+    const finalOrganization =
+      requestingOrg && requestingOrg !== 'none' && (!explicitDeptOrCustom || explicitDeptOrCustom === (currentUser.department || ''))
+        ? requestingOrg
+        : explicitDeptOrCustom;
     
     // Generate dynamic approval workflow based on request data
     const workflowChain = workflowEngine.generateApprovalChain({
@@ -918,24 +951,28 @@ const confirmSubmit = async () => {
             }),
           equipmentRequests: (() => {
             const reqs: Record<string, number> = {};
+            const getInventoryName = (id: string, fallback: string) => {
+              const cat = resolveResourceRecord(id, catalogResources) || resolveResourceRecord(fallback, catalogResources);
+              return cat?.name || fallback;
+            };
             physicalResources.forEach((r) => {
               if (selectedResources[r.id]) {
-                reqs[r.label] = parseInt(resourceQuantities[r.id] || '1', 10) || 1;
+                reqs[getInventoryName(r.id, r.label)] = parseInt(resourceQuantities[r.id] || '1', 10) || 1;
               }
             });
             quantityResources.forEach((r) => {
               if (selectedResources[r.id]) {
-                reqs[r.label] = parseInt(resourceQuantities[r.id] || '1', 10) || 1;
+                reqs[getInventoryName(r.id, r.label)] = parseInt(resourceQuantities[r.id] || '1', 10) || 1;
               }
             });
             ictResources.forEach((r) => {
               if (selectedICT[r.id]) {
-                reqs[r.label] = parseInt(ictQuantities[r.id] || '1', 10) || 1;
+                reqs[getInventoryName(r.id, r.label)] = parseInt(ictQuantities[r.id] || '1', 10) || 1;
               }
             });
             ictQuantityResources.forEach((r) => {
               if (selectedICT[r.id]) {
-                reqs[r.label] = parseInt(ictQuantities[r.id] || '1', 10) || 1;
+                reqs[getInventoryName(r.id, r.label)] = parseInt(ictQuantities[r.id] || '1', 10) || 1;
               }
             });
             Object.entries(selectedResources).forEach(([k, checked]) => {
@@ -956,9 +993,14 @@ const confirmSubmit = async () => {
           adviserEmail,
           layoutFileUrl,
           layoutDescription,
+          requestedVenueAmenities: Object.entries(selectedVenueAmenities)
+            .filter(([, checked]) => checked)
+            .map(([name]) => name),
           specialConsideration: specialConsideration.trim() || null,
           isVipException,
           vipAuthority: isVipException ? vipAuthority : null,
+          vipOverrideConflict: hasAuthorizedVipOverride,
+          vipOverrideReason: hasAuthorizedVipOverride ? effectiveOverrideReason : null,
           agreedToGuidelines,
           isFundraising: !isGuestUser && activityType === 'student' && isFundraising,
           supportingLetterName: supportingLetterName.trim() || null,
@@ -975,10 +1017,15 @@ const confirmSubmit = async () => {
         return false;
       }
 
+      const createdBody = await response.json().catch(() => ({}));
+      const displacedCount = Array.isArray(createdBody?.preemptedEvents) ? createdBody.preemptedEvents.length : 0;
+
       toast.success('Request submitted successfully!', {
-        description: isGuestUser 
-          ? 'Your request will be reviewed. Payment instructions will follow after approval.'
-          : `Your request will go through ${approvalStages.length} approval stage(s).`,
+        description: displacedCount > 0
+          ? `VIP override applied: ${displacedCount} conflicting approved event(s) were displaced and notified with alternative venues/dates.`
+          : isGuestUser
+            ? 'Your request will be reviewed. Payment instructions will follow after approval.'
+            : `Your request will go through ${approvalStages.length} approval stage(s).`,
         classNames: {
           toast: 'bg-white border-green-200 !min-w-[400px] !p-5',
           title: '!text-black !text-base',
@@ -1183,6 +1230,13 @@ const confirmSubmit = async () => {
               timeEnd={timeEnd}
               facilityName={getVenueDisplay()}
               onApplySuggestedDates={handleApplySuggestedDates}
+              canVipOverride={canVipOverride}
+              isVipException={isVipException}
+              vipAuthority={vipAuthority}
+              vipOverrideConflict={vipOverrideConflict}
+              setVipOverrideConflict={setVipOverrideConflict}
+              vipOverrideReason={vipOverrideReason}
+              setVipOverrideReason={setVipOverrideReason}
             />
           )}
 
@@ -1208,6 +1262,13 @@ const confirmSubmit = async () => {
                   ])
               )}
               currentUserRole={currentUser.role}
+              selectedVenueAmenities={selectedVenueAmenities}
+              onToggleVenueAmenity={(amenityName) =>
+                setSelectedVenueAmenities((prev) => ({
+                  ...prev,
+                  [amenityName]: !prev[amenityName],
+                }))
+              }
             />
           )}
 
@@ -1230,7 +1291,7 @@ const confirmSubmit = async () => {
               getVenueDisplay={getVenueDisplay} expectedNumber={expectedNumber}
               selectedResources={selectedResources} resourceQuantities={resourceQuantities}
               otherResource={otherResource} selectedICT={selectedICT} ictQuantities={ictQuantities}
-              otherICT={otherICT} selectedPersonnel={selectedPersonnel}
+              otherICT={otherICT} selectedVenueAmenities={selectedVenueAmenities} selectedPersonnel={selectedPersonnel}
               personnelCounts={personnelCounts}
               catalogResources={catalogResources}
               specialConsideration={specialConsideration}

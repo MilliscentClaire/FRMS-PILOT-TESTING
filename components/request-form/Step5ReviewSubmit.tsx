@@ -22,6 +22,7 @@ import {
   personnelServices,
   type CatalogResourceItem,
 } from "./constants";
+import { resolveResourceRecord } from "../../lib/resourceAvailabilityUtils";
 
 interface Step5Props {
   isGuestUser: boolean;
@@ -45,6 +46,7 @@ interface Step5Props {
   selectedICT: { [key: string]: boolean };
   ictQuantities: { [key: string]: string };
   otherICT: string;
+  selectedVenueAmenities?: Record<string, boolean>;
   selectedPersonnel: { [key: string]: boolean };
   personnelCounts?: Record<string, { min: number; max: number }>;
   catalogResources?: CatalogResourceItem[];
@@ -76,6 +78,7 @@ export function Step5ReviewSubmit({
   selectedICT,
   ictQuantities,
   otherICT,
+  selectedVenueAmenities = {},
   selectedPersonnel,
   personnelCounts = {},
   catalogResources = [],
@@ -221,29 +224,35 @@ export function Step5ReviewSubmit({
               <div className="flex flex-wrap gap-2">
                 {physicalResources
                   .filter((r) => selectedResources[r.id])
-                  .map((r) => (
-                    <Badge
-                      key={r.id}
-                      variant="secondary"
-                      className="bg-green-100 text-green-800"
-                    >
-                      {r.label}
-                      {resourceQuantities[r.id]
-                        ? `: ${resourceQuantities[r.id]} ${(r as any).unit}`
-                        : ""}
-                    </Badge>
-                  ))}
+                  .map((r) => {
+                    const cat = resolveResourceRecord(r.id, catalogResources) || resolveResourceRecord(r.label, catalogResources);
+                    return (
+                      <Badge
+                        key={r.id}
+                        variant="secondary"
+                        className="bg-green-100 text-green-800"
+                      >
+                        {cat?.name || r.label}
+                        {resourceQuantities[r.id]
+                          ? `: ${resourceQuantities[r.id]} ${(r as any).unit}`
+                          : ""}
+                      </Badge>
+                    );
+                  })}
                 {quantityResources
                   .filter((r) => selectedResources[r.id])
-                  .map((r) => (
-                    <Badge
-                      key={r.id}
-                      variant="secondary"
-                      className="bg-green-100 text-green-800"
-                    >
-                      {r.label}: {resourceQuantities[r.id] || "0"} {r.unit}
-                    </Badge>
-                  ))}
+                  .map((r) => {
+                    const cat = resolveResourceRecord(r.id, catalogResources) || resolveResourceRecord(r.label, catalogResources);
+                    return (
+                      <Badge
+                        key={r.id}
+                        variant="secondary"
+                        className="bg-green-100 text-green-800"
+                      >
+                        {cat?.name || r.label}: {resourceQuantities[r.id] || "0"} {r.unit}
+                      </Badge>
+                    );
+                  })}
                 {Object.keys(selectedResources)
                   .filter((k) => selectedResources[k] && k.startsWith("db:"))
                   .map((k) => {
@@ -277,26 +286,32 @@ export function Step5ReviewSubmit({
               <div className="flex flex-wrap gap-2">
                 {ictResources
                   .filter((r) => selectedICT[r.id])
-                  .map((r) => (
-                    <Badge
-                      key={r.id}
-                      variant="secondary"
-                      className="bg-blue-100 text-blue-800"
-                    >
-                      {r.label}
-                    </Badge>
-                  ))}
+                  .map((r) => {
+                    const cat = resolveResourceRecord(r.id, catalogResources) || resolveResourceRecord(r.label, catalogResources);
+                    return (
+                      <Badge
+                        key={r.id}
+                        variant="secondary"
+                        className="bg-blue-100 text-blue-800"
+                      >
+                        {cat?.name || r.label}
+                      </Badge>
+                    );
+                  })}
                 {ictQuantityResources
                   .filter((r) => selectedICT[r.id])
-                  .map((r) => (
-                    <Badge
-                      key={r.id}
-                      variant="secondary"
-                      className="bg-blue-100 text-blue-800"
-                    >
-                      {r.label}: {ictQuantities[r.id] || "0"} {r.unit}
-                    </Badge>
-                  ))}
+                  .map((r) => {
+                    const cat = resolveResourceRecord(r.id, catalogResources) || resolveResourceRecord(r.label, catalogResources);
+                    return (
+                      <Badge
+                        key={r.id}
+                        variant="secondary"
+                        className="bg-blue-100 text-blue-800"
+                      >
+                        {cat?.name || r.label}: {ictQuantities[r.id] || "0"} {r.unit}
+                      </Badge>
+                    );
+                  })}
                 {Object.keys(selectedICT)
                   .filter((k) => selectedICT[k] && k.startsWith("db:"))
                   .map((k) => {
@@ -323,12 +338,34 @@ export function Step5ReviewSubmit({
               </div>
             </div>
           )}
+          {Object.keys(selectedVenueAmenities).filter((k) => selectedVenueAmenities[k]).length > 0 && (
+            <div>
+              <p className="font-medium text-gray-700 mb-1">
+                Built-In Venue Amenities to Use:
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {Object.keys(selectedVenueAmenities)
+                  .filter((k) => selectedVenueAmenities[k])
+                  .map((amenity) => (
+                    <Badge
+                      key={amenity}
+                      variant="secondary"
+                      className="bg-emerald-100 text-emerald-800"
+                    >
+                      {amenity}
+                    </Badge>
+                  ))}
+              </div>
+            </div>
+          )}
           {Object.keys(selectedResources).filter((k) => selectedResources[k])
             .length === 0 &&
             Object.keys(selectedICT).filter((k) => selectedICT[k]).length ===
+              0 &&
+            Object.keys(selectedVenueAmenities).filter((k) => selectedVenueAmenities[k]).length ===
               0 && (
               <p className="text-gray-500 italic">
-                No resources or ICT selected
+                No resources, venue amenities, or ICT selected
               </p>
             )}
         </div>

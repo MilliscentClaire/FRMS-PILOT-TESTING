@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import { fetchWithAuth } from "../../lib/apiClient";
 
-import { Plus, Trash2, Search, ChevronDown, AlertTriangle } from "lucide-react";
+import { Plus, Trash2, Search, ChevronDown, AlertTriangle, Check } from "lucide-react";
+import { ACCREDITED_ORGANIZATIONS } from "../../lib/accreditedOrgs";
 import { Label } from "../ui/label";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
@@ -177,6 +178,8 @@ export function Step1ActivityDetails({
     [],
   );
   const [isOtherDeptOrg, setIsOtherDeptOrg] = useState(false);
+  const [deptOrgOpen, setDeptOrgOpen] = useState(false);
+  const [deptOrgSearch, setDeptOrgSearch] = useState("");
 
   // Adviser searchable dropdown state
   const [facultyList, setFacultyList] = useState<
@@ -1028,82 +1031,227 @@ export function Step1ActivityDetails({
             </Label>
           </div>
 
-          {isOtherDeptOrg && (
-            <div className="space-y-2 pt-2 border-t border-gray-100">
-              <Label htmlFor="requestingDept">
-                Requesting Department / Organization{" "}
-                <span className="text-red-600">*</span>
-              </Label>
-              <Select value={requestingDept} onValueChange={setRequestingDept}>
-                <SelectTrigger id="requestingDept">
-                  <SelectValue placeholder="Select department or organization" />
-                </SelectTrigger>
-                <SelectContent>
-                  {/* Academic Departments */}
-                  <SelectItem value="Elementary">Elementary</SelectItem>
-                  <SelectItem value="Junior High School">
-                    Junior High School
-                  </SelectItem>
-                  <SelectItem value="Senior High School">
-                    Senior High School
-                  </SelectItem>
-                  <SelectItem value="School of Computer and Information Sciences (SCIS)">
-                    School of Computer and Information Sciences (SCIS)
-                  </SelectItem>
-                  <SelectItem value="School of Law">School of Law</SelectItem>
-                  <SelectItem value="School of Social and Natural Sciences (SSNS)">
-                    School of Social and Natural Sciences (SSNS)
-                  </SelectItem>
-                  <SelectItem value="School of Business and Accountancy (SBA)">
-                    School of Business and Accountancy (SBA)
-                  </SelectItem>
-                  <SelectItem value="School of Teacher Education (STED)">
-                    School of Teacher Education (STED)
-                  </SelectItem>
-                  <SelectItem value="School of Nursing and Allied Health Sciences (SNAHS)">
-                    School of Nursing and Allied Health Sciences (SNAHS)
-                  </SelectItem>
-                  <SelectItem value="College of Criminal Justice Education (CCJE)">
-                    College of Criminal Justice Education (CCJE)
-                  </SelectItem>
-                  <SelectItem value="College of Engineering and Architecture (CEA)">
-                    College of Engineering and Architecture (CEA)
-                  </SelectItem>
+          {isOtherDeptOrg && (() => {
+            const academicDepartments = [
+              "Elementary",
+              "Junior High School",
+              "Senior High School",
+              "School of Computer and Information Sciences (SCIS)",
+              "School of Law",
+              "School of Social and Natural Sciences (SSNS)",
+              "School of Business and Accountancy (SBA)",
+              "School of Teacher Education (STED)",
+              "School of Nursing and Allied Health Sciences (SNAHS)",
+              "College of Criminal Justice Education (CCJE)",
+              "College of Engineering and Architecture (CEA)",
+            ];
+            const query = deptOrgSearch.trim().toLowerCase();
+            const matchesQuery = (text: string, extra?: string) =>
+              !query ||
+              text.toLowerCase().includes(query) ||
+              (extra ? extra.toLowerCase().includes(query) : false);
 
-                  {/* User's Organizations */}
-                  {orgsList.length > 0 && (
-                    <div className="px-2 py-1.5 text-xs font-semibold text-gray-500 uppercase">
-                      My Organizations
+            const filteredDepts = academicDepartments.filter((d) => matchesQuery(d));
+            const myOrgNames = new Set(orgsList.map((o) => o.name.trim().toLowerCase()));
+            const filteredMyOrgs = orgsList.filter((o) => matchesQuery(o.name));
+            const filteredUniversityOrgs = ACCREDITED_ORGANIZATIONS.filter(
+              (o) =>
+                !myOrgNames.has(o.name.trim().toLowerCase()) &&
+                matchesQuery(o.name, `${o.department} ${o.category}`),
+            );
+            const otherOptions = ["External Organization", "Others"].filter((o) =>
+              matchesQuery(o),
+            );
+            const hasAnyMatch =
+              filteredDepts.length > 0 ||
+              filteredMyOrgs.length > 0 ||
+              filteredUniversityOrgs.length > 0 ||
+              otherOptions.length > 0;
+
+            const handleSelectDeptOrOrg = (value: string) => {
+              setRequestingDept(value);
+              const matchedAccredited = ACCREDITED_ORGANIZATIONS.find(
+                (o) => o.name.trim().toLowerCase() === value.trim().toLowerCase(),
+              );
+              if (matchedAccredited) {
+                setAdviserName?.(matchedAccredited.adviserName);
+                setAdviserEmail?.(matchedAccredited.adviserEmail);
+              }
+              setDeptOrgOpen(false);
+              setDeptOrgSearch("");
+            };
+
+            return (
+              <div className="space-y-2 pt-2 border-t border-gray-100">
+                <Label htmlFor="requestingDept">
+                  Requesting Department / Organization{" "}
+                  <span className="text-red-600">*</span>
+                </Label>
+                <Popover open={deptOrgOpen} onOpenChange={setDeptOrgOpen}>
+                  <PopoverTrigger asChild>
+                    <Button
+                      id="requestingDept"
+                      type="button"
+                      variant="outline"
+                      role="combobox"
+                      aria-expanded={deptOrgOpen}
+                      className="w-full justify-between font-normal h-10 px-3 text-left"
+                    >
+                      <span className={requestingDept ? "truncate text-gray-900" : "truncate text-gray-500"}>
+                        {requestingDept || "Select department or organization"}
+                      </span>
+                      <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    className="w-[var(--radix-popover-trigger-width)] min-w-[280px] p-0"
+                    align="start"
+                  >
+                    <div className="flex items-center border-b px-3 py-2 bg-white sticky top-0 z-10">
+                      <Search className="h-4 w-4 text-gray-400 mr-2 shrink-0" />
+                      <input
+                        type="text"
+                        value={deptOrgSearch}
+                        onChange={(e) => setDeptOrgSearch(e.target.value)}
+                        placeholder="Search department or organization..."
+                        className="w-full text-sm bg-transparent outline-none placeholder:text-gray-400"
+                        autoFocus
+                      />
+                      {deptOrgSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setDeptOrgSearch("")}
+                          className="text-xs text-gray-400 hover:text-gray-600 ml-1"
+                        >
+                          Clear
+                        </button>
+                      )}
                     </div>
+                    <div className="max-h-72 overflow-y-auto p-1">
+                      {!hasAnyMatch && (
+                        <div className="py-6 text-center text-xs text-gray-500">
+                          No matching department or organization found.
+                        </div>
+                      )}
+
+                      {filteredDepts.length > 0 && (
+                        <div>
+                          <div className="px-2 py-1.5 text-[11px] font-semibold text-gray-500 uppercase">
+                            Academic Departments
+                          </div>
+                          {filteredDepts.map((dept) => {
+                            const selected = requestingDept === dept;
+                            return (
+                              <button
+                                key={dept}
+                                type="button"
+                                onClick={() => handleSelectDeptOrOrg(dept)}
+                                className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 text-left text-sm rounded-sm hover:bg-gray-100 ${
+                                  selected ? "bg-rose-50 text-[#C41E3A] font-medium" : "text-gray-800"
+                                }`}
+                              >
+                                <span className="truncate">{dept}</span>
+                                {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {filteredMyOrgs.length > 0 && (
+                        <div className="mt-1 pt-1 border-t border-gray-100">
+                          <div className="px-2 py-1.5 text-[11px] font-semibold text-gray-500 uppercase">
+                            My Organizations
+                          </div>
+                          {filteredMyOrgs.map((org) => {
+                            const selected = requestingDept === org.name;
+                            return (
+                              <button
+                                key={`my-${org.name}`}
+                                type="button"
+                                onClick={() => handleSelectDeptOrOrg(org.name)}
+                                className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 text-left text-sm rounded-sm hover:bg-gray-100 ${
+                                  selected ? "bg-rose-50 text-[#C41E3A] font-medium" : "text-gray-800"
+                                }`}
+                              >
+                                <span className="truncate">{org.name}</span>
+                                {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {filteredUniversityOrgs.length > 0 && (
+                        <div className="mt-1 pt-1 border-t border-gray-100">
+                          <div className="px-2 py-1.5 text-[11px] font-semibold text-gray-500 uppercase">
+                            University Organizations ({filteredUniversityOrgs.length})
+                          </div>
+                          {filteredUniversityOrgs.map((org) => {
+                            const selected = requestingDept === org.name;
+                            const isUniWide = org.department.toLowerCase().includes("student affairs");
+                            return (
+                              <button
+                                key={`uni-${org.name}`}
+                                type="button"
+                                onClick={() => handleSelectDeptOrOrg(org.name)}
+                                className={`w-full flex items-start justify-between gap-2 px-2 py-1.5 text-left text-sm rounded-sm hover:bg-gray-100 ${
+                                  selected ? "bg-rose-50 text-[#C41E3A] font-medium" : "text-gray-800"
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <div className="truncate">{org.name}</div>
+                                  <div className="text-[11px] text-gray-500 truncate">
+                                    {isUniWide ? "University-wide (OSA)" : org.department} • {org.category}
+                                  </div>
+                                </div>
+                                {selected && <Check className="h-3.5 w-3.5 shrink-0 mt-0.5" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {otherOptions.length > 0 && (
+                        <div className="mt-1 pt-1 border-t border-gray-100">
+                          <div className="px-2 py-1.5 text-[11px] font-semibold text-gray-500 uppercase">
+                            Other
+                          </div>
+                          {otherOptions.map((opt) => {
+                            const selected = requestingDept === opt;
+                            return (
+                              <button
+                                key={opt}
+                                type="button"
+                                onClick={() => handleSelectDeptOrOrg(opt)}
+                                className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 text-left text-sm rounded-sm hover:bg-gray-100 ${
+                                  selected ? "bg-rose-50 text-[#C41E3A] font-medium" : "text-gray-800"
+                                }`}
+                              >
+                                <span>{opt}</span>
+                                {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </PopoverContent>
+                </Popover>
+
+                {(requestingDept === "Others" ||
+                  requestingDept === "External Organization") && (
+                    <Input
+                      id="customOrganization"
+                      value={customOrganization}
+                      onChange={(e) => setCustomOrganization(e.target.value)}
+                      placeholder="Specify the organization name (e.g. Glee Club)"
+                      className="mt-2"
+                    />
                   )}
-                  {orgsList.map((org) => (
-                    <SelectItem key={org.name} value={org.name}>
-                      {org.name}
-                    </SelectItem>
-                  ))}
-
-                  <div className="px-2 py-1.5 text-xs font-semibold text-gray-500 uppercase mt-2">
-                    Other
-                  </div>
-                  <SelectItem value="External Organization">
-                    External Organization
-                  </SelectItem>
-                  <SelectItem value="Others">Others</SelectItem>
-                </SelectContent>
-              </Select>
-
-              {(requestingDept === "Others" ||
-                requestingDept === "External Organization") && (
-                  <Input
-                    id="customOrganization"
-                    value={customOrganization}
-                    onChange={(e) => setCustomOrganization(e.target.value)}
-                    placeholder="Specify the organization name (e.g. Glee Club)"
-                    className="mt-2"
-                  />
-                )}
-            </div>
-          )}
+              </div>
+            );
+          })()}
         </div>
 
         <div className="space-y-2">

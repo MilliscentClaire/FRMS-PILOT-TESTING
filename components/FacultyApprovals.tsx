@@ -747,6 +747,26 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
             </div>
           )}
 
+          {Array.isArray(request.requestedAmenities) && request.requestedAmenities.length > 0 && (
+            <div>
+              <span className="text-sm text-gray-600 flex items-center gap-1">
+                <Wrench className="w-3 h-3 text-emerald-600" />
+                Built-In Venue Amenities Requested:
+              </span>
+              <div className="flex flex-wrap gap-1.5 mt-1">
+                {request.requestedAmenities.map((amenity: string, idx: number) => (
+                  <Badge
+                    key={`${request.id}-amenity-${idx}`}
+                    variant="outline"
+                    className="text-xs bg-emerald-50 text-emerald-800 border-emerald-200"
+                  >
+                    {amenity}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+          )}
+
           {((Array.isArray(request.resourceRequests) && request.resourceRequests.length > 0) ||
             parseArrayField(request.equipmentNeeded).length > 0) && (
               <div>

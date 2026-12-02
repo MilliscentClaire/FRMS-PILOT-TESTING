@@ -19,6 +19,12 @@ import { cancelReservation } from '../lib/cancellationUtils.js';
 import { registerCollaborationRoutes } from './features/collaboration.js';
 import { registerRosterRoutes } from './features/roster.js';
 import { getUnlockableStages, isWorkflowComplete, getInitialStageStatus } from '../lib/workflowRules.js';
+import { resolveSponsorRouting } from '../lib/sponsorRoutingUtils.js';
+import {
+  canPerformVipOverride,
+  findAllBookingConflicts,
+  preemptConflictingReservations,
+} from '../lib/vipOverrideUtils.js';
 import {
   authenticatePasswordUser,
   ensureDemoGuestAccounts,
@@ -939,7 +945,30 @@ app.get('/api/bookings', async (req, res) => {
       },
       orderBy: { createdAt: 'desc' },
     });
-    res.json(reservations);
+
+    const amenityNotes = await prisma.reservationNote.findMany({
+      where: { kind: 'venue-amenities' },
+      orderBy: { createdAt: 'desc' },
+    });
+    const amenitiesByResId = new Map();
+    for (const note of amenityNotes) {
+      if (amenitiesByResId.has(note.reservationId)) continue;
+      try {
+        const parsed = JSON.parse(note.message);
+        if (Array.isArray(parsed)) {
+          amenitiesByResId.set(note.reservationId, parsed);
+        }
+      } catch {
+        // Ignore malformed legacy entries
+      }
+    }
+
+    res.json(
+      reservations.map((r) => ({
+        ...r,
+        requestedAmenities: amenitiesByResId.get(r.id) || [],
+      }))
+    );
   } catch (error) {
     console.error('GET /api/bookings error:', error);
     res.status(500).json({ error: 'Failed to fetch bookings' });
@@ -1020,12 +1049,15 @@ app.post('/api/bookings', async (req, res) => {
       return res.status(404).json({ error: `User "${userEmail}" not found` });
     }
 
-    // Prevent double-booking against already approved/confirmed reservations
+    // Prevent double-booking against already approved/confirmed reservations,
+    // UNLESS an authorized VPAA / GBMO admin invokes a documented VIP override preemption.
+    const vipOverrideConflict = Boolean(req.body.vipOverrideConflict);
+    const vipOverrideReason = String(req.body.vipOverrideReason || rawSpecialConsideration || '').trim();
     const approvedReservations = await prisma.reservation.findMany({
       where: { status: { in: ['approved', 'confirmed'] } },
-      include: { facility: true },
+      include: { facility: true, user: true },
     });
-    const bookingConflict = findBookingConflict(
+    const conflictingEntries = findAllBookingConflicts(
       {
         facilityName: facilityName || facility.name,
         timeStart,
@@ -1033,13 +1065,37 @@ app.post('/api/bookings', async (req, res) => {
         dates: dates || null,
         dateTimes: dateTimes || null,
       },
-      approvedReservations
+      approvedReservations,
+      findBookingConflict
     );
+    const bookingConflict = conflictingEntries[0]?.conflict || null;
     if (bookingConflict) {
-      return res.status(409).json({
-        error: formatConflictMessage(bookingConflict),
-        conflict: bookingConflict,
-      });
+      if (!vipOverrideConflict) {
+        return res.status(409).json({
+          error: formatConflictMessage(bookingConflict),
+          conflict: bookingConflict,
+          canOverride: canPerformVipOverride(user),
+          conflictingEvents: conflictingEntries.map((e) => ({
+            id: e.reservation.id,
+            purpose: e.reservation.purpose,
+            facilityName: e.conflict.facilityName,
+            requesterName: e.reservation.user?.name || null,
+            dateLabel: e.conflict.dateLabel,
+            existingStart: e.conflict.existingStart,
+            existingEnd: e.conflict.existingEnd,
+          })),
+        });
+      }
+      if (!canPerformVipOverride(user)) {
+        return res.status(403).json({
+          error: 'Only VPAA, GBMO Superintendent, or Global Admin can override and displace an already-approved reservation.',
+        });
+      }
+      if (!isVipException || vipOverrideReason.length < 10) {
+        return res.status(400).json({
+          error: 'A documented VIP / Higher Authority exception and an override justification (at least 10 characters) are required to displace an approved booking.',
+        });
+      }
     }
 
     // Build resource requests list and validate live schedule availability
@@ -1056,6 +1112,10 @@ app.post('/api/bookings', async (req, res) => {
 
     const resourceValidation = await validateResourceAvailability(prisma, {
       requestedItems: resolvedResources.items,
+      excludeReservationId:
+        vipOverrideConflict && conflictingEntries.length === 1
+          ? conflictingEntries[0].reservation.id
+          : undefined,
       schedule: {
         dates: req.body.dates,
         dateTimes: req.body.dateTimes,
@@ -1075,12 +1135,17 @@ app.post('/api/bookings', async (req, res) => {
       });
     }
 
-    // Build workflow stages data
-    const rawStages = (workflowStages || []).map((stage) => ({
-      stageOrder: stage.stageOrder,
-      stageName: stage.stageName,
-      roleType: stage.roleType,
-    }));
+    // Resolve sponsoring department / university-wide org routing
+    const sponsorRouting = resolveSponsorRouting(req.body.requestingOrg, user.department);
+
+    // Build workflow stages data (strip college Dean stage for university-wide orgs)
+    const rawStages = (workflowStages || [])
+      .filter((stage) => !(sponsorRouting.shouldSkipDeanStage && stage.roleType === 'initial-faculty'))
+      .map((stage, idx) => ({
+        stageOrder: idx + 1,
+        stageName: stage.stageName,
+        roleType: stage.roleType,
+      }));
     // Initial status comes from the shared routing rules: simultaneous initial approvers (and the
     // Accountant invoice) start pending; GBMO, client receipt, cross-reference and VPAA stay locked.
     const stagesData = rawStages.map((stage) => ({
@@ -1142,7 +1207,7 @@ app.post('/api/bookings', async (req, res) => {
     });
 
     // Create the reservation
-    const requesterDept = user.department || req.body.requestingOrg || null;
+    const requesterDept = sponsorRouting.shouldSkipDeanStage ? null : sponsorRouting.targetDepartment;
     const formattedSpecialConsideration = isVipException
       ? `[VIP / IMMEDIATE EVENT EXCEPTION — ${vipAuthority}] ${rawSpecialConsideration}`.trim()
       : rawSpecialConsideration || null;
@@ -1180,6 +1245,28 @@ app.post('/api/bookings', async (req, res) => {
         resourceRequests: { include: { resource: true } },
       },
     });
+
+    const requestedVenueAmenities = Array.isArray(req.body.requestedVenueAmenities)
+      ? Array.from(
+          new Set(
+            req.body.requestedVenueAmenities
+              .map((a) => String(a || '').trim())
+              .filter(Boolean)
+          )
+        )
+      : [];
+    if (requestedVenueAmenities.length > 0) {
+      await prisma.reservationNote.create({
+        data: {
+          reservationId: reservation.id,
+          kind: 'venue-amenities',
+          authorEmail: user.email,
+          authorName: user.name,
+          authorRole: user.role,
+          message: JSON.stringify(requestedVenueAmenities),
+        },
+      });
+    }
 
     await logActivity(prisma, {
       action: isVipException ? 'VIP_EXCEPTION_BOOKING' : 'BOOKING_CREATED',
@@ -1338,7 +1425,26 @@ app.post('/api/bookings', async (req, res) => {
       }
     }
 
-    res.status(201).json(reservation);
+    // Execute controlled VIP preemption if an authorized admin confirmed overriding conflicting approved event(s)
+    let preemptedEvents = [];
+    if (vipOverrideConflict && conflictingEntries.length > 0) {
+      const preemptResult = await preemptConflictingReservations({
+        prisma,
+        actorUser: user,
+        conflictingEntries,
+        vipEventPurpose: reservation.purpose,
+        vipAuthority,
+        overrideReason: vipOverrideReason,
+        newReservationId: reservation.id,
+        findBookingConflict,
+      });
+      preemptedEvents = preemptResult.displaced || [];
+    }
+
+    res.status(201).json({
+      ...reservation,
+      ...(preemptedEvents.length > 0 ? { preemptedEvents } : {}),
+    });
   } catch (error) {
     console.error('POST /api/bookings error:', error);
     res.status(500).json({ error: 'Failed to create booking', details: String(error) });
@@ -1539,7 +1645,8 @@ app.post('/api/approve', async (req, res) => {
 
     const reservation = stage.reservation;
     const allStages = reservation.workflowStages;
-    const requesterDept = reservation.user?.department || reservation.requestingOrg || '';
+    const sponsorRouting = resolveSponsorRouting(reservation.requestingOrg, reservation.user?.department);
+    const requesterDept = sponsorRouting.shouldSkipDeanStage ? '' : (sponsorRouting.targetDepartment || '');
 
     // Enforce same-department scoping for Dean / Department Head (initial-faculty) stage
     const stageNameLower = (stage.stageName || '').toLowerCase();

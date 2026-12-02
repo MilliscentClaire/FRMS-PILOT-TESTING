@@ -65,8 +65,8 @@ export const guestActivityTypes = [
 export const physicalResources = [
   { id: 'philippineFlag',   label: 'Philippine Flag',             unit: 'pcs'   },
   { id: 'uncFlag',          label: 'UNC Flag',                    unit: 'pcs'   },
-  { id: 'aeratron',         label: 'Aeratron Fan',                unit: 'units' },
-  { id: 'rostrum',          label: 'Rostrum [RP]',                unit: 'pcs'   },
+  { id: 'aeratron',         label: 'Aeratron',                    unit: 'units' },
+  { id: 'rostrum',          label: 'Rostrum',                     unit: 'pcs'   },
   { id: 'redCarpet',        label: 'Red Carpet',                  unit: 'pcs'   },
   { id: 'standbyGenerator', label: 'Standby Generator',           unit: 'units' },
 ];
@@ -74,11 +74,11 @@ export const physicalResources = [
 // Quantity-based items (checkbox + number input)
 export const quantityResources = [
   { id: 'aircon',         label: 'Air Conditioner',               unit: 'units' },
-  { id: 'airCooler',      label: 'Cooler [CF]',                   unit: 'units' },
+  { id: 'airCooler',      label: 'Air Cooler',                    unit: 'units' },
   { id: 'makoFan',        label: 'Mako Fan',                      unit: 'units' },
-  { id: 'displayBoards',  label: 'Display Board for Tarp [DB]',   unit: 'pcs'   },
+  { id: 'displayBoards',  label: 'Display Boards',                unit: 'pcs'   },
   { id: 'displayPanel',   label: 'Display Panel [DP]',            unit: 'pcs'   },
-  { id: 'pavilionTable',  label: 'Pavilion Table [PT]',           unit: 'pcs'   },
+  { id: 'pavilionTable',  label: 'Pavilion Table',                unit: 'pcs'   },
   { id: 'monoblocChairs', label: 'Monobloc Chairs',               unit: 'pcs'   },
   { id: 'longTable',      label: 'Long Table',                    unit: 'pcs'   },
 ];
@@ -94,10 +94,10 @@ export const ictResources = [
 
 // Quantity-based items
 export const ictQuantityResources = [
-  { id: 'microphone',       label: 'Microphones',        unit: 'units' },
-  { id: 'computer',         label: 'Computer(s)',         unit: 'units' },
-  { id: 'printer',          label: 'Printer(s)',          unit: 'units' },
-  { id: 'projectionScreen', label: 'Projection Screen',   unit: 'units' },
+  { id: 'microphone',       label: 'Microphone (Wireless)', unit: 'units' },
+  { id: 'computer',         label: 'Computer',              unit: 'units' },
+  { id: 'printer',          label: 'Printer',               unit: 'units' },
+  { id: 'projectionScreen', label: 'Projection Screen',     unit: 'units' },
 ];
 
 // ── V: Personnel Services (from GBM Sheet UNC-FM-GB-25/26) ──────────────────

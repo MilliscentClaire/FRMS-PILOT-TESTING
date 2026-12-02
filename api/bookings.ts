@@ -2,7 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { PrismaClient } from '@prisma/client';
 import { verifyToken } from '../lib/auth.js';
 import { createBookingSchema } from '../lib/schemas.js';
-import { isSameDepartment } from '../lib/departmentUtils.js';
+import { isSameDepartment, resolveSponsorRouting } from '../lib/departmentUtils.js';
 import { findBookingConflict, formatConflictMessage } from '../lib/conflictUtils.js';
 import { expireOverduePendingReservations } from '../lib/expirationUtils.js';
 import { cancelReservation } from '../lib/cancellationUtils.js';
@@ -132,14 +132,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         status: stage.status || 'waiting'
       }));
 
+      const sponsorRouting = resolveSponsorRouting((parsed.data as any).requestingOrg, user.department);
+
       // ENFORCE 5-STAGE WORKFLOW ON BACKEND (same for all non-guest users)
-      // Stage 1: Safety Officer → Stage 2: Dean/Dept Head → Stage 3: Venue Coordinator
+      // Stage 1: Safety Officer → Stage 2: Dean/Dept Head (skipped for university-wide orgs) → Stage 3: Venue Coordinator
       // Stage 4: GBMO + Sports Development Office co-approval for Sports Palace only
       // Stage 5: VP for Administration & Auxiliary Services
       if (user.role !== 'guest' && activityType !== 'guest') {
         stagesData = [
           { stageOrder: 1, stageName: 'Safety Officer (Safety Compliance)', roleType: 'safety-officer', status: 'pending' },
-          { stageOrder: 2, stageName: 'Dean / Department Head', roleType: 'initial-faculty', status: 'pending' },
+          ...(sponsorRouting.shouldSkipDeanStage
+            ? []
+            : [{ stageOrder: 2, stageName: 'Dean / Department Head', roleType: 'initial-faculty', status: 'pending' }]),
           { stageOrder: 3, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'pending' },
           {
             stageOrder: 4,
@@ -166,11 +170,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ];
       }
 
-      // STUDENT FUNDRAISING WORKFLOW: 6 stages — keeps Dean, adds CFO before VP
+      // STUDENT FUNDRAISING WORKFLOW: 6 stages — keeps Dean (unless university-wide org), adds CFO before VP
       if (user.role !== 'guest' && activityType !== 'guest' && (req.body as any).isFundraising === true) {
         stagesData = [
           { stageOrder: 1, stageName: 'Safety Officer (Safety Compliance)', roleType: 'safety-officer', status: 'pending' },
-          { stageOrder: 2, stageName: 'Dean / Department Head', roleType: 'initial-faculty', status: 'pending' },
+          ...(sponsorRouting.shouldSkipDeanStage
+            ? []
+            : [{ stageOrder: 2, stageName: 'Dean / Department Head', roleType: 'initial-faculty', status: 'pending' }]),
           { stageOrder: 3, stageName: 'Venue Coordinator (GBMO Staff)', roleType: 'venue-coordinator', status: 'pending' },
           { stageOrder: 4, stageName: 'Grounds and Buildings Superintendent', roleType: 'final-admin', status: 'pending' },
           { stageOrder: 5, stageName: 'Chief Financial Officer (Payment Verification)', roleType: 'accountant', status: 'waiting' },
@@ -225,7 +231,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         status: s.status,
       }));
 
-      const requesterDept = user.department || (parsed.data as any).requestingOrg || null;
+      const requesterDept = sponsorRouting.shouldSkipDeanStage ? null : sponsorRouting.targetDepartment;
       const reservation = await prisma.reservation.create({
         data: {
           purpose,

@@ -82,7 +82,10 @@ export function registerCollaborationRoutes(app, deps) {
       const { reservationId } = req.query;
       if (!reservationId) return res.status(400).json({ error: 'reservationId required' });
       const notes = await prisma.reservationNote.findMany({
-        where: { reservationId: String(reservationId) },
+        where: {
+          reservationId: String(reservationId),
+          kind: { not: 'venue-amenities' },
+        },
         orderBy: { createdAt: 'desc' },
       });
       res.json(notes);

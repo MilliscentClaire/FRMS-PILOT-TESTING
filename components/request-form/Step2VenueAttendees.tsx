@@ -9,6 +9,7 @@ import { Badge } from '../ui/badge';
 import { Plus, Trash2, AlertTriangle, ChevronDown, Check, Search, Sparkles, Calendar as CalendarIcon, Building2 } from 'lucide-react';
 import { venueCategories, VENUE_MAX_PAX, CLASSROOM_BUILDINGS, CLASSROOM_ROOMS } from './constants';
 import { formatConflictMessage, type ConflictDetail } from '../../lib/conflictUtils';
+import { parseFacilityAmenities } from '../../lib/amenityUtils';
 
 interface ClassroomEntry { id: string; building: string; room: string; }
 
@@ -64,6 +65,13 @@ interface Step2Props {
   timeEnd?: string;
   facilityName?: string;
   onApplySuggestedDates?: (isoDates: string[]) => void;
+  canVipOverride?: boolean;
+  isVipException?: boolean;
+  vipAuthority?: string;
+  vipOverrideConflict?: boolean;
+  setVipOverrideConflict?: (val: boolean) => void;
+  vipOverrideReason?: string;
+  setVipOverrideReason?: (val: string) => void;
 }
 
 // ── Searchable Dropdown (Combobox) ──────────────────────────────────────────
@@ -178,6 +186,13 @@ export function Step2VenueAttendees({
   timeEnd = '',
   facilityName = '',
   onApplySuggestedDates,
+  canVipOverride = false,
+  isVipException = false,
+  vipAuthority = '',
+  vipOverrideConflict = false,
+  setVipOverrideConflict,
+  vipOverrideReason = '',
+  setVipOverrideReason,
 }: Step2Props) {
 
   const cat = venueCategories.find(c => c.value === venueCategory);
@@ -435,18 +450,41 @@ export function Step2VenueAttendees({
                     {facilities.find(f => f.name === selectedVenue)?.description}
                   </p>
                 )}
-                {facilities.find(f => f.name === selectedVenue)?.amenities && (
-                  <div>
-                    <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider block mb-1">Available Amenities</span>
-                    <div className="flex flex-wrap gap-1">
-                      {facilities.find(f => f.name === selectedVenue)?.amenities?.split(',').map((amenity, i) => (
-                        <Badge key={i} variant="secondary" className="font-normal text-xs bg-gray-100 text-gray-700">
-                          {amenity.trim()}
-                        </Badge>
-                      ))}
+                {(() => {
+                  const parsedAmenities = parseFacilityAmenities(
+                    facilities.find(f => f.name === selectedVenue)?.amenities,
+                  );
+                  if (parsedAmenities.length === 0) return null;
+                  const unavailableList = parsedAmenities.filter(a => !a.available);
+                  return (
+                    <div className="space-y-1.5">
+                      <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider block">
+                        Available Amenities
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {parsedAmenities.map((amenity, i) => (
+                          <Badge
+                            key={`${amenity.name}-${i}`}
+                            variant="secondary"
+                            className={`font-normal text-xs ${
+                              amenity.available
+                                ? 'bg-gray-100 text-gray-700'
+                                : 'bg-amber-50 text-amber-800 border border-amber-300 line-through'
+                            }`}
+                          >
+                            {amenity.available ? amenity.name : `${amenity.name} (Unavailable)`}
+                          </Badge>
+                        ))}
+                      </div>
+                      {unavailableList.length > 0 && (
+                        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5">
+                          <strong>Notice:</strong> Currently unavailable in this venue:{' '}
+                          {unavailableList.map(a => a.name).join(', ')}. You may request portable equipment in Step 3 if needed.
+                        </p>
+                      )}
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
                 {facilities.find(f => f.name === selectedVenue)?.socialMediaUrl && (
                   <div className="mt-3 pt-2 border-t border-gray-100">
                     <a
@@ -618,8 +656,65 @@ export function Step2VenueAttendees({
             <div>
               <p className="font-semibold text-red-900">Venue Unavailable (Schedule Conflict)</p>
               <p className="mt-0.5">{formatConflictMessage(conflict)}</p>
+              {canVipOverride && !isVipException && (
+                <p className="mt-1.5 text-xs text-red-700 font-medium">
+                  VPAA / GBMO Authority: Enable the VIP / Higher Authority Immediate Event Exception in Step 1 if you need to override and displace this approved booking.
+                </p>
+              )}
             </div>
           </div>
+
+          {canVipOverride && isVipException && setVipOverrideConflict && setVipOverrideReason && (
+            <div className="p-4 bg-rose-50/90 border border-rose-300 rounded-lg space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <p className="text-sm font-semibold text-[#C41E3A]">
+                  VIP / Higher Authority Conflict Override
+                </p>
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-100 text-[#C41E3A] border border-rose-200">
+                  {vipAuthority || 'VPAA / GBMO Authority'}
+                </span>
+              </div>
+              <div className="text-xs text-gray-700 bg-white/80 border border-rose-200/80 rounded-md p-2.5 space-y-0.5">
+                <p>
+                  <span className="font-semibold text-gray-900">Conflicting Approved Event:</span>{' '}
+                  {conflict.purpose || 'Approved Reservation'}
+                </p>
+                <p>
+                  <span className="font-semibold text-gray-900">Schedule:</span>{' '}
+                  {conflict.facilityName} · {conflict.dateLabel} ({conflict.existingStart} – {conflict.existingEnd})
+                </p>
+              </div>
+              <label className="flex items-start gap-2.5 text-xs text-gray-900 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={vipOverrideConflict}
+                  onChange={(e) => setVipOverrideConflict(e.target.checked)}
+                  className="mt-0.5 rounded border-rose-300 text-[#C41E3A]"
+                />
+                <span>
+                  <span className="font-semibold text-[#C41E3A]">
+                    Override &amp; Displace Conflicting Approved Event
+                  </span>{' '}
+                  — Cancels the conflicting reservation, releases its venue and equipment, notifies the requester with suggested alternative venues/dates, and records this action in the Audit Log.
+                </span>
+              </label>
+              {vipOverrideConflict && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="vipOverrideReason" className="text-xs font-semibold text-gray-800">
+                    Override Justification / Directive Reason <span className="text-red-600">*</span>
+                  </Label>
+                  <textarea
+                    id="vipOverrideReason"
+                    rows={2}
+                    value={vipOverrideReason}
+                    onChange={(e) => setVipOverrideReason(e.target.value)}
+                    placeholder="Provide the official reason why this approved booking must be displaced for the VIP event (min. 10 characters)..."
+                    className="w-full rounded-md border border-rose-300 bg-white px-3 py-2 text-xs text-gray-900 shadow-2xs focus:outline-none focus:ring-1 focus:ring-[#C41E3A]"
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Smart Suggestions (Available Alternatives) */}
           <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-lg space-y-4">

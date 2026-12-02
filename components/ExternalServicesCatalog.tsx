@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { fetchWithAuth } from "../lib/apiClient";
 import { estimateExternalCost, EXTERNAL_RATE_DISCLAIMER } from "../lib/paymentBillingUtils";
+import { formatAmenitiesSummary, parseFacilityAmenities } from "../lib/amenityUtils";
 import { PageHeader } from "./PageHeader";
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
@@ -140,7 +141,7 @@ export function ExternalServicesCatalog({ currentUser }: { currentUser: User }) 
         !q ||
         f.name.toLowerCase().includes(q) ||
         (f.type || "").toLowerCase().includes(q) ||
-        (f.amenities || "").toLowerCase().includes(q)
+        formatAmenitiesSummary(f.amenities).toLowerCase().includes(q)
     );
   }, [facilities, search]);
 
@@ -278,11 +279,32 @@ export function ExternalServicesCatalog({ currentUser }: { currentUser: User }) 
                     </CardHeader>
                     <CardContent className="space-y-2 text-xs text-gray-600">
                       {f.description && <p className="line-clamp-2">{f.description}</p>}
-                      {f.amenities && (
-                        <p className="text-[11px] text-gray-500">
-                          <strong>Inclusions:</strong> {f.amenities}
-                        </p>
-                      )}
+                      {(() => {
+                        const parsedAmenities = parseFacilityAmenities(f.amenities);
+                        if (parsedAmenities.length === 0) return null;
+                        return (
+                          <div className="space-y-1">
+                            <span className="text-[11px] font-semibold text-gray-500 block">
+                              Inclusions:
+                            </span>
+                            <div className="flex flex-wrap gap-1">
+                              {parsedAmenities.map((a, idx) => (
+                                <Badge
+                                  key={`${a.name}-${idx}`}
+                                  variant="secondary"
+                                  className={`text-[10px] font-normal ${
+                                    a.available
+                                      ? "bg-gray-100 text-gray-700"
+                                      : "bg-amber-50 text-amber-800 border border-amber-300 line-through"
+                                  }`}
+                                >
+                                  {a.available ? a.name : `${a.name} (Unavailable)`}
+                                </Badge>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })()}
                       {f.socialMediaUrl && (
                         <a
                           href={f.socialMediaUrl}

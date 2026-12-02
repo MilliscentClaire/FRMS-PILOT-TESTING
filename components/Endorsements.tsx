@@ -93,15 +93,15 @@ export function Endorsements({ currentUser }: { currentUser: User }) {
       const payload =
         selectedUserId === 'custom'
           ? {
-              targetName: customName.trim(),
-              gmailAddress: gmailAddress.trim(),
-              durationHours: Number(durationHours) || 24,
-            }
+            targetName: customName.trim(),
+            gmailAddress: gmailAddress.trim(),
+            durationHours: Number(durationHours) || 24,
+          }
           : {
-              targetUserId: selectedUserId,
-              gmailAddress: gmailAddress.trim(),
-              durationHours: Number(durationHours) || 24,
-            };
+            targetUserId: selectedUserId,
+            gmailAddress: gmailAddress.trim(),
+            durationHours: Number(durationHours) || 24,
+          };
 
       const res = await fetchWithAuth('/api/endorsements', {
         method: 'POST',
@@ -173,7 +173,7 @@ export function Endorsements({ currentUser }: { currentUser: User }) {
         <div className="text-sm text-blue-900 space-y-1">
           <strong className="block mb-0.5">Strict 2nd-Level Admin / Faculty Endorsement (No Student Assistants):</strong>
           <p>
-            Due to equipment and facility accountability, Student Assistants (SAs) and student accounts cannot hold approval authority or endorsement codes. Delegation binds strictly to an authorized 2nd-level Faculty or Administrative Staff member (e.g., Noel Bañola for ICT Technical, Alan Catindig for Comp Labs, or your Department Head).
+            Due to equipment and facility accountability, Student Assistants (SAs) and student accounts cannot hold approval authority or endorsement codes. Delegation binds strictly to an authorized 2nd-level Faculty or Administrative Staff member.
           </p>
         </div>
       </div>

@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { PrismaClient } from '@prisma/client';
 import { verifyToken } from '../lib/auth.js';
-import { isSameDepartment } from '../lib/departmentUtils.js';
+import { isSameDepartment, resolveSponsorRouting } from '../lib/departmentUtils.js';
 import { findBookingConflict, formatConflictMessage } from '../lib/conflictUtils.js';
 import { expireOverduePendingReservations, isReservationExpired } from '../lib/expirationUtils.js';
 import {
@@ -67,7 +67,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const reservation = stage.reservation;
     const allStages = reservation.workflowStages;
-    const requesterDept = reservation.user?.department || reservation.requestingOrg || '';
+    const sponsorRouting = resolveSponsorRouting(reservation.requestingOrg, reservation.user?.department);
+    const requesterDept = sponsorRouting.shouldSkipDeanStage ? '' : (sponsorRouting.targetDepartment || '');
 
     // Enforce same-department scoping for Dean / Department Head (initial-faculty) stage
     const stageNameLower = (stage.stageName || '').toLowerCase();
