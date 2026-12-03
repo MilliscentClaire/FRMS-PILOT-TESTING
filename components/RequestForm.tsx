@@ -96,7 +96,7 @@ export function RequestForm({ currentUser }: RequestFormProps) {
       const scrollTop = target.scrollTop ?? window.scrollY;
       
       setIsScrolled(prev => {
-        if (!prev && scrollTop > 250) return true;
+        if (!prev && scrollTop > 180) return true;
         if (prev && scrollTop < 50) return false;
         return prev;
       });
@@ -793,9 +793,9 @@ export function RequestForm({ currentUser }: RequestFormProps) {
           year: 'numeric' 
         }),
         classNames: {
-          toast: 'bg-white border-green-200 !min-w-[400px] !p-5',
-          title: '!text-black !text-base',
-          description: '!text-black !text-sm',
+          toast: 'bg-white border-green-200 sm:!min-w-[380px] !p-3 sm:!p-5',
+          title: '!text-black !text-sm sm:!text-base',
+          description: '!text-black !text-xs sm:!text-sm',
           icon: 'text-green-600'
         }
       });
@@ -1417,9 +1417,9 @@ const confirmSubmit = async () => {
             ? 'Your request will be reviewed. Payment instructions will follow after approval.'
             : `Your request will go through ${approvalStages.length} approval stage(s).`,
         classNames: {
-          toast: 'bg-white border-green-200 !min-w-[400px] !p-5',
-          title: '!text-black !text-base',
-          description: '!text-black !text-sm',
+          toast: 'bg-white border-green-200 sm:!min-w-[380px] !p-3 sm:!p-5',
+          title: '!text-black !text-sm sm:!text-base',
+          description: '!text-black !text-xs sm:!text-sm',
           icon: 'text-green-600'
         }
       });
@@ -1448,16 +1448,16 @@ const confirmSubmit = async () => {
   return (
     <div className="max-w-6xl mx-auto pb-8 relative">
       {/* Header — full version (not sticky to prevent glitching) */}
-      <div className="bg-gray-50/95 backdrop-blur-md -mx-4 px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 border-b border-gray-200 shadow-sm pt-2 pb-2 sm:pt-4 sm:pb-6 mb-4 sm:mb-8 -mt-2 sm:-mt-6 lg:-mt-8">
+      <div className="bg-gray-50/95 backdrop-blur-md -mx-3 px-3 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 border-b border-gray-200 shadow-sm pt-3 pb-3 sm:pt-4 sm:pb-5 mb-3 sm:mb-6 -mt-3 sm:-mt-6 lg:-mt-8">
         <div className="max-w-5xl mx-auto">
           {/* Title + Guidelines */}
-          <div className="flex items-center justify-between mb-4 sm:mb-6">
+          <div className="flex items-center justify-between gap-2 mb-3 sm:mb-6">
             <PageHeader
               title="New Facility Request"
               subtitle="Submit a request to reserve a university facility"
               subtitleClassName="hidden sm:block"
             />
-            <Button onClick={() => setGuidelinesOpen(true)} variant="outline" className="text-[#C41E3A] border-[#C41E3A]/30 hover:bg-rose-50 hover:text-[#A01830] transition-colors rounded-full shadow-sm pr-3 sm:pr-5">
+            <Button onClick={() => setGuidelinesOpen(true)} variant="outline" className="text-[#C41E3A] border-[#C41E3A]/30 hover:bg-rose-50 hover:text-[#A01830] transition-colors rounded-full shadow-sm h-9 w-9 sm:w-auto p-0 sm:px-4 shrink-0" aria-label="View General Guidelines">
               <InfoIcon className="w-4 h-4 sm:mr-2" />
               <span className="hidden sm:inline">Guidelines</span>
             </Button>
@@ -1465,7 +1465,7 @@ const confirmSubmit = async () => {
 
 
           {/* Progress Stepper — uses extracted component, stable height to prevent flicker */}
-          <div className="py-2">
+          <div className="py-1 sm:py-2">
             <StepProgressBar
               steps={STEPS}
               currentStep={currentStep}
@@ -1476,19 +1476,67 @@ const confirmSubmit = async () => {
         </div>
       </div>
 
-      {/* Floating mini stepper — top-right small box, only when scrolled */}
+      {/* Mobile Scrolled Compact Bar — docked cleanly edge-to-edge under header (never overlaps form cards) */}
+      {isScrolled && (
+        <div className="md:hidden sticky -top-3 z-30 h-0 overflow-visible -mx-3">
+          <div className="bg-white/95 backdrop-blur-md border-b border-gray-200 shadow-sm px-3 py-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-5 h-5 rounded-full bg-[#C41E3A] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                {currentStep}
+              </span>
+              <span className="text-xs font-semibold text-gray-900 truncate">
+                {STEPS[currentStep - 1]?.name}
+              </span>
+              <span className="text-[10px] text-gray-500 shrink-0">({currentStep}/{STEPS.length})</span>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              {STEPS.map((step) => {
+                const canClick = currentStep > step.id || step.id <= highestReached + 1;
+                return (
+                  <button
+                    key={step.id}
+                    type="button"
+                    disabled={!canClick || step.id === currentStep}
+                    onClick={(e) => { e.stopPropagation(); canClick && goToStep(step.id); }}
+                    className={`w-5 h-5 rounded-full text-[9px] font-bold flex items-center justify-center border transition-colors ${
+                      currentStep > step.id ? 'bg-[#C41E3A] text-white border-[#C41E3A]' :
+                      currentStep === step.id ? 'bg-[#C41E3A] text-white border-[#C41E3A] ring-2 ring-[#C41E3A]/25' :
+                      canClick ? 'bg-white text-gray-600 border-gray-300' :
+                      'bg-white text-gray-300 border-gray-200'
+                    }`}
+                    aria-label={`Go to step ${step.id}: ${step.name}`}
+                  >
+                    {currentStep > step.id ? <Check className="w-2.5 h-2.5" /> : step.id}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setGuidelinesOpen(true); }}
+                className="ml-1 w-6 h-6 rounded-full flex items-center justify-center border border-[#C41E3A]/40 text-[#C41E3A] bg-white hover:bg-rose-50 transition-colors shrink-0"
+                title="Guidelines"
+                aria-label="Guidelines"
+              >
+                <InfoIcon className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Desktop Floating mini stepper — top-right small box, only when scrolled */}
       {isScrolled && (
         <div 
-          className="fixed top-20 right-4 sm:right-8 z-50 flex items-center gap-1.5 bg-white/95 backdrop-blur-sm border border-gray-200 shadow-md p-1.5 rounded-full hover:shadow-lg transition-shadow"
+          className="hidden md:flex fixed top-20 right-6 z-50 items-center gap-1.5 bg-white/95 backdrop-blur-sm border border-gray-200 shadow-md p-1.5 rounded-full hover:shadow-lg transition-shadow"
         >
           {/* separator line between circles */}
-          <div className="absolute left-3 right-[88px] sm:right-[100px] top-1/2 -translate-y-1/2 h-[1px] bg-gray-300 z-0" />
+          <div className="absolute left-3 right-[100px] top-1/2 -translate-y-1/2 h-[1px] bg-gray-300 z-0" />
           {STEPS.map((step) => (
             <button
               key={step.id}
               title={step.name}
               onClick={(e) => { e.stopPropagation(); currentStep > step.id && setCurrentStep(step.id); }}
-              className={`w-5 h-5 sm:w-6 sm:h-6 rounded-full text-[9px] sm:text-[10px] font-bold flex items-center justify-center transition-all shadow-sm border relative z-10 ${
+              className={`w-6 h-6 rounded-full text-[10px] font-bold flex items-center justify-center transition-all shadow-sm border relative z-10 ${
                 currentStep > step.id ? 'bg-[#C41E3A] text-white border-[#C41E3A] cursor-pointer' :
                 currentStep === step.id ? 'bg-[#C41E3A] text-white border-[#C41E3A] ring-2 ring-[#C41E3A]/30' :
                 'bg-white text-gray-400 border-gray-300'
@@ -1503,14 +1551,14 @@ const confirmSubmit = async () => {
               const container = document.getElementById('main-scroll-container') || window;
               container.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="ml-1 px-2 py-1 rounded-full bg-gray-100 hover:bg-gray-200 text-[#C41E3A] text-[10px] sm:text-xs font-semibold relative z-10 cursor-pointer transition-colors"
+            className="ml-1 px-2 py-1 rounded-full bg-gray-100 hover:bg-gray-200 text-[#C41E3A] text-xs font-semibold relative z-10 cursor-pointer transition-colors"
             title="Click to expand steps"
           >
             Expand
           </button>
           <button
             onClick={(e) => { e.stopPropagation(); setGuidelinesOpen(true); }}
-            className="w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center border border-[#C41E3A]/40 text-[#C41E3A] bg-white hover:bg-rose-50 shadow-sm transition-colors relative z-10"
+            className="w-6 h-6 rounded-full flex items-center justify-center border border-[#C41E3A]/40 text-[#C41E3A] bg-white hover:bg-rose-50 shadow-sm transition-colors relative z-10"
             title="Guidelines"
           >
             <InfoIcon className="w-3 h-3" />
@@ -1598,9 +1646,9 @@ const confirmSubmit = async () => {
       )}
 
       {/* Step Content */}
-      <div className="pt-4 sm:pt-8">
-        <Card className="shadow-sm">
-          <CardContent className="pt-6">
+      <div className="pt-2 sm:pt-6">
+        <Card className="shadow-sm py-0">
+          <CardContent className="p-4 sm:p-6 [&:last-child]:pb-5 sm:[&:last-child]:pb-6">
           {/* Step 1: Activity Details */}
           {currentStep === 1 && (
             <Step1ActivityDetails 
@@ -1729,12 +1777,13 @@ const confirmSubmit = async () => {
       </Card>
 
       {/* Navigation Buttons */}
-      <div className="flex justify-between mt-6">
+      <div className="flex justify-between mt-5 gap-3">
         <Button
           type="button"
           variant="outline"
           onClick={prevStep}
           disabled={currentStep === 1}
+          className="h-10 px-4 sm:px-5"
         >
           <ChevronLeft className="w-4 h-4 mr-2" />
           Back
@@ -1744,7 +1793,7 @@ const confirmSubmit = async () => {
           <Button
             type="button"
             onClick={nextStep}
-            className="bg-[#C41E3A] hover:bg-[#8B1538]"
+            className="bg-[#C41E3A] hover:bg-[#8B1538] h-10 px-4 sm:px-5"
           >
             Next
             <ChevronRight className="w-4 h-4 ml-2" />
@@ -1753,7 +1802,7 @@ const confirmSubmit = async () => {
           <Button
             type="button"
             onClick={() => setIsConfirmModalOpen(true)}
-            className="bg-green-600 hover:bg-green-700 disabled:opacity-50"
+            className="bg-green-600 hover:bg-green-700 disabled:opacity-50 h-10 px-4 sm:px-5"
             disabled={!agreedToGuidelines}
           >
             <Check className="w-4 h-4 mr-2" />

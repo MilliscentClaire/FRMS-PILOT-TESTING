@@ -1157,6 +1157,7 @@ describe('Resource Availability, Lifecycle & Future Catalog Items', () => {
       />
     );
     expect(screen.getByText('Portable PA Speaker: 2 units')).toBeTruthy();
+    expect(screen.getByText('8:00 AM – 12:00 PM')).toBeTruthy();
   });
 
   it('validates and updates resources with Prisma UUID string IDs without treating availability as 0', async () => {

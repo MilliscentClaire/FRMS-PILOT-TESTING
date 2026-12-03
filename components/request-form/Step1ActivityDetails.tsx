@@ -266,9 +266,9 @@ export function Step1ActivityDetails({
   }, [currentUser, isStudentUser]);
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-500">
+    <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-500">
       {/* Official UNC Facility/Activity Sheet Selector (UNC-FM-GB-24 / 25 / 26) */}
-      <div className="p-4 rounded-xl border border-rose-200 bg-rose-50/60 space-y-3">
+      <div className="p-3.5 sm:p-4 rounded-xl border border-rose-200 bg-rose-50/60 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-[#C41E3A]">
@@ -299,7 +299,7 @@ export function Step1ActivityDetails({
                       setSuspendClasses(false);
                     }
                   }}
-                  className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition ${
+                  className={`w-full sm:w-auto text-left sm:text-center px-3 py-2 rounded-lg border text-xs font-medium transition ${
                     isSelected
                       ? "bg-[#C41E3A] text-white border-[#C41E3A] shadow-sm"
                       : "bg-white text-gray-700 border-gray-300 hover:border-[#C41E3A]/60"
@@ -831,7 +831,7 @@ export function Step1ActivityDetails({
                   : "Select date(s)"}
               </Button>
             </PopoverTrigger>
-            <PopoverContent className="w-auto p-0" align="start">
+            <PopoverContent className="w-auto max-w-[calc(100vw-24px)] max-h-[75dvh] overflow-y-auto p-0" align="start" sideOffset={6}>
               <div className="p-3">
                 <Calendar
                   mode="single"
@@ -981,7 +981,7 @@ export function Step1ActivityDetails({
                       {date.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })}
                     </div>
                   )}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-2 gap-3 sm:gap-4">
                     <div className="space-y-2">
                       <Label>
                         Start Time <span className="text-red-600">*</span>
@@ -990,6 +990,7 @@ export function Step1ActivityDetails({
                         type="time"
                         value={dt.start}
                         onChange={(e) => updateDateTime(key, "start", e.target.value)}
+                        className="bg-white h-10 text-left appearance-none"
                       />
                       {index === 0 && (
                         <p className="text-xs text-gray-500 mt-1">
@@ -1005,6 +1006,7 @@ export function Step1ActivityDetails({
                         type="time"
                         value={dt.end}
                         onChange={(e) => updateDateTime(key, "end", e.target.value)}
+                        className="bg-white h-10 text-left appearance-none"
                       />
                     </div>
                   </div>
@@ -1016,7 +1018,7 @@ export function Step1ActivityDetails({
 
         {/* Fallback single time inputs if no dates selected yet */}
         {selectedDates.length === 0 && (
-          <>
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 2xl:col-span-2">
             <div className="space-y-2">
               <Label htmlFor="timeStart">
                 Start Time <span className="text-red-600">*</span>
@@ -1026,6 +1028,7 @@ export function Step1ActivityDetails({
                 type="time"
                 value={timeStart}
                 onChange={(e) => setTimeStart(e.target.value)}
+                className="bg-white h-10 text-left appearance-none"
               />
               <p className="text-xs text-gray-500 mt-1">
                 Select a date first to set per-date times.
@@ -1040,9 +1043,10 @@ export function Step1ActivityDetails({
                 type="time"
                 value={timeEnd}
                 onChange={(e) => setTimeEnd(e.target.value)}
+                className="bg-white h-10 text-left appearance-none"
               />
             </div>
-          </>
+          </div>
         )}
       </div>
 
@@ -1104,7 +1108,7 @@ export function Step1ActivityDetails({
               </Button>
             </div>
 
-            <div className="border rounded-lg overflow-hidden">
+            <div className="border rounded-lg overflow-x-auto">
               <table className="w-full">
                 <thead className="bg-gray-100">
                   <tr>
@@ -1526,10 +1530,10 @@ export function Step1ActivityDetails({
         </div>
 
         {setSupportingLetterName && (
-          <div className="space-y-3 sm:col-span-2 p-4 bg-gray-50/80 border border-gray-200 rounded-lg">
+          <div className="space-y-3 2xl:col-span-2 p-3.5 sm:p-4 bg-gray-50/80 border border-gray-200 rounded-lg">
             <div>
-              <Label htmlFor="supportingLetterName" className="font-semibold text-gray-800">
-                Supporting Event Letter / Activity Proposal{" "}
+              <Label htmlFor="supportingLetterName" className="flex flex-col sm:flex-row sm:items-baseline gap-0.5 sm:gap-1.5 font-semibold text-gray-800">
+                <span>Supporting Event Letter / Activity Proposal</span>
                 <span className="text-xs font-normal text-gray-500">(Upload document and/or enter reference)</span>
               </Label>
               <p className="text-xs text-gray-500 mt-0.5">

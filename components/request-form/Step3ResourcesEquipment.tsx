@@ -280,7 +280,7 @@ function ResourceRow({
         )}
       </div>
       {unit && (
-        <div className="w-36 flex-shrink-0 flex flex-col justify-center">
+        <div className="w-24 sm:w-36 flex-shrink-0 flex flex-col justify-center">
           {checked && !bundled ? (
             <>
               <Input
@@ -666,7 +666,7 @@ export function Step3ResourcesEquipment({
                           type="button"
                           aria-expanded={isExpanded}
                           onClick={() => handleBundleChipClick(item.bundleIdx!)}
-                          className={`shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded border transition-colors cursor-pointer ${isExpanded
+                          className={`shrink-0 text-[11px] leading-none font-medium px-2 py-1 rounded border transition-colors cursor-pointer ${isExpanded
                             ? "bg-rose-100 border-[#C41E3A] text-[#C41E3A]"
                             : "bg-rose-50/60 border-rose-200 text-gray-600 hover:bg-rose-100 hover:text-[#C41E3A]"
                             }`}

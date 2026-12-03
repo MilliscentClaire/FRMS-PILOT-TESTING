@@ -580,7 +580,7 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
       : request.workflowStages.length;
 
     return (
-      <Card key={request.id} className="mb-4">
+      <Card key={request.id} className="mb-4 overflow-hidden">
         <CardHeader>
           <div className="flex items-start justify-between">
             <div className="flex-1">
@@ -1037,43 +1037,43 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
       </div>
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-600">Awaiting My Review</p>
-                <p className="text-2xl font-bold text-yellow-600">
+      <div className="grid grid-cols-3 gap-2 sm:gap-4">
+        <Card className="py-0">
+          <CardContent className="p-3 sm:p-5 [&:last-child]:pb-3 sm:[&:last-child]:pb-5">
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-sm text-gray-600 truncate">Awaiting My Review</p>
+                <p className="text-lg sm:text-2xl font-bold text-yellow-600 leading-tight">
                   {myPendingRequests.length}
                 </p>
               </div>
-              <AlertCircle className="w-8 h-8 text-yellow-600" />
+              <AlertCircle className="w-5 h-5 sm:w-8 sm:h-8 text-yellow-600 shrink-0" />
             </div>
           </CardContent>
         </Card>
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-600">I've Reviewed</p>
-                <p className="text-2xl font-bold text-blue-600">
+        <Card className="py-0">
+          <CardContent className="p-3 sm:p-5 [&:last-child]:pb-3 sm:[&:last-child]:pb-5">
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-sm text-gray-600 truncate">I&apos;ve Reviewed</p>
+                <p className="text-lg sm:text-2xl font-bold text-blue-600 leading-tight">
                   {myReviewedRequests.length}
                 </p>
               </div>
-              <CheckCircle className="w-8 h-8 text-blue-600" />
+              <CheckCircle className="w-5 h-5 sm:w-8 sm:h-8 text-blue-600 shrink-0" />
             </div>
           </CardContent>
         </Card>
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-600">Total Assigned</p>
-                <p className="text-2xl font-bold text-gray-600">
+        <Card className="py-0">
+          <CardContent className="p-3 sm:p-5 [&:last-child]:pb-3 sm:[&:last-child]:pb-5">
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-sm text-gray-600 truncate">Total Assigned</p>
+                <p className="text-lg sm:text-2xl font-bold text-gray-600 leading-tight">
                   {allMyRequests.length}
                 </p>
               </div>
-              <Users className="w-8 h-8 text-gray-600" />
+              <Users className="w-5 h-5 sm:w-8 sm:h-8 text-gray-600 shrink-0" />
             </div>
           </CardContent>
         </Card>

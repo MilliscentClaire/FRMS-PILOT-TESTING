@@ -24,10 +24,10 @@ export function StepProgressBar({
     <div className="w-full py-2 px-1">
       <div className="flex items-start justify-between relative px-1 sm:px-6">
         {/* Background track */}
-        <div className="absolute top-5 left-[8%] right-[8%] h-[2px] bg-gray-200 rounded-full z-[1]" />
+        <div className="absolute top-4 sm:top-5 left-[8%] right-[8%] h-[2px] bg-gray-200 rounded-full z-[1]" />
         {/* Progress fill */}
         <div
-          className="absolute top-5 left-[8%] h-[2px] bg-[#C41E3A] rounded-full z-[2] transition-all duration-500 ease-in-out"
+          className="absolute top-4 sm:top-5 left-[8%] h-[2px] bg-[#C41E3A] rounded-full z-[2] transition-all duration-500 ease-in-out"
           style={{
             width: `${(Math.max(0, currentStep - 1) / (steps.length - 1)) * 84}%`,
           }}
@@ -44,14 +44,14 @@ export function StepProgressBar({
           return (
             <div
               key={step.id}
-              className="flex flex-col items-center relative z-10 w-12 sm:w-32"
+              className="flex flex-col items-center relative z-10 w-10 sm:w-32"
             >
               <button
                 type="button"
                 disabled={!canClick}
                 onClick={() => canClick && onStepClick(step.id)}
                 className={`
- w-10 h-10 rounded-full flex items-center justify-center font-bold transition-all select-none
+ w-8 h-8 sm:w-10 sm:h-10 text-xs sm:text-sm rounded-full flex items-center justify-center font-bold transition-all select-none shrink-0
  ${
    isCompleted
      ? "bg-[#C41E3A] text-white border-2 border-[#C41E3A] cursor-pointer hover:bg-[#A01830]"
@@ -70,8 +70,8 @@ export function StepProgressBar({
                     : step.name
                 }
               >
-                <span className="flex items-center justify-center w-full h-full leading-none translate-y-[1px]">
-                  {isCompleted ? <Check className="w-5 h-5" /> : step.id}
+                <span className="flex items-center justify-center w-full h-full leading-none">
+                  {isCompleted ? <Check className="w-4 h-4 sm:w-5 sm:h-5" /> : step.id}
                 </span>
               </button>
 
@@ -95,6 +95,9 @@ export function StepProgressBar({
           );
         })}
       </div>
+      <p className="sm:hidden text-center mt-2 text-xs font-semibold text-[#C41E3A]">
+        Step {currentStep} of {steps.length}: {steps[currentStep - 1]?.name}
+      </p>
     </div>
   );
 }

@@ -75,10 +75,10 @@ export function Step4PersonnelServices({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       <div>
-        <h3 className="text-[#C41E3A] mb-4">Personnel Services</h3>
-        <p className="text-sm text-gray-600 mb-6">
+        <h3 className="text-[#C41E3A] mb-1.5 sm:mb-2">Personnel Services</h3>
+        <p className="text-sm text-gray-600 mb-4 sm:mb-6">
           Select required staff and support services
         </p>
       </div>
@@ -94,12 +94,12 @@ export function Step4PersonnelServices({
               key={service.value}
               className="p-3 border rounded-lg hover:bg-gray-50 space-y-2.5"
             >
-              <div className="flex items-start space-x-2">
+              <div className="flex items-start space-x-2.5">
                 <Checkbox
                   id={`personnel-${service.value}`}
                   checked={isChecked}
                   onCheckedChange={() => handlePersonnelToggle(service.value)}
-                  className="mt-0.5"
+                  className="mt-0.5 shrink-0"
                 />
                 <div className="flex-1 min-w-0">
                   <Label

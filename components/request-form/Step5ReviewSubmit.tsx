@@ -23,7 +23,7 @@ import {
   type CatalogResourceItem,
 } from "./constants";
 import { resolveResourceRecord } from "../../lib/resourceAvailabilityUtils";
-import { formatActivityType } from "../../lib/displayFormatters";
+import { formatActivityType, formatTime12Hour } from "../../lib/displayFormatters";
 
 interface Step5Props {
   isGuestUser: boolean;
@@ -112,12 +112,12 @@ export function Step5ReviewSubmit({
 
       <div className="space-y-3">
         <h4 className="font-medium flex items-center gap-2">
-          <div className="w-6 h-6 rounded-full bg-green-600 text-white flex items-center justify-center text-sm">
+          <div className="w-6 h-6 rounded-full bg-green-600 text-white flex items-center justify-center text-sm shrink-0">
             1
           </div>
           Activity Details
         </h4>
-        <div className="ml-8 p-4 bg-gray-50 rounded-lg space-y-2 text-sm">
+        <div className="ml-0 sm:ml-8 p-3.5 sm:p-4 bg-gray-50 rounded-lg space-y-2 text-sm">
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-2">
             <span className="text-gray-600">Form Classification:</span>
             <span className="font-medium">
@@ -145,7 +145,7 @@ export function Step5ReviewSubmit({
             </span>
             <span className="text-gray-600">Time:</span>
             <span className="font-medium">
-              {timeStart} - {timeEnd}
+              {timeStart ? formatTime12Hour(timeStart) : timeStart} – {timeEnd ? formatTime12Hour(timeEnd) : timeEnd}
             </span>
             {(requestingOrg && requestingOrg !== "none" ? requestingOrg : requestingDept) && (
               <>
@@ -202,7 +202,7 @@ export function Step5ReviewSubmit({
             <DollarSign className="w-6 h-6 rounded-full bg-indigo-600 text-white p-1" />
             Joint Sponsorship &amp; Contract Requirement (Rule #8)
           </h4>
-          <div className="ml-8 p-4 bg-indigo-50 border border-indigo-200 rounded-lg space-y-2 text-sm text-indigo-900">
+          <div className="ml-0 sm:ml-8 p-3.5 sm:p-4 bg-indigo-50 border border-indigo-200 rounded-lg space-y-2 text-sm text-indigo-900">
             <p>
               <span className="text-indigo-700">Outside Co-Sponsor:</span>{" "}
               <span className="font-semibold">{outsidePartnerName || "Specified outside group"}</span>
@@ -221,7 +221,7 @@ export function Step5ReviewSubmit({
             <DollarSign className="w-6 h-6 rounded-full bg-blue-600 text-white p-1" />
             Payment Information
           </h4>
-          <div className="ml-8 p-4 bg-blue-50 border border-blue-200 rounded-lg space-y-3 text-sm">
+          <div className="ml-0 sm:ml-8 p-3.5 sm:p-4 bg-blue-50 border border-blue-200 rounded-lg space-y-3 text-sm">
             <div className="flex items-center gap-2 text-blue-800">
               <AlertCircle className="w-4 h-4" />
               <p>
@@ -247,7 +247,7 @@ export function Step5ReviewSubmit({
           </div>
           Venue & Attendees
         </h4>
-        <div className="ml-8 p-4 bg-gray-50 rounded-lg space-y-2 text-sm">
+        <div className="ml-0 sm:ml-8 p-3.5 sm:p-4 bg-gray-50 rounded-lg space-y-2 text-sm">
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-2">
             <span className="text-gray-600">Venue:</span>
             <span className="font-medium">{getVenueDisplay()}</span>
@@ -264,7 +264,7 @@ export function Step5ReviewSubmit({
           </div>
           Resources & Equipment
         </h4>
-        <div className="ml-8 p-4 bg-gray-50 rounded-lg space-y-3 text-sm">
+        <div className="ml-0 sm:ml-8 p-3.5 sm:p-4 bg-gray-50 rounded-lg space-y-3 text-sm">
           {Object.keys(selectedResources).filter((k) => selectedResources[k])
             .length > 0 && (
             <div>
@@ -426,7 +426,7 @@ export function Step5ReviewSubmit({
           </div>
           Personnel Services
         </h4>
-        <div className="ml-8 p-4 bg-gray-50 rounded-lg text-sm">
+        <div className="ml-0 sm:ml-8 p-3.5 sm:p-4 bg-gray-50 rounded-lg text-sm">
           {Object.keys(selectedPersonnel).filter((k) => selectedPersonnel[k])
             .length > 0 ? (
             <div className="flex flex-wrap gap-2">

@@ -81,7 +81,12 @@ export function SignIn({
   };
 
   return (
-    <div className="relative min-h-screen w-full flex items-center justify-center p-4 sm:p-6 lg:p-8 font-sans bg-[#F1F2F4] overflow-hidden">
+    <div className="relative min-h-[100dvh] w-full flex flex-col lg:flex-row items-center justify-center px-4 py-8 pb-20 sm:p-6 lg:p-8 font-sans bg-[#F1F2F4] overflow-x-hidden overflow-y-auto">
+      {/* Mobile-Only 50/50 Horizontal Split Top Crimson Half (mirrors desktop 50/50 split) */}
+      <div
+        aria-hidden="true"
+        className="lg:hidden absolute inset-x-0 top-0 h-1/2 bg-[#8B1522]"
+      />
       {/* 1. Outer Page Background: 50/50 Vertical Split (Plain Solid Gray / Deep UNC Crimson) */}
       <div
         aria-hidden="true"
@@ -92,13 +97,58 @@ export function SignIn({
         className="hidden lg:block absolute inset-y-0 right-0 w-1/2 bg-[#8B1522]"
       />
 
-      {/* 2. Main Floating Card Container — compact 80%-equivalent proportions at default 100% browser zoom */}
-      <div className="relative z-10 w-full max-w-[820px] xl:max-w-[850px] bg-white rounded-2xl shadow-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-2">
+      {/* 2. Main Floating Card Container — compact 80%-equivalent proportions on desktop & crimson hero banner on mobile */}
+      <div className="relative z-10 w-full max-w-[440px] lg:max-w-[820px] xl:max-w-[850px] bg-white rounded-2xl shadow-xl lg:shadow-2xl ring-1 ring-white/25 lg:ring-0 overflow-hidden grid grid-cols-1 lg:grid-cols-2 my-auto">
+        {/* Mobile-Only UNC Crimson Hero Header Banner (matching desktop right half artwork & branding) */}
+        <div className="flex lg:hidden relative items-center justify-between gap-2 bg-[#8B1522] px-5 pt-5 pb-4 overflow-hidden">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 400 180"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-0 w-full h-full"
+          >
+            <path
+              d="M90,-20 C170,-30 230,-5 225,45 C220,90 135,95 85,65 C40,40 35,-10 90,-20 Z"
+              fill="#6B0F1A"
+            />
+            <path
+              d="M250,-25 C340,-50 420,10 420,105 C420,175 340,190 275,155 C215,120 190,5 250,-25 Z"
+              fill="#590B14"
+            />
+            <circle cx="20" cy="145" r="55" fill="#6B0F1A" />
+          </svg>
+          <div className="relative z-10 flex-1 min-w-0">
+            <div className="flex items-center gap-2">
+              <img
+                alt="UNC Seal"
+                className="w-7 h-7 object-contain bg-white/95 rounded-full p-0.5 shadow-sm shrink-0"
+                src={imgSealOfUniversityOfNuevaCaceres1}
+              />
+              <span className="text-[9px] font-bold uppercase tracking-wider text-white/90 leading-tight">
+                UNIVERSITY OF NUEVA CACERES
+              </span>
+            </div>
+            <h2 className="text-lg sm:text-xl font-bold leading-[1.12] tracking-tight text-white mt-2">
+              Welcome to UNC F.R.M.S.
+            </h2>
+            <p className="text-[11px] text-white/85 leading-snug mt-1">
+              Facility Reservation Management System
+            </p>
+          </div>
+          <div className="relative z-10 shrink-0 self-end -mb-1">
+            <img
+              alt="UNC F.R.M.S. Student Portal Illustration"
+              src={imgLoginIllustration}
+              className="w-[112px] sm:w-[132px] h-auto object-contain select-none drop-shadow-sm"
+            />
+          </div>
+        </div>
+
         {/* 3. Left Half — White Login Form Panel */}
-        <div className="bg-[#FFFFFF] p-6 sm:p-7 lg:p-8 flex flex-col justify-between">
+        <div className="bg-[#FFFFFF] px-5 py-5 sm:p-7 lg:p-8 flex flex-col justify-between">
           <div>
-            {/* Brand Header */}
-            <div className="flex items-center gap-2.5">
+            {/* Brand Header (Desktop only; mobile displays unified seal + title in the Crimson Hero Banner above) */}
+            <div className="hidden lg:flex items-center gap-2.5">
               <img
                 alt="UNC Seal"
                 className="w-10 h-10 object-contain shrink-0"
@@ -115,8 +165,8 @@ export function SignIn({
             </div>
 
             {/* Heading */}
-            <div className="mt-5 mb-3.5">
-              <h1 className="text-2xl sm:text-[26px] font-bold text-[#18181B] tracking-tight">
+            <div className="mt-0 lg:mt-5 mb-3.5">
+              <h1 className="text-xl sm:text-2xl lg:text-[26px] font-bold text-[#18181B] tracking-tight">
                 Login
               </h1>
               <p className="text-xs text-[#6B7280] mt-0.5">
@@ -130,7 +180,7 @@ export function SignIn({
               <div className="flex bg-[#E5E7EB] rounded-full p-1">
                 <button
                   type="button"
-                  className={`flex-1 py-1.5 text-[11px] font-semibold rounded-full transition-all ${
+                  className={`flex-1 py-2 lg:py-1.5 text-xs lg:text-[11px] font-semibold rounded-full transition-all ${
                     loginMode === "email"
                       ? "bg-[#8B1522] text-white shadow-sm"
                       : "text-[#374151] hover:text-[#18181B]"
@@ -141,7 +191,7 @@ export function SignIn({
                 </button>
                 <button
                   type="button"
-                  className={`flex-1 py-1.5 text-[11px] font-semibold rounded-full transition-all ${
+                  className={`flex-1 py-2 lg:py-1.5 text-xs lg:text-[11px] font-semibold rounded-full transition-all ${
                     loginMode === "endorsement"
                       ? "bg-[#8B1522] text-white shadow-sm"
                       : "text-[#374151] hover:text-[#18181B]"
@@ -164,7 +214,7 @@ export function SignIn({
                         value={selectedRole}
                         onValueChange={(value) => setSelectedRole(value as UserRole)}
                       >
-                        <SelectTrigger className="bg-transparent border-0 h-9 rounded-lg text-xs sm:text-[13px] text-[#18181B] shadow-none focus:ring-2 focus:ring-[#8B1522]">
+                        <SelectTrigger className="bg-transparent border-0 h-10 lg:h-9 rounded-lg text-xs sm:text-[13px] text-[#18181B] shadow-none focus:ring-2 focus:ring-[#8B1522]">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="bg-white border-zinc-200">
@@ -191,7 +241,7 @@ export function SignIn({
                       type="text"
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
-                      className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 h-9 rounded-lg w-full px-3 outline-none text-xs sm:text-[13px] text-[#18181B] focus:bg-white focus:border-[#8B1522] focus:ring-2 focus:ring-[#8B1522]/25 transition-all"
+                      className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 h-10 lg:h-9 rounded-lg w-full px-3 outline-none text-xs sm:text-[13px] text-[#18181B] focus:bg-white focus:border-[#8B1522] focus:ring-2 focus:ring-[#8B1522]/25 transition-all"
                       placeholder={
                         selectedRole === "guest"
                           ? "guest@example.com or external email"
@@ -218,7 +268,7 @@ export function SignIn({
                       type="email"
                       value={endorsementEmail}
                       onChange={(e) => setEndorsementEmail(e.target.value)}
-                      className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 h-9 rounded-lg w-full px-3 outline-none text-xs sm:text-[13px] text-[#18181B] focus:bg-white focus:border-[#8B1522] focus:ring-2 focus:ring-[#8B1522]/25 transition-all"
+                      className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 h-10 lg:h-9 rounded-lg w-full px-3 outline-none text-xs sm:text-[13px] text-[#18181B] focus:bg-white focus:border-[#8B1522] focus:ring-2 focus:ring-[#8B1522]/25 transition-all"
                       placeholder="e.g. staff.ict@unc.edu.ph"
                       required={loginMode === "endorsement"}
                     />
@@ -235,7 +285,7 @@ export function SignIn({
                       type="text"
                       value={endorsementCode}
                       onChange={(e) => setEndorsementCode(e.target.value.toUpperCase())}
-                      className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 h-9 rounded-lg w-full px-3 outline-none font-mono text-center tracking-[0.2em] text-base text-[#18181B] uppercase focus:bg-white focus:border-[#8B1522] focus:ring-2 focus:ring-[#8B1522]/25 transition-all"
+                      className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 h-10 lg:h-9 rounded-lg w-full px-3 outline-none font-mono text-center tracking-[0.2em] text-base text-[#18181B] uppercase focus:bg-white focus:border-[#8B1522] focus:ring-2 focus:ring-[#8B1522]/25 transition-all"
                       placeholder="XXXXXX"
                       required={loginMode === "endorsement"}
                       maxLength={6}
@@ -256,7 +306,7 @@ export function SignIn({
                     <button
                       type="button"
                       onClick={() => setIsForgotPasswordOpen(true)}
-                      className="text-[11px] font-medium text-[#18181B] hover:text-[#8B1522] transition-colors"
+                      className="text-[11px] font-medium text-[#18181B] hover:text-[#8B1522] transition-colors py-0.5"
                     >
                       Forgot Password?
                     </button>
@@ -267,7 +317,7 @@ export function SignIn({
                       type={showPassword ? "text" : "password"}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 h-9 rounded-lg w-full pl-3 pr-9 outline-none text-xs sm:text-[13px] text-[#18181B] focus:bg-white focus:border-[#8B1522] focus:ring-2 focus:ring-[#8B1522]/25 transition-all"
+                      className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 h-10 lg:h-9 rounded-lg w-full pl-3 pr-9 outline-none text-xs sm:text-[13px] text-[#18181B] focus:bg-white focus:border-[#8B1522] focus:ring-2 focus:ring-[#8B1522]/25 transition-all"
                       placeholder="Enter your password"
                       required={loginMode === "email"}
                     />
@@ -278,9 +328,9 @@ export function SignIn({
                       className="absolute right-2 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#18181B] transition-colors p-1"
                     >
                       {showPassword ? (
-                        <EyeOff className="w-3.5 h-3.5" />
+                        <EyeOff className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
                       ) : (
-                        <Eye className="w-3.5 h-3.5" />
+                        <Eye className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
                       )}
                     </button>
                   </div>
@@ -291,7 +341,7 @@ export function SignIn({
               <button
                 type="submit"
                 disabled={isLoading}
-                className="mt-1 bg-[#8B1522] hover:bg-[#72111C] h-9 rounded-lg text-white disabled:opacity-60 disabled:cursor-not-allowed transition-colors duration-200 flex items-center justify-center shadow-sm font-bold text-xs sm:text-[13px] w-full"
+                className="mt-1 bg-[#8B1522] hover:bg-[#72111C] h-10 lg:h-9 rounded-lg text-white disabled:opacity-60 disabled:cursor-not-allowed transition-colors duration-200 flex items-center justify-center shadow-sm font-bold text-sm lg:text-[13px] w-full"
               >
                 <span>{isLoading ? "Signing in…" : "Sign In to Portal"}</span>
               </button>
@@ -299,7 +349,7 @@ export function SignIn({
           </div>
 
           {/* Bottom Footer Row */}
-          <div className="mt-5 pt-3.5 border-t border-gray-200 flex items-center justify-between gap-2.5 flex-wrap text-[11px]">
+          <div className="mt-4 lg:mt-5 pt-3.5 border-t border-gray-200 flex items-center justify-between gap-2 flex-wrap text-xs lg:text-[11px]">
             <div>
               <span className="text-[#6B7280]">Don&apos;t have an account?</span>
               <button
@@ -386,8 +436,8 @@ export function SignIn({
 
       {/* Demo Credentials Modal (Moved outside layout containers for z-index) */}
       {showDemoAccounts && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto shadow-2xl animate-in fade-in zoom-in duration-200 relative z-[101]">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 pb-20 sm:pb-4">
+          <div className="bg-white rounded-2xl w-full max-w-lg max-h-[82dvh] overflow-y-auto shadow-2xl animate-in fade-in zoom-in duration-200 relative z-[101]">
             <div className="sticky top-0 bg-white/90 backdrop-blur-md border-b border-zinc-100 p-4 flex justify-between items-center z-10">
               <h3 className="text-lg font-bold text-zinc-900">
                 Demo Accounts for Prototype

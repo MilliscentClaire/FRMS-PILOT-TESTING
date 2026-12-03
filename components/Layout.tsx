@@ -29,6 +29,7 @@ export function Layout({
   onClearAllNotifications
 }: LayoutProps) {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   
@@ -164,7 +165,10 @@ export function Layout({
           <button
             key={item.id}
             title={collapsed ? item.label : undefined}
-            onClick={() => navigate(`/${item.id}`)}
+            onClick={() => {
+              navigate(`/${item.id}`);
+              if (isMobile) setMobileNavOpen(false);
+            }}
             className={`w-full flex items-center ${collapsed ? 'justify-center px-1' : 'justify-start px-4'} gap-3 py-2.5 rounded-lg transition-all duration-300 ${
               currentPage === item.id
                 ? 'bg-rose-600 text-white shadow-md'
@@ -194,32 +198,46 @@ export function Layout({
   );
 
   return (
-    <div className="h-screen bg-gray-50 flex flex-col overflow-hidden">
+    <div className="fixed inset-0 h-[100dvh] w-full bg-gray-50 flex flex-col overflow-hidden">
       {/* Header */}
-      <header className="bg-[#1e1b1e] border-b border-[#2a2426] sticky top-0 z-[60] shadow-lg">
-        <div className="flex items-center justify-between px-4 py-3">
-          <div className="flex items-center gap-3">
+      <header className="flex-none bg-[#1e1b1e] border-b border-[#2a2426] z-[60] shadow-lg pt-[env(safe-area-inset-top)]">
+        <div className="flex items-center justify-between px-3 py-2.5 sm:px-4 sm:py-3 gap-2">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             {/* Mobile Menu */}
-            <Sheet>
+            <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
               <SheetTrigger asChild>
-                <Button variant="ghost" size="icon" className="xl:hidden text-white hover:bg-neutral-800" aria-label="Open navigation menu">
+                <Button variant="ghost" size="icon" className="xl:hidden h-9 w-9 text-white hover:bg-neutral-800 shrink-0" aria-label="Open navigation menu">
                   <Menu className="w-5 h-5" />
                 </Button>
               </SheetTrigger>
-              <SheetContent side="left" className="w-[280px] p-4 bg-[#1e1b1e] border-r-neutral-800 text-white z-[70]">
+              <SheetContent side="left" className="w-[280px] flex flex-col h-full p-0 overflow-hidden bg-[#1e1b1e] border-r-neutral-800 text-white z-[70] pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
                 <SheetTitle className="sr-only">Navigation Menu</SheetTitle>
                 <SheetDescription className="sr-only">
                   Access the main navigation options for the F.R.M.S.-UNC system
                 </SheetDescription>
-                <div className="mb-6 flex flex-col items-center">
-                  <img src={logoImage} alt="UNC Logo" className="h-16 w-16 mb-4 filter drop-shadow-md" />
-                  <h2 className="freas-brand-title text-rose-500 tracking-widest text-xl">F.R.M.S.</h2>
-                  <p className="text-sm text-gray-400 mt-1 uppercase tracking-wider">UNC Facility Reservation System</p>
+                <div className="px-4 pb-4 flex flex-col items-center border-b border-[#2a2426]">
+                  <img src={logoImage} alt="UNC Logo" className="h-14 w-14 mb-2.5 filter drop-shadow-md" />
+                  <h2 className="freas-brand-title text-rose-500 tracking-widest text-lg">F.R.M.S.</h2>
+                  <p className="text-[11px] text-gray-400 mt-0.5 uppercase tracking-wider text-center">UNC Facility Reservation System</p>
+                  <div className="mt-3 w-full rounded-lg bg-[#2a2426]/80 px-3 py-2 text-center">
+                    <p className="text-xs font-semibold text-white truncate">{currentUser.name}</p>
+                    <p className="text-[10px] text-rose-400 font-semibold uppercase tracking-wider truncate mt-0.5">
+                      {currentUser.isEndorsed ? `Endorsed by ${currentUser.endorsedByName}` : getRoleLabel(currentUser)}
+                    </p>
+                    {currentUser.approverId && (
+                      <p className="text-[10px] text-gray-400 font-mono mt-0.5 truncate">{currentUser.approverId}</p>
+                    )}
+                  </div>
                 </div>
-                <NavigationContent isMobile={true} />
-                <div className="mt-6 pt-6 border-t border-[#2a2426]">
+                <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3">
+                  <NavigationContent isMobile={true} />
+                </div>
+                <div className="px-4 pt-3 border-t border-[#2a2426]">
                   <Button 
-                    onClick={onLogout}
+                    onClick={() => {
+                      setMobileNavOpen(false);
+                      onLogout();
+                    }}
                     variant="ghost" 
                     className="w-full justify-start text-red-500 hover:text-red-400 hover:bg-red-950/30 transition-colors"
                   >
@@ -231,17 +249,17 @@ export function Layout({
             </Sheet>
 
             {/* Logo and Title */}
-            <div className="flex items-center gap-4">
-              <img src={logoImage} alt="UNC Logo" className="h-10 w-10 filter drop-shadow-sm" />
-              <div>
-                <h1 className="freas-brand-title text-lg text-white tracking-widest">F.R.M.S.-UNC</h1>
+            <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
+              <img src={logoImage} alt="UNC Logo" className="h-8 w-8 sm:h-10 sm:w-10 filter drop-shadow-sm shrink-0" />
+              <div className="min-w-0">
+                <h1 className="freas-brand-title text-base sm:text-lg text-white tracking-wider sm:tracking-widest truncate">F.R.M.S.-UNC</h1>
                 <p className="text-xs text-gray-400 hidden sm:block uppercase tracking-wider">Facility Reservation Management System</p>
               </div>
             </div>
           </div>
 
           {/* User Info and Actions */}
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-1.5 sm:gap-4 shrink-0">
             <div className="text-gray-300 hover:text-white transition-colors">
               <NotificationCenter
                 notifications={notifications}
@@ -262,7 +280,7 @@ export function Layout({
             <Button 
               onClick={onLogout}
               variant="ghost"
-              className="text-gray-400 hover:text-rose-500 hover:bg-red-950/20 flex items-center gap-2 transition-colors ml-2"
+              className="text-gray-400 hover:text-rose-500 hover:bg-red-950/20 flex items-center gap-2 transition-colors h-9 px-2 sm:px-3 ml-0 sm:ml-2"
             >
               <LogOut className="w-5 h-5" />
               <span className="font-semibold text-sm hidden md:block tracking-wide">LOGOUT</span>
@@ -271,7 +289,7 @@ export function Layout({
         </div>
       </header>
 
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-1 min-h-0 overflow-hidden">
         {/* Sidebar - Desktop */}
         <aside className={`hidden xl:flex flex-col bg-[#1e1b1e] border-r border-[#2a2426] ${isSidebarCollapsed ? 'w-20 px-2' : 'w-[280px] px-5'} py-5 shadow-[4px_0_24px_rgba(0,0,0,0.2)] z-[60] transition-all duration-300 flex-shrink-0 relative`}>
           <button 
@@ -292,7 +310,7 @@ export function Layout({
         </aside>
 
         {/* Main Content */}
-        <main id="main-scroll-container" className="flex-1 overflow-y-auto bg-gray-50 p-4 sm:p-6 lg:p-8">
+        <main id="main-scroll-container" className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain bg-gray-50 px-3 pt-3 pb-28 sm:px-6 sm:pt-6 sm:pb-12 lg:p-8">
           <div className="max-w-7xl mx-auto">
             {currentUser.isEndorsed && (
               <div className="mb-6 bg-gradient-to-r from-amber-600 via-rose-600 to-purple-700 text-white rounded-xl p-4 shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">

@@ -459,7 +459,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
   };
 
   const renderRequestCard = (request: FacilityRequest) => (
-    <Card key={request.id} className="mb-4 hover:shadow-md transition-shadow">
+    <Card key={request.id} className="mb-3.5 sm:mb-4 hover:shadow-md transition-shadow overflow-hidden">
       <CardHeader>
         <div className="flex flex-col sm:flex-row items-start sm:justify-between gap-4 sm:gap-2">
           <div
@@ -495,7 +495,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
           </div>
           {/* Action Buttons */}
           {(request.status === "pending" || request.status === "rejected" || request.status === "approved") && (
-            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:ml-4 justify-end sm:justify-start">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto sm:ml-4 justify-start">
               {(request.status === "pending" || request.status === "approved") && (
                 <Button
                   variant="outline"
@@ -504,7 +504,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
                     e.stopPropagation();
                     openFollowUpDialog(request);
                   }}
-                  className="flex items-center gap-1 text-blue-700 border-blue-600 hover:bg-blue-600 hover:text-white"
+                  className="flex items-center gap-1 text-xs h-8 px-2.5 text-blue-700 border-blue-600 hover:bg-blue-600 hover:text-white"
                 >
                   <Bell className="w-3.5 h-3.5" />
                   Follow Up
@@ -519,7 +519,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
                       e.stopPropagation();
                       handleEditRequest(request);
                     }}
-                    className="flex items-center gap-1 text-[#C41E3A] border-[#C41E3A] hover:bg-[#C41E3A] hover:text-white"
+                    className="flex items-center gap-1 text-xs h-8 px-2.5 text-[#C41E3A] border-[#C41E3A] hover:bg-[#C41E3A] hover:text-white"
                     aria-label={`Edit request for ${request.facility} on ${new Date(request.date).toLocaleDateString()}`}
                   >
                     <Edit2 className="w-3.5 h-3.5" />
@@ -532,7 +532,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
                       e.stopPropagation();
                       handleCancelRequest(request);
                     }}
-                    className="flex items-center gap-1 text-red-600 border-red-600 hover:bg-red-600 hover:text-white"
+                    className="flex items-center gap-1 text-xs h-8 px-2.5 text-red-600 border-red-600 hover:bg-red-600 hover:text-white"
                     aria-label={`Cancel request for ${request.facility} on ${new Date(request.date).toLocaleDateString()}`}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -547,10 +547,10 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
                   e.stopPropagation();
                   openReconsiderDialog(request);
                 }}
-                className="flex items-center gap-1 text-amber-700 border-amber-600 hover:bg-amber-600 hover:text-white"
+                className="flex items-center gap-1 text-xs px-2.5 py-1.5 h-auto min-h-8 whitespace-normal text-left leading-snug max-w-full text-amber-700 border-amber-600 hover:bg-amber-600 hover:text-white"
               >
-                <Sparkles className="w-3.5 h-3.5" />
-                Request Reconsideration (VIP / Exception)
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>Request Reconsideration (VIP / Exception)</span>
               </Button>
             </div>
           )}
@@ -777,58 +777,58 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       <PageHeader
         title="My Requests"
         subtitle="Track the status of your facility reservation requests"
       />
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-600">In Progress</p>
-                <p className="text-2xl font-bold text-yellow-600">
+      <div className="grid grid-cols-3 gap-2 sm:gap-4">
+        <Card className="py-0">
+          <CardContent className="p-3 sm:p-5 [&:last-child]:pb-3 sm:[&:last-child]:pb-5">
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-sm text-gray-600 truncate">In Progress</p>
+                <p className="text-lg sm:text-2xl font-bold text-yellow-600 leading-tight">
                   {pendingRequests.length}
                 </p>
               </div>
-              <Clock3 className="w-8 h-8 text-yellow-600" />
+              <Clock3 className="w-5 h-5 sm:w-8 sm:h-8 text-yellow-600 shrink-0" />
             </div>
           </CardContent>
         </Card>
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-600">Approved</p>
-                <p className="text-2xl font-bold text-green-600">
+        <Card className="py-0">
+          <CardContent className="p-3 sm:p-5 [&:last-child]:pb-3 sm:[&:last-child]:pb-5">
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-sm text-gray-600 truncate">Approved</p>
+                <p className="text-lg sm:text-2xl font-bold text-green-600 leading-tight">
                   {approvedRequests.length}
                 </p>
               </div>
-              <CheckCircle2 className="w-8 h-8 text-green-600" />
+              <CheckCircle2 className="w-5 h-5 sm:w-8 sm:h-8 text-green-600 shrink-0" />
             </div>
           </CardContent>
         </Card>
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-600">Rejected</p>
-                <p className="text-2xl font-bold text-red-600">
+        <Card className="py-0">
+          <CardContent className="p-3 sm:p-5 [&:last-child]:pb-3 sm:[&:last-child]:pb-5">
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-sm text-gray-600 truncate">Rejected</p>
+                <p className="text-lg sm:text-2xl font-bold text-red-600 leading-tight">
                   {rejectedRequests.length}
                 </p>
               </div>
-              <XCircle className="w-8 h-8 text-red-600" />
+              <XCircle className="w-5 h-5 sm:w-8 sm:h-8 text-red-600 shrink-0" />
             </div>
           </CardContent>
         </Card>
       </div>
 
       {/* Search and Filter */}
-      <Card>
-        <CardContent className="pt-6">
+      <Card className="py-0">
+        <CardContent className="p-3 sm:p-5 [&:last-child]:pb-3 sm:[&:last-child]:pb-5">
           <div className="relative">
             <label htmlFor="search-requests" className="sr-only">
               Search requests
@@ -851,7 +851,7 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
 
       {/* Requests List */}
       <Tabs defaultValue="all" className="space-y-4 w-full">
-        <TabsList className="w-full justify-start overflow-x-auto flex-nowrap h-auto py-2">
+        <TabsList className="w-full justify-start py-1 px-1">
           <TabsTrigger value="all" className="whitespace-nowrap">
             All Requests
             <Badge variant="secondary" className="ml-2">

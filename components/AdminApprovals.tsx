@@ -1412,43 +1412,43 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
       )}
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-600">My Pending Queue</p>
-                <p className="text-2xl font-bold text-yellow-600">
+      <div className="grid grid-cols-3 gap-2 sm:gap-4">
+        <Card className="py-0">
+          <CardContent className="p-3 sm:p-5 [&:last-child]:pb-3 sm:[&:last-child]:pb-5">
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-sm text-gray-600 truncate">My Pending Queue</p>
+                <p className="text-lg sm:text-2xl font-bold text-yellow-600 leading-tight">
                   {pendingRequests.filter((r) => isCurrentApprover(r)).length}
                 </p>
               </div>
-              <AlertCircle className="w-8 h-8 text-yellow-600" />
+              <AlertCircle className="w-5 h-5 sm:w-8 sm:h-8 text-yellow-600 shrink-0" />
             </div>
           </CardContent>
         </Card>
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-600">Approved</p>
-                <p className="text-2xl font-bold text-green-600">
+        <Card className="py-0">
+          <CardContent className="p-3 sm:p-5 [&:last-child]:pb-3 sm:[&:last-child]:pb-5">
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-sm text-gray-600 truncate">Approved</p>
+                <p className="text-lg sm:text-2xl font-bold text-green-600 leading-tight">
                   {approvedRequests.length}
                 </p>
               </div>
-              <CheckCircle className="w-8 h-8 text-green-600" />
+              <CheckCircle className="w-5 h-5 sm:w-8 sm:h-8 text-green-600 shrink-0" />
             </div>
           </CardContent>
         </Card>
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-600">Rejected</p>
-                <p className="text-2xl font-bold text-red-600">
+        <Card className="py-0">
+          <CardContent className="p-3 sm:p-5 [&:last-child]:pb-3 sm:[&:last-child]:pb-5">
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-sm text-gray-600 truncate">Rejected</p>
+                <p className="text-lg sm:text-2xl font-bold text-red-600 leading-tight">
                   {rejectedRequests.length}
                 </p>
               </div>
-              <XCircle className="w-8 h-8 text-red-600" />
+              <XCircle className="w-5 h-5 sm:w-8 sm:h-8 text-red-600 shrink-0" />
             </div>
           </CardContent>
         </Card>

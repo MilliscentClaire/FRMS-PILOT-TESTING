@@ -29,7 +29,6 @@ import { Bell, Check, X, Clock, DollarSign, Ban } from "lucide-react";
 import { Button } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Badge } from "./ui/badge";
-import { ScrollArea } from "./ui/scroll-area";
 import { Separator } from "./ui/separator";
 
 export interface Notification {
@@ -128,22 +127,22 @@ export function NotificationCenter({
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-96 p-0" align="end">
-        <div className="flex items-center justify-between p-4 border-b">
-          <div>
-            <h3 className="font-semibold">Notifications</h3>
-            <p className="text-sm text-gray-600">
+      <PopoverContent align="end" sideOffset={8} collisionPadding={16} className="w-[calc(100vw-32px)] sm:w-96 max-w-[384px] p-0 overflow-hidden">
+        <div className="flex items-center justify-between gap-2 p-3.5 sm:p-4 border-b">
+          <div className="min-w-0">
+            <h3 className="text-sm sm:text-base font-semibold">Notifications</h3>
+            <p className="text-xs sm:text-sm text-gray-600">
               {unreadCount > 0 ? `${unreadCount} unread` : "All caught up!"}
             </p>
           </div>
           {notifications.length > 0 && (
-            <div className="flex gap-2">
+            <div className="flex items-center gap-1 sm:gap-2 shrink-0">
               {unreadCount > 0 && (
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={onMarkAllAsRead}
-                  className="text-xs"
+                  className="h-7 px-2 text-xs"
                 >
                   Mark all read
                 </Button>
@@ -152,7 +151,7 @@ export function NotificationCenter({
                 variant="ghost"
                 size="sm"
                 onClick={onClearAll}
-                className="text-xs text-red-600 hover:text-red-700"
+                className="h-7 px-2 text-xs text-red-600 hover:text-red-700"
               >
                 Clear all
               </Button>
@@ -160,12 +159,12 @@ export function NotificationCenter({
           )}
         </div>
 
-        <ScrollArea className="h-[400px]">
+        <div className="max-h-[55dvh] sm:max-h-[380px] overflow-y-auto">
           {notifications.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center">
-              <Bell className="w-12 h-12 text-gray-300 mb-3" />
-              <p className="text-gray-500">No notifications yet</p>
-              <p className="text-sm text-gray-400 mt-1">
+            <div className="flex flex-col items-center justify-center py-10 sm:py-12 px-4 text-center">
+              <Bell className="w-10 h-10 sm:w-12 sm:h-12 text-gray-300 mb-3" />
+              <p className="text-sm text-gray-500">No notifications yet</p>
+              <p className="text-xs sm:text-sm text-gray-400 mt-1">
                 You'll be notified about request updates here
               </p>
             </div>
@@ -176,7 +175,7 @@ export function NotificationCenter({
                   key={notification.id}
                   role="button"
                   tabIndex={0}
-                  className={`p-4 transition-colors cursor-pointer hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-[#C41E3A] focus:ring-inset ${getNotificationBgColor(
+                  className={`p-3.5 sm:p-4 transition-colors cursor-pointer hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-[#C41E3A] focus:ring-inset ${getNotificationBgColor(
                     notification.type,
                     notification.read,
                   )} ${!notification.read ? "border-l-4" : ""}`}
@@ -195,8 +194,8 @@ export function NotificationCenter({
                   }}
                   aria-label={`${notification.read ? "Read" : "Unread"} notification: ${notification.title}`}
                 >
-                  <div className="flex gap-3">
-                    <div className="flex-shrink-0 mt-1">
+                  <div className="flex gap-2.5 sm:gap-3">
+                    <div className="flex-shrink-0 mt-0.5">
                       {getNotificationIcon(notification.type)}
                     </div>
                     <div className="flex-1 min-w-0">
@@ -210,14 +209,14 @@ export function NotificationCenter({
                           <div className="w-2 h-2 rounded-full bg-[#C41E3A] flex-shrink-0 mt-1" />
                         )}
                       </div>
-                      <p className="text-sm text-gray-600 mb-2">
+                      <p className="text-xs sm:text-sm text-gray-600 mb-2 leading-relaxed">
                         {notification.message}
                       </p>
-                      <div className="flex items-center justify-between">
-                        <p className="text-xs text-gray-500">
+                      <div className="flex items-center justify-between flex-wrap gap-1">
+                        <p className="text-xs text-gray-500 truncate max-w-[70%]">
                           Request: {notification.requestName}
                         </p>
-                        <p className="text-xs text-gray-400">
+                        <p className="text-xs text-gray-400 shrink-0">
                           {formatTimestamp(notification.timestamp)}
                         </p>
                       </div>
@@ -227,7 +226,7 @@ export function NotificationCenter({
               ))}
             </div>
           )}
-        </ScrollArea>
+        </div>
       </PopoverContent>
     </Popover>
   );

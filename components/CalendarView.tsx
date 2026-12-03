@@ -548,22 +548,22 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
         title={currentUser.name ? `Welcome, ${currentUser.name}` : "Facility Calendar"}
         subtitle="Your overall view of campus schedules, availability, and approval activity"
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-xs py-1 px-3 shadow-2xs font-medium">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block mr-1.5" />
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap sm:flex-nowrap w-full sm:w-auto">
+            <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] sm:text-xs py-0.5 sm:py-1 px-2 sm:px-3 shadow-2xs font-medium whitespace-nowrap">
+              <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-emerald-500 inline-block mr-1 sm:mr-1.5" />
               {events.filter(e => e.status === "approved").length} Confirmed
             </Badge>
-            <Badge className="bg-blue-50 text-blue-700 border-blue-200 text-xs py-1 px-3 shadow-2xs font-medium">
-              <span className="w-2 h-2 rounded-full bg-blue-500 inline-block mr-1.5" />
+            <Badge className="bg-blue-50 text-blue-700 border-blue-200 text-[10px] sm:text-xs py-0.5 sm:py-1 px-2 sm:px-3 shadow-2xs font-medium whitespace-nowrap">
+              <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-blue-500 inline-block mr-1 sm:mr-1.5" />
               {events.filter(e => e.status === "pending").length} Incoming for Approval
             </Badge>
             {canCreateRequest && (
               <button
                 type="button"
                 onClick={() => navigate("/request")}
-                className="inline-flex items-center gap-1.5 rounded-md bg-[#C41E3A] hover:bg-[#8B1538] text-white text-xs py-1 px-3 shadow-2xs font-medium transition-colors cursor-pointer"
+                className="ml-auto sm:ml-0 inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-md bg-[#C41E3A] hover:bg-[#8B1538] text-white text-[10px] sm:text-xs h-6 sm:h-auto py-0.5 sm:py-1 px-2 sm:px-3 shadow-2xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                 New Request
               </button>
             )}
@@ -572,45 +572,47 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
       />
 
       {/* At-a-glance schedule and approval overview */}
-      <div className="grid grid-cols-2 xl:grid-cols-5 gap-3">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Events Today</CardDescription>
-            <CardTitle className="text-2xl">{todayEventCount}</CardTitle>
+      <div className="grid grid-cols-2 xl:grid-cols-5 gap-2.5 sm:gap-3">
+        <Card className="gap-1 sm:gap-1.5 py-3 px-3.5 sm:p-4 shadow-2xs">
+          <CardHeader className="p-0 gap-0.5">
+            <CardDescription className="text-[11px] sm:text-xs font-medium">Events Today</CardDescription>
+            <CardTitle className="text-xl sm:text-2xl font-bold leading-tight">{todayEventCount}</CardTitle>
           </CardHeader>
-          <CardContent className="pt-0 text-xs text-gray-500">On the selected filters</CardContent>
+          <CardContent className="p-0 [&:last-child]:pb-0 text-[11px] sm:text-xs text-gray-500 leading-snug">On the selected filters</CardContent>
         </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Next 7 Days</CardDescription>
-            <CardTitle className="text-2xl">{nextSevenDaysCount}</CardTitle>
+        <Card className="gap-1 sm:gap-1.5 py-3 px-3.5 sm:p-4 shadow-2xs">
+          <CardHeader className="p-0 gap-0.5">
+            <CardDescription className="text-[11px] sm:text-xs font-medium">Next 7 Days</CardDescription>
+            <CardTitle className="text-xl sm:text-2xl font-bold leading-tight">{nextSevenDaysCount}</CardTitle>
           </CardHeader>
-          <CardContent className="pt-0 text-xs text-gray-500">Upcoming reservations</CardContent>
+          <CardContent className="p-0 [&:last-child]:pb-0 text-[11px] sm:text-xs text-gray-500 leading-snug">Upcoming reservations</CardContent>
         </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Pending Approval</CardDescription>
-            <CardTitle className="text-2xl text-amber-600">{pendingApprovalCount}</CardTitle>
+        <Card className="gap-1 sm:gap-1.5 py-3 px-3.5 sm:p-4 shadow-2xs">
+          <CardHeader className="p-0 gap-0.5">
+            <CardDescription className="text-[11px] sm:text-xs font-medium">Pending Approval</CardDescription>
+            <CardTitle className="text-xl sm:text-2xl font-bold leading-tight text-amber-600">{pendingApprovalCount}</CardTitle>
           </CardHeader>
-          <CardContent className="pt-0 text-xs text-gray-500">Requests in the approval workflow</CardContent>
+          <CardContent className="p-0 [&:last-child]:pb-0 text-[11px] sm:text-xs text-gray-500 leading-snug">Requests in the approval workflow</CardContent>
         </Card>
-        <Card className={myActionCount > 0 ? "border-rose-300 bg-rose-50" : undefined}>
-          <CardHeader className="pb-2">
-            <CardDescription>{canReviewApprovals ? "Needs Your Review" : "Approval Bottlenecks"}</CardDescription>
-            <CardTitle className={`text-2xl ${myActionCount > 0 ? "text-rose-700" : "text-gray-900"}`}>
+        <Card className={`gap-1 sm:gap-1.5 py-3 px-3.5 sm:p-4 shadow-2xs ${myActionCount > 0 ? "border-rose-300 bg-rose-50" : ""}`}>
+          <CardHeader className="p-0 gap-0.5">
+            <CardDescription className="text-[11px] sm:text-xs font-medium">{canReviewApprovals ? "Needs Your Review" : "Approval Bottlenecks"}</CardDescription>
+            <CardTitle className={`text-xl sm:text-2xl font-bold leading-tight ${myActionCount > 0 ? "text-rose-700" : "text-gray-900"}`}>
               {canReviewApprovals ? myActionCount : pendingApprovalCount}
             </CardTitle>
           </CardHeader>
-          <CardContent className="pt-0 text-xs text-gray-600">
+          <CardContent className="p-0 [&:last-child]:pb-0 text-[11px] sm:text-xs text-gray-600 leading-snug">
             {canReviewApprovals ? "Pending at a stage you can review" : "Waiting on an approver"}
           </CardContent>
         </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Facilities Available</CardDescription>
-            <CardTitle className="text-2xl">{availableFacilityCount} / {facilities.length}</CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0 text-xs text-gray-500">Current facility availability</CardContent>
+        <Card className="col-span-2 xl:col-span-1 gap-1 sm:gap-1.5 py-3 px-3.5 sm:p-4 shadow-2xs">
+          <div className="flex flex-row items-center justify-between xl:flex-col xl:items-stretch gap-2 xl:gap-1">
+            <CardHeader className="p-0 gap-0.5">
+              <CardDescription className="text-[11px] sm:text-xs font-medium">Facilities Available</CardDescription>
+              <CardTitle className="text-xl sm:text-2xl font-bold leading-tight">{availableFacilityCount} / {facilities.length}</CardTitle>
+            </CardHeader>
+            <CardContent className="p-0 [&:last-child]:pb-0 text-[11px] sm:text-xs text-gray-500 leading-snug text-right xl:text-left">Current facility availability</CardContent>
+          </div>
         </Card>
       </div>
 
@@ -646,8 +648,8 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
       </div>
 
       {/* Calendar filters */}
-      <Card>
-        <CardContent className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-5">
+      <Card className="py-0 shadow-2xs">
+        <CardContent className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 p-3.5 sm:p-5 [&:last-child]:pb-3.5 sm:[&:last-child]:pb-5">
           <div className="space-y-1">
             <label className="text-xs font-medium text-gray-600" htmlFor="calendar-department-filter">
               Office / Department
@@ -704,10 +706,10 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
       </Card>
 
       {/* Main Calendar Card */}
-      <Card className="border-rose-950/10 shadow-sm shadow-rose-900/5 bg-white/95 backdrop-blur">
-        <CardHeader className="flex flex-col md:flex-row items-start md:items-center justify-between pb-3 pt-4 gap-4">
+      <Card className="border-rose-950/10 shadow-sm shadow-rose-900/5 bg-white/95 backdrop-blur py-0 gap-3 sm:gap-5">
+        <CardHeader className="flex flex-col md:flex-row items-start md:items-center justify-between p-3.5 sm:p-6 pb-2 sm:pb-3 gap-3">
           <div className="flex-1">
-            <h2 className="text-xl font-bold tracking-tight uppercase">
+            <h2 className="text-lg sm:text-xl font-bold tracking-tight uppercase">
               {viewMode === "week"
                 ? `${weekStart.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${weekEnd.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`
                 : currentMonth.toLocaleDateString("en-US", {
@@ -717,10 +719,10 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
             </h2>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 w-full md:w-auto overflow-hidden">
+          <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-4 w-full md:w-auto overflow-hidden">
             {/* View Mode Toggle */}
             <div
-              className="flex items-center bg-gray-100/50 p-1 rounded-lg w-full sm:w-auto overflow-x-auto [&::-webkit-scrollbar]:hidden"
+              className="flex items-center bg-gray-100/70 p-1 rounded-lg flex-1 sm:flex-none sm:w-auto overflow-x-auto [&::-webkit-scrollbar]:hidden"
               style={{ scrollbarWidth: "none" }}
             >
               <Button
@@ -744,7 +746,7 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
             </div>
 
             {/* Navigation */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <Button
                 variant="outline"
                 size="icon"
@@ -769,7 +771,7 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
           </div>
         </CardHeader>
 
-        <CardContent>
+        <CardContent className="px-3 pb-4 sm:px-6 sm:pb-6 [&:last-child]:pb-4 sm:[&:last-child]:pb-6">
           {/* Weekly Schedule View */}
           {viewMode === "week" && (
             <div className="overflow-x-auto">

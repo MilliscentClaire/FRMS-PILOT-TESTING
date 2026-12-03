@@ -207,18 +207,21 @@
     -webkit-overflow-scrolling: touch;
   }
 
-  /* Touch-friendly tap targets */
+  /* Touch-friendly tap targets & iOS Safari fixes */
   @media (max-width: 768px) {
-    button, [role="button"], a {
-      min-height: 44px;
+    /* Keep checkboxes, switches, and circular indicators proportional (never vertically stretched) */
+    [data-slot="checkbox"],
+    [role="checkbox"],
+    [role="switch"] {
+      min-height: 0;
+      min-width: 0;
     }
 
-    /* Ensure dialogs/modals don't overflow on iPhone */
+    /* Ensure dialogs/modals don't overflow on iPhone while remaining centered */
     [data-radix-dialog-content],
     [role="dialog"] {
-      max-width: calc(100vw - 2rem) !important;
+      max-width: calc(100vw - 1.5rem) !important;
       max-height: calc(100dvh - 2rem) !important;
-      margin: 1rem !important;
     }
 
     /* Tables scroll horizontally on small screens */
@@ -229,9 +232,38 @@
     }
 
     /* Prevent input zoom on iOS (font-size must be >= 16px) */
-    input, textarea, select {
+    input:not([type="file"]):not([type="checkbox"]):not([type="radio"]),
+    textarea,
+    select {
       font-size: 16px !important;
     }
+  }
+
+  /* Scale root rem down smoothly on phones so cards, buttons, and typography feel phone-proportioned */
+  @media (max-width: 640px) {
+    :root {
+      --font-size: 14px;
+    }
+  }
+
+  /* Crisp native time/date controls on iOS Safari */
+  input[type="time"],
+  input[type="date"] {
+    -webkit-appearance: none;
+    appearance: none;
+    background-color: #ffffff;
+    min-height: 2.5rem;
+    text-align: left;
+  }
+
+  input[type="time"]::-webkit-date-and-time-value,
+  input[type="date"]::-webkit-date-and-time-value {
+    text-align: left;
+  }
+
+  html,
+  body {
+    overscroll-behavior-y: none;
   }
 
   /* Card grids: 1 col on mobile, scale up */
@@ -283,4 +315,42 @@
 [data-sonner-toast] [data-description] {
   color: #000000 !important;
   opacity: 1 !important;
+}
+
+@media (max-width: 640px) {
+  [data-sonner-toaster] {
+    left: 16px !important;
+    right: 16px !important;
+    width: auto !important;
+    max-width: calc(100vw - 32px) !important;
+    bottom: calc(5.25rem + env(safe-area-inset-bottom)) !important;
+    transform: none !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+  }
+
+  [data-sonner-toaster] [data-sonner-toast] {
+    left: 0 !important;
+    right: 0 !important;
+    width: 100% !important;
+    max-width: 340px !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+    padding: 10px 12px !important;
+    font-size: 12.5px !important;
+    line-height: 1.35 !important;
+    border-radius: 10px !important;
+    box-sizing: border-box !important;
+  }
+
+  [data-sonner-toaster] [data-sonner-toast] [data-title] {
+    font-size: 12.5px !important;
+    line-height: 1.3 !important;
+  }
+
+  [data-sonner-toaster] [data-sonner-toast] [data-description] {
+    font-size: 11.5px !important;
+    line-height: 1.35 !important;
+  }
 }

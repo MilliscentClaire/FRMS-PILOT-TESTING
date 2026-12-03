@@ -174,7 +174,7 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Welcome Section */}
       <PageHeader
         title={<>Welcome back, {currentUser.name}!</>}
@@ -189,16 +189,16 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
 
       {/* Quick Actions */}
       {currentUser.role !== "admin" && (
-        <Card className="bg-gradient-to-br from-[#C41E3A] to-[#8B1538] text-white border-0">
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between">
+        <Card className="bg-gradient-to-br from-[#C41E3A] to-[#8B1538] text-white border-0 py-0">
+          <CardContent className="p-4 sm:p-6 [&:last-child]:pb-4 sm:[&:last-child]:pb-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h3 className="text-white mb-2">
+                <h3 className="text-white mb-1 sm:mb-2">
                   {currentUser.role === "guest"
                     ? "Need to reserve a facility for your event?"
                     : "Need to reserve a facility?"}
                 </h3>
-                <p className="text-white/90 text-sm">
+                <p className="text-white/90 text-xs sm:text-sm">
                   {currentUser.role === "guest"
                     ? "Submit a proposal and receive payment details after approval"
                     : "Submit a new request in just a few clicks"}
@@ -206,7 +206,7 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
               </div>
               <Button
                 onClick={() => onNavigate("request")}
-                className="bg-white text-[#C41E3A] hover:bg-gray-100"
+                className="bg-white text-[#C41E3A] hover:bg-gray-100 self-start sm:self-auto shrink-0"
               >
                 <Plus className="w-4 h-4 mr-2" />
                 New Request
@@ -217,61 +217,61 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
       )}
 
       {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 2xl:grid-cols-4 gap-2.5 sm:gap-4">
         {currentUser.role === "admin" ? (
           <>
             <Card>
-              <CardHeader className="pb-3">
-                <CardDescription>Total Requests</CardDescription>
-                <CardTitle className="text-3xl">
+              <CardHeader className="pb-1 sm:pb-2">
+                <CardDescription className="text-xs sm:text-sm">Total Requests</CardDescription>
+                <CardTitle className="text-2xl sm:text-3xl font-bold">
                   {adminStats.totalRequests}
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="flex items-center gap-2 text-sm text-gray-600">
-                  <Calendar className="w-4 h-4" />
+                <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm text-gray-600">
+                  <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                   <span>This month</span>
                 </div>
               </CardContent>
             </Card>
             <Card>
-              <CardHeader className="pb-3">
-                <CardDescription>Pending Approvals</CardDescription>
-                <CardTitle className="text-3xl text-[#C41E3A]">
+              <CardHeader className="pb-1 sm:pb-2">
+                <CardDescription className="text-xs sm:text-sm">Pending Approvals</CardDescription>
+                <CardTitle className="text-2xl sm:text-3xl font-bold text-[#C41E3A]">
                   {adminStats.pendingApprovals}
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="flex items-center gap-2 text-sm text-gray-600">
-                  <AlertCircle className="w-4 h-4" />
+                <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm text-gray-600">
+                  <AlertCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                   <span>Needs attention</span>
                 </div>
               </CardContent>
             </Card>
             <Card>
-              <CardHeader className="pb-3">
-                <CardDescription>Active Facilities</CardDescription>
-                <CardTitle className="text-3xl">
+              <CardHeader className="pb-1 sm:pb-2">
+                <CardDescription className="text-xs sm:text-sm">Active Facilities</CardDescription>
+                <CardTitle className="text-2xl sm:text-3xl font-bold">
                   {adminStats.facilities}
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="flex items-center gap-2 text-sm text-gray-600">
-                  <Calendar className="w-4 h-4" />
+                <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm text-gray-600">
+                  <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                   <span>Available for booking</span>
                 </div>
               </CardContent>
             </Card>
             <Card>
-              <CardHeader className="pb-3">
-                <CardDescription>Active Users</CardDescription>
-                <CardTitle className="text-3xl">
+              <CardHeader className="pb-1 sm:pb-2">
+                <CardDescription className="text-xs sm:text-sm">Active Users</CardDescription>
+                <CardTitle className="text-2xl sm:text-3xl font-bold">
                   {adminStats.activeUsers}
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="flex items-center gap-2 text-sm text-gray-600">
-                  <Clock className="w-4 h-4" />
+                <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm text-gray-600">
+                  <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                   <span>Registered</span>
                 </div>
               </CardContent>
@@ -280,55 +280,55 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
         ) : (
           <>
             <Card>
-              <CardHeader className="pb-3">
-                <CardDescription>Total Requests</CardDescription>
-                <CardTitle className="text-3xl">{stats.total}</CardTitle>
+              <CardHeader className="pb-1 sm:pb-2">
+                <CardDescription className="text-xs sm:text-sm">Total Requests</CardDescription>
+                <CardTitle className="text-2xl sm:text-3xl font-bold">{stats.total}</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="flex items-center gap-2 text-sm text-gray-600">
-                  <Calendar className="w-4 h-4" />
+                <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm text-gray-600">
+                  <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                   <span>All time</span>
                 </div>
               </CardContent>
             </Card>
             <Card>
-              <CardHeader className="pb-3">
-                <CardDescription>Pending</CardDescription>
-                <CardTitle className="text-3xl text-[#C41E3A]">
+              <CardHeader className="pb-1 sm:pb-2">
+                <CardDescription className="text-xs sm:text-sm">Pending</CardDescription>
+                <CardTitle className="text-2xl sm:text-3xl font-bold text-[#C41E3A]">
                   {stats.pending}
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="flex items-center gap-2 text-sm text-gray-600">
-                  <Clock className="w-4 h-4" />
+                <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm text-gray-600">
+                  <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                   <span>Awaiting review</span>
                 </div>
               </CardContent>
             </Card>
             <Card>
-              <CardHeader className="pb-3">
-                <CardDescription>Approved</CardDescription>
-                <CardTitle className="text-3xl text-green-600">
+              <CardHeader className="pb-1 sm:pb-2">
+                <CardDescription className="text-xs sm:text-sm">Approved</CardDescription>
+                <CardTitle className="text-2xl sm:text-3xl font-bold text-green-600">
                   {stats.approved}
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="flex items-center gap-2 text-sm text-gray-600">
-                  <CheckCircle className="w-4 h-4" />
+                <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm text-gray-600">
+                  <CheckCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                   <span>Confirmed</span>
                 </div>
               </CardContent>
             </Card>
             <Card>
-              <CardHeader className="pb-3">
-                <CardDescription>Rejected</CardDescription>
-                <CardTitle className="text-3xl text-gray-600">
+              <CardHeader className="pb-1 sm:pb-2">
+                <CardDescription className="text-xs sm:text-sm">Rejected</CardDescription>
+                <CardTitle className="text-2xl sm:text-3xl font-bold text-gray-600">
                   {stats.rejected}
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="flex items-center gap-2 text-sm text-gray-600">
-                  <XCircle className="w-4 h-4" />
+                <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm text-gray-600">
+                  <XCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                   <span>Not approved</span>
                 </div>
               </CardContent>
