@@ -297,7 +297,16 @@ export async function syncDirectory(prisma, log = console.log) {
       stats.advisersAdded += 1;
     } else if (existing.role === 'faculty' && existing.subtype === 'advisor') {
       const merged = [...new Set([...parseOrganizationNames(existing.organizations), ...a.orgs])];
-      await prisma.user.update({ where: { id: existing.id }, data: { organizations: JSON.stringify(merged) } });
+      const nextDept =
+        !existing.department ||
+        existing.department === 'Office of Student Affairs' ||
+        existing.department === 'Unassigned'
+          ? a.department
+          : existing.department;
+      await prisma.user.update({
+        where: { id: existing.id },
+        data: { organizations: JSON.stringify(merged), department: nextDept },
+      });
       stats.advisersUpdated += 1;
     } else {
       stats.skipped.push(`${a.email} already exists as ${existing.role}/${existing.subtype || '-'}`);
@@ -316,7 +325,11 @@ export async function syncDirectory(prisma, log = console.log) {
       stats.presidentsAdded += 1;
     } else if (existing.role === 'student') {
       const merged = [...new Set([...(safeParse(existing.organizations)), ...p.orgs])];
-      await prisma.user.update({ where: { id: existing.id }, data: { organizations: JSON.stringify(merged) } });
+      const nextDept = p.department || existing.department;
+      await prisma.user.update({
+        where: { id: existing.id },
+        data: { organizations: JSON.stringify(merged), department: nextDept },
+      });
       stats.presidentsUpdated += 1;
     } else {
       stats.skipped.push(`${p.email} already exists as ${existing.role}/${existing.subtype || '-'}`);

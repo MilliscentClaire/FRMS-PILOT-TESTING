@@ -7,6 +7,7 @@ import {
   resolveOrganizationAdviser,
   resolveStudentBookingIdentity,
 } from '../lib/accreditedOrgs';
+import { resolveSponsorRouting } from '../lib/sponsorRoutingUtils';
 import { OSA_ADVISER_FALLBACK } from '../lib/accreditedOrgsData';
 import { Step1ActivityDetails } from '../components/request-form/Step1ActivityDetails';
 import { workflowEngine } from '../components/WorkflowEngine';
@@ -96,18 +97,35 @@ describe('Student Organization & Locked Directory Adviser Binding', () => {
     expect(orgs[0].isOsaFallback).toBe(false);
   });
 
-  it('locks councils and publications without listed advisers to OSA Director Geo-Nell E. Rivera', () => {
+  it('assigns real directory advisers to councils/publication and falls back to OSA Director only when Excel adviser cell is blank', () => {
     const usg = resolveOrganizationAdviser('University Student Government (USG)');
     expect(usg).not.toBeNull();
-    expect(usg!.adviserName).toBe(OSA_ADVISER_FALLBACK.name);
-    expect(usg!.adviserEmail).toBe(OSA_ADVISER_FALLBACK.email);
-    expect(usg!.isOsaFallback).toBe(true);
+    expect(usg!.adviserName).toBe('Earl Dwight Serrado');
+    expect(usg!.adviserListed).toBe(true);
+    expect(usg!.isOsaFallback).toBe(false);
+    expect(usg!.department).toBe('Student Government & Councils');
+
+    const fsofs = resolveOrganizationAdviser('FSOFS');
+    expect(fsofs).not.toBeNull();
+    expect(fsofs!.adviserName).toBe('Kenjie E. Jimenea');
+    expect(fsofs!.adviserListed).toBe(true);
+    expect(fsofs!.department).toBe('Student Government & Councils');
 
     const democrat = resolveOrganizationAdviser('The Democrat');
     expect(democrat).not.toBeNull();
-    expect(democrat!.adviserName).toBe('Geo-Nell E. Rivera');
-    expect(democrat!.adviserEmail).toBe('coordinator.sa@unc.edu.ph');
-    expect(democrat!.isOsaFallback).toBe(true);
+    expect(democrat!.adviserName).toBe('Daisy Castañeda-Senosin');
+    expect(democrat!.adviserEmail).toBe('daisy.castaneda-senosin@unc.edu.ph');
+    expect(democrat!.adviserListed).toBe(true);
+    expect(democrat!.isOsaFallback).toBe(false);
+    expect(democrat!.department).toBe('School Publication');
+
+    // CIS College Council has a blank Adviser cell in the Excel directory -> falls back to OSA Director
+    const cis = resolveOrganizationAdviser('Computer and Information Sciences College Council');
+    expect(cis).not.toBeNull();
+    expect(cis!.adviserName).toBe(OSA_ADVISER_FALLBACK.name);
+    expect(cis!.adviserEmail).toBe(OSA_ADVISER_FALLBACK.email);
+    expect(cis!.adviserListed).toBe(false);
+    expect(cis!.isOsaFallback).toBe(true);
   });
 
   it('resolveStudentBookingIdentity locks org adviser, supports own department, and rejects foreign orgs/depts', () => {
@@ -242,18 +260,21 @@ describe('Student Organization & Locked Directory Adviser Binding', () => {
       name: 'Earl Lawrence Bacsain',
       email: 'thedemocrat@unc.edu.ph',
       role: 'student',
-      department: 'Office of Student Affairs',
+      department: 'School Publication',
       organizations: JSON.stringify(['The Democrat (Editor-in-Chief)']),
     };
     const democratOrgs = getUserConnectedOrganizations(democratUser);
     expect(democratOrgs).toHaveLength(1);
     expect(democratOrgs[0].name).toBe('The Democrat');
     expect(democratOrgs[0].category).toBe('School Publication');
+    expect(democratOrgs[0].department).toBe('School Publication');
+    expect(democratOrgs[0].adviserName).toBe('Daisy Castañeda-Senosin');
     expect(democratOrgs[0].presidentTitle).toBe('Editor-in-Chief');
     expect(isInstitutionalOrgAccount(democratOrgs)).toBe(true);
     expect(canStudentRequestAsDepartment(democratUser, democratOrgs)).toBe(false);
     expect(resolveStudentBookingIdentity(democratUser, 'none').ok).toBe(false);
     expect(resolveStudentBookingIdentity(democratUser, 'The Democrat').ok).toBe(true);
+    expect(resolveSponsorRouting('The Democrat', 'School Publication').shouldSkipDeanStage).toBe(true);
 
     const { unmount } = render(
       <Step1ActivityDetails
@@ -261,13 +282,16 @@ describe('Student Organization & Locked Directory Adviser Binding', () => {
           currentUser: democratUser,
           requestingOrg: 'The Democrat',
           requestingDept: 'The Democrat',
-          adviserName: OSA_ADVISER_FALLBACK.name,
-          adviserEmail: OSA_ADVISER_FALLBACK.email,
+          adviserName: 'Daisy Castañeda-Senosin',
+          adviserEmail: 'daisy.castaneda-senosin@unc.edu.ph',
         })}
       />,
     );
     expect(screen.getByText('Official Student Organization')).toBeInTheDocument();
     expect(screen.getByText('Editor-in-Chief')).toBeInTheDocument();
+    expect(screen.getByText('Daisy Castañeda-Senosin')).toBeInTheDocument();
+    expect(screen.getByText('Organization Classification')).toBeInTheDocument();
+    expect(screen.getByText('School Publication')).toBeInTheDocument();
     expect(screen.queryByText('Student of My Department')).not.toBeInTheDocument();
     expect(
       screen.getByText(/School Publication · Overseen by Office of Student Affairs/i),
@@ -295,13 +319,14 @@ describe('Student Organization & Locked Directory Adviser Binding', () => {
       name: 'Francis Sairt I Dumada-ug',
       email: 'francissairt.dumada-ug@unc.edu.ph',
       role: 'student',
-      department: 'Office of Student Affairs',
+      department: 'Fraternity / Sorority Organization',
       organizations: JSON.stringify(['Alpha Phi Omega (President)']),
     };
     const apoOrgs = getUserConnectedOrganizations(apoUser);
     expect(isInstitutionalOrgAccount(apoOrgs)).toBe(false);
     expect(canStudentRequestAsDepartment(apoUser, apoOrgs)).toBe(false);
     expect(resolveStudentBookingIdentity(apoUser, 'none').ok).toBe(false);
+    expect(resolveSponsorRouting('Alpha Phi Omega', 'Fraternity / Sorority Organization').shouldSkipDeanStage).toBe(true);
 
     render(
       <Step1ActivityDetails
@@ -316,11 +341,13 @@ describe('Student Organization & Locked Directory Adviser Binding', () => {
     );
     expect(screen.getByText('Student Organization')).toBeInTheDocument();
     expect(screen.queryByText('Student of My Department')).not.toBeInTheDocument();
+    expect(screen.getByText('Fraternity / Sorority Organization')).toBeInTheDocument();
     expect(
       screen.getByText(/Fraternity \/ Sorority Organization · Overseen by Office of Student Affairs/i),
     ).toBeInTheDocument();
 
     const cba = resolveOrganizationAdviser('CBA College Council');
     expect(cba?.department).toBe('School of Business and Accountancy (SBA)');
+    expect(cba?.adviserName).toBe('Gil Jose S. Sarte');
   });
 });

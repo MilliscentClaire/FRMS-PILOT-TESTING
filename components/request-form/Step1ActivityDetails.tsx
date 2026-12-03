@@ -6,6 +6,7 @@ import {
   canStudentRequestAsDepartment,
   getUserConnectedOrganizations,
   isInstitutionalOrgAccount,
+  normalizeDepartmentKey,
 } from "../../lib/accreditedOrgs";
 import type { AccreditedOrgRecord } from "../../lib/accreditedOrgsData.js";
 import { Label } from "../ui/label";
@@ -335,7 +336,7 @@ export function Step1ActivityDetails({
               const displayedOrg = activeConnectedOrg || connectedOrgs[0];
               const isOsaOverseen =
                 !displayedOrg.department ||
-                displayedOrg.department.toLowerCase().includes("student affairs");
+                normalizeDepartmentKey(displayedOrg.department) === "osa";
               const subtitleText = `${formatOrgCategoryLabel(displayedOrg.category)} · ${
                 isOsaOverseen
                   ? "Overseen by Office of Student Affairs"
@@ -1234,11 +1235,22 @@ export function Step1ActivityDetails({
 
       <div className="grid grid-cols-1 2xl:grid-cols-2 gap-6">
         <div className="space-y-4">
-          {/* Always show the user's fixed department */}
+          {/* Always show the user's fixed department or organization classification */}
           <div className="space-y-2">
-            <Label>Your Department</Label>
+            <Label>
+              {isStudentUser && !allowDepartmentOption
+                ? "Organization Classification"
+                : "Your Department"}
+            </Label>
             <div className="p-3 bg-gray-50 border border-gray-200 rounded-md text-gray-700">
-              {currentUser.department || "No department assigned"}
+              {isStudentUser && !allowDepartmentOption
+                ? activeConnectedOrg?.department &&
+                  activeConnectedOrg.department.toLowerCase() !== "office of student affairs"
+                  ? activeConnectedOrg.department
+                  : formatOrgCategoryLabel(activeConnectedOrg?.category) ||
+                    currentUser.department ||
+                    "Student Organization"
+                : currentUser.department || "No department assigned"}
             </div>
           </div>
 

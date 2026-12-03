@@ -13,6 +13,7 @@ export {
   getUserConnectedOrganizations,
   isInstitutionalOrgAccount,
   mergeAccreditedDirectory,
+  normalizeDepartmentKey,
   resolveOrganizationAdviser,
   resolveStudentBookingIdentity,
   type ConnectedOrganization,
