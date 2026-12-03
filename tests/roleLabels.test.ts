@@ -24,6 +24,22 @@ describe('getRoleLabel', () => {
     [{ role: 'faculty', subtype: 'advisor' }, 'ORGANIZATION ADVISER'],
     [{ role: 'faculty', subtype: 'dean' }, 'DEAN / DEPARTMENT HEAD'],
     [{ role: 'student' }, 'STUDENT'],
+    [
+      {
+        role: 'student',
+        email: 'thedemocrat@unc.edu.ph',
+        organizations: JSON.stringify(['The Democrat (Editor-in-Chief)']),
+      },
+      'STUDENT ORGANIZATION',
+    ],
+    [
+      {
+        role: 'student',
+        email: 'xyrenejen.quinto@unc.edu.ph',
+        department: 'College of Engineering and Architecture (CEA)',
+      },
+      'STUDENT ORGANIZATION',
+    ],
     [{ role: 'guest' }, 'EXTERNAL GUEST'],
   ];
   it.each(cases)('%j -> %s', (u, expected) => {

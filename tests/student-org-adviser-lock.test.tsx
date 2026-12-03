@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import {
+  canStudentRequestAsDepartment,
   getUserConnectedOrganizations,
+  isInstitutionalOrgAccount,
   resolveOrganizationAdviser,
   resolveStudentBookingIdentity,
 } from '../lib/accreditedOrgs';
@@ -232,5 +234,93 @@ describe('Student Organization & Locked Directory Adviser Binding', () => {
     });
     expect(orgChain.some((s) => s.roleType === 'organization-adviser')).toBe(true);
     expect(orgChain.some((s) => s.roleType === 'initial-faculty')).toBe(true);
+  });
+
+  it('locks institutional (The Democrat, SCIS Council) and OSA-overseen orgs (Alpha Phi Omega) to org-only Requesting As', () => {
+    const democratUser: User = {
+      id: 'stu-democrat',
+      name: 'Earl Lawrence Bacsain',
+      email: 'thedemocrat@unc.edu.ph',
+      role: 'student',
+      department: 'Office of Student Affairs',
+      organizations: JSON.stringify(['The Democrat (Editor-in-Chief)']),
+    };
+    const democratOrgs = getUserConnectedOrganizations(democratUser);
+    expect(democratOrgs).toHaveLength(1);
+    expect(democratOrgs[0].name).toBe('The Democrat');
+    expect(democratOrgs[0].category).toBe('School Publication');
+    expect(democratOrgs[0].presidentTitle).toBe('Editor-in-Chief');
+    expect(isInstitutionalOrgAccount(democratOrgs)).toBe(true);
+    expect(canStudentRequestAsDepartment(democratUser, democratOrgs)).toBe(false);
+    expect(resolveStudentBookingIdentity(democratUser, 'none').ok).toBe(false);
+    expect(resolveStudentBookingIdentity(democratUser, 'The Democrat').ok).toBe(true);
+
+    const { unmount } = render(
+      <Step1ActivityDetails
+        {...makeStep1Props({
+          currentUser: democratUser,
+          requestingOrg: 'The Democrat',
+          requestingDept: 'The Democrat',
+          adviserName: OSA_ADVISER_FALLBACK.name,
+          adviserEmail: OSA_ADVISER_FALLBACK.email,
+        })}
+      />,
+    );
+    expect(screen.getByText('Official Student Organization')).toBeInTheDocument();
+    expect(screen.getByText('Editor-in-Chief')).toBeInTheDocument();
+    expect(screen.queryByText('Student of My Department')).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/School Publication · Overseen by Office of Student Affairs/i),
+    ).toBeInTheDocument();
+    unmount();
+
+    const scisCouncilUser: User = {
+      id: 'stu-scis-council',
+      name: 'Leo Angelo Larre P. Agpoon',
+      email: 'cs.council@unc.edu.ph',
+      role: 'student',
+      department: 'School of Computer and Information Sciences (SCIS)',
+      organizations: JSON.stringify([
+        'Computer and Information Sciences College Council (President / Chairperson)',
+      ]),
+    };
+    const scisOrgs = getUserConnectedOrganizations(scisCouncilUser);
+    expect(scisOrgs[0].name).toBe('Computer and Information Sciences College Council');
+    expect(isInstitutionalOrgAccount(scisOrgs)).toBe(true);
+    expect(canStudentRequestAsDepartment(scisCouncilUser, scisOrgs)).toBe(false);
+    expect(resolveStudentBookingIdentity(scisCouncilUser, 'none').ok).toBe(false);
+
+    const apoUser: User = {
+      id: 'stu-apo',
+      name: 'Francis Sairt I Dumada-ug',
+      email: 'francissairt.dumada-ug@unc.edu.ph',
+      role: 'student',
+      department: 'Office of Student Affairs',
+      organizations: JSON.stringify(['Alpha Phi Omega (President)']),
+    };
+    const apoOrgs = getUserConnectedOrganizations(apoUser);
+    expect(isInstitutionalOrgAccount(apoOrgs)).toBe(false);
+    expect(canStudentRequestAsDepartment(apoUser, apoOrgs)).toBe(false);
+    expect(resolveStudentBookingIdentity(apoUser, 'none').ok).toBe(false);
+
+    render(
+      <Step1ActivityDetails
+        {...makeStep1Props({
+          currentUser: apoUser,
+          requestingOrg: 'Alpha Phi Omega',
+          requestingDept: 'Alpha Phi Omega',
+          adviserName: 'Gloria O. Labuanan',
+          adviserEmail: 'gloria.labuanan@unc.edu.ph',
+        })}
+      />,
+    );
+    expect(screen.getByText('Student Organization')).toBeInTheDocument();
+    expect(screen.queryByText('Student of My Department')).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Fraternity \/ Sorority Organization · Overseen by Office of Student Affairs/i),
+    ).toBeInTheDocument();
+
+    const cba = resolveOrganizationAdviser('CBA College Council');
+    expect(cba?.department).toBe('School of Business and Accountancy (SBA)');
   });
 });

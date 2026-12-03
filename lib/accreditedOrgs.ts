@@ -9,7 +9,9 @@ import {
 
 export {
   canManageOrgDirectory,
+  canStudentRequestAsDepartment,
   getUserConnectedOrganizations,
+  isInstitutionalOrgAccount,
   mergeAccreditedDirectory,
   resolveOrganizationAdviser,
   resolveStudentBookingIdentity,

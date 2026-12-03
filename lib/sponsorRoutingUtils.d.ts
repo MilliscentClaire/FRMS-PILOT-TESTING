@@ -80,6 +80,15 @@ export function getUserConnectedOrganizations(
   } | null,
   directory?: AccreditedOrgRecord[],
 ): ConnectedOrganization[];
+export function isInstitutionalOrgAccount(
+  connectedOrgs?: ConnectedOrganization[],
+): boolean;
+export function canStudentRequestAsDepartment(
+  user?: {
+    department?: string | null;
+  } | null,
+  connectedOrgs?: ConnectedOrganization[],
+): boolean;
 export function resolveStudentBookingIdentity(
   user?: {
     role?: string | null;

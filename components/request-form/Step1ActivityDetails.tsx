@@ -1,7 +1,12 @@
 import { useState, useEffect } from "react";
 
 import { Plus, Trash2, Search, ChevronDown, AlertTriangle, Check, Lock, Building2, Users } from "lucide-react";
-import { ACCREDITED_ORGANIZATIONS, getUserConnectedOrganizations } from "../../lib/accreditedOrgs";
+import {
+  ACCREDITED_ORGANIZATIONS,
+  canStudentRequestAsDepartment,
+  getUserConnectedOrganizations,
+  isInstitutionalOrgAccount,
+} from "../../lib/accreditedOrgs";
 import type { AccreditedOrgRecord } from "../../lib/accreditedOrgsData.js";
 import { Label } from "../ui/label";
 import { Input } from "../ui/input";
@@ -209,12 +214,26 @@ export function Step1ActivityDetails({
   const connectedOrgs = isStudentUser
     ? getUserConnectedOrganizations(resolvedStudentUser, liveOrgDirectory)
     : [];
+  const allowDepartmentOption = canStudentRequestAsDepartment(
+    resolvedStudentUser,
+    connectedOrgs,
+  );
+  const isInstitutionalOrg = isInstitutionalOrgAccount(connectedOrgs);
   const activeConnectedOrg =
     isStudentUser && requestingOrg && requestingOrg !== "none"
       ? connectedOrgs.find(
           (o) => o.name.trim().toLowerCase() === requestingOrg.trim().toLowerCase(),
         ) || null
       : null;
+
+  const formatOrgCategoryLabel = (category?: string | null) => {
+    const c = (category || "").trim();
+    if (!c) return "Student Organization";
+    if (c.toLowerCase() === "non-academic") return "Non-Academic Organization";
+    if (c.toLowerCase() === "fraternity / sorority") return "Fraternity / Sorority Organization";
+    if (c.toLowerCase() === "academic") return "Academic Organization";
+    return c;
+  };
 
   useEffect(() => {
     if (isStudentUser) {
@@ -312,106 +331,191 @@ export function Step1ActivityDetails({
           </div>
 
           {connectedOrgs.length > 0 ? (
-            <div className="space-y-3">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const targetOrg = activeConnectedOrg || connectedOrgs[0];
-                    setRequestingOrg(targetOrg.name);
-                    setRequestingDept(targetOrg.name);
-                    setAdviserName?.(targetOrg.adviserName);
-                    setAdviserEmail?.(targetOrg.adviserEmail);
-                  }}
-                  className={`text-left p-4 rounded-xl border-2 transition ${
-                    activeConnectedOrg !== null
-                      ? "border-[#C41E3A] bg-rose-50/70 shadow-sm"
-                      : "border-zinc-200 bg-white hover:border-zinc-300"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2 font-semibold text-sm text-zinc-900">
-                      <Users className="w-4 h-4 text-[#C41E3A] shrink-0" />
-                      <span>Organization Leader / Officer</span>
-                    </div>
-                    <Badge
-                      variant="outline"
-                      className="text-[11px] bg-white border-rose-200 text-[#C41E3A]"
+            (() => {
+              const displayedOrg = activeConnectedOrg || connectedOrgs[0];
+              const isOsaOverseen =
+                !displayedOrg.department ||
+                displayedOrg.department.toLowerCase().includes("student affairs");
+              const subtitleText = `${formatOrgCategoryLabel(displayedOrg.category)} · ${
+                isOsaOverseen
+                  ? "Overseen by Office of Student Affairs"
+                  : displayedOrg.department
+              }`;
+
+              const selectOrgCard = () => {
+                setRequestingOrg(displayedOrg.name);
+                setRequestingDept(displayedOrg.name);
+                setAdviserName?.(displayedOrg.adviserName);
+                setAdviserEmail?.(displayedOrg.adviserEmail);
+              };
+
+              if (!allowDepartmentOption) {
+                return (
+                  <div className="space-y-3">
+                    <div
+                      onClick={selectOrgCard}
+                      className="text-left p-4 rounded-xl border-2 border-[#C41E3A] bg-rose-50/70 shadow-sm"
                     >
-                      {(activeConnectedOrg || connectedOrgs[0]).presidentTitle || "Connected Org"}
-                    </Badge>
-                  </div>
-                  <p className="mt-2 text-xs font-medium text-zinc-800 line-clamp-2">
-                    {(activeConnectedOrg || connectedOrgs[0]).name}
-                  </p>
-                  <p className="mt-1 text-[11px] text-zinc-500">
-                    {(activeConnectedOrg || connectedOrgs[0]).department?.toLowerCase().includes("student affairs")
-                      ? "University-wide (OSA)"
-                      : (activeConnectedOrg || connectedOrgs[0]).department || currentUser.department}{" "}
-                    · {(activeConnectedOrg || connectedOrgs[0]).category}
-                  </p>
-                </button>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2 font-semibold text-sm text-zinc-900">
+                          <Users className="w-4 h-4 text-[#C41E3A] shrink-0" />
+                          <span>
+                            {isInstitutionalOrg
+                              ? "Official Student Organization"
+                              : "Student Organization"}
+                          </span>
+                        </div>
+                        <Badge
+                          variant="outline"
+                          className="text-[11px] bg-white border-rose-200 text-[#C41E3A]"
+                        >
+                          {displayedOrg.presidentTitle || "Connected Org"}
+                        </Badge>
+                      </div>
+                      <p className="mt-2 text-xs font-medium text-zinc-800">
+                        {displayedOrg.name}
+                      </p>
+                      <p className="mt-1 text-[11px] text-zinc-600">{subtitleText}</p>
+                      <p className="mt-1.5 text-[11px] text-zinc-500">
+                        {isInstitutionalOrg
+                          ? "Official council / publication accounts submit reservations strictly under their organization identity."
+                          : "Bound to your student organization under OSA oversight."}
+                      </p>
+                    </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRequestingOrg("none");
-                    setRequestingDept(currentUser.department || "");
-                    setAdviserName?.("");
-                    setAdviserEmail?.("");
-                  }}
-                  className={`text-left p-4 rounded-xl border-2 transition ${
-                    activeConnectedOrg === null
-                      ? "border-[#C41E3A] bg-rose-50/70 shadow-sm"
-                      : "border-zinc-200 bg-white hover:border-zinc-300"
-                  }`}
-                >
-                  <div className="flex items-center gap-2 font-semibold text-sm text-zinc-900">
-                    <Building2 className="w-4 h-4 text-[#C41E3A] shrink-0" />
-                    <span>Student of My Department</span>
+                    {connectedOrgs.length > 1 && (
+                      <div className="grid gap-1.5 pt-1">
+                        <Label htmlFor="connectedOrgSelect" className="text-xs font-medium text-zinc-700">
+                          Select Connected Organization
+                        </Label>
+                        <Select
+                          value={displayedOrg.name}
+                          onValueChange={(val) => {
+                            const picked = connectedOrgs.find(
+                              (o) => o.name.toLowerCase() === val.trim().toLowerCase(),
+                            );
+                            setRequestingOrg(picked ? picked.name : val);
+                            setRequestingDept(picked ? picked.name : val);
+                            if (picked) {
+                              setAdviserName?.(picked.adviserName);
+                              setAdviserEmail?.(picked.adviserEmail);
+                            }
+                          }}
+                        >
+                          <SelectTrigger id="connectedOrgSelect" className="w-full h-10 border-zinc-200 bg-white">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {connectedOrgs.map((org) => (
+                              <SelectItem key={org.name} value={org.name}>
+                                {org.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
                   </div>
-                  <p className="mt-2 text-xs font-medium text-zinc-800">
-                    {currentUser.department || "Assigned Academic Department"}
-                  </p>
-                  <p className="mt-1 text-[11px] text-zinc-500">
-                    Class or departmental student activity — routes directly to your College Dean / Department Head (no organization adviser needed).
-                  </p>
-                </button>
-              </div>
+                );
+              }
 
-              {activeConnectedOrg && connectedOrgs.length > 1 && (
-                <div className="grid gap-1.5 pt-1">
-                  <Label htmlFor="connectedOrgSelect" className="text-xs font-medium text-zinc-700">
-                    Select Connected Organization
-                  </Label>
-                  <Select
-                    value={activeConnectedOrg.name}
-                    onValueChange={(val) => {
-                      const picked = connectedOrgs.find(
-                        (o) => o.name.toLowerCase() === val.trim().toLowerCase(),
-                      );
-                      setRequestingOrg(picked ? picked.name : val);
-                      setRequestingDept(picked ? picked.name : val);
-                      if (picked) {
-                        setAdviserName?.(picked.adviserName);
-                        setAdviserEmail?.(picked.adviserEmail);
-                      }
-                    }}
-                  >
-                    <SelectTrigger id="connectedOrgSelect" className="w-full h-10 border-zinc-200 bg-white">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {connectedOrgs.map((org) => (
-                        <SelectItem key={org.name} value={org.name}>
-                          {org.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+              return (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={selectOrgCard}
+                      className={`text-left p-4 rounded-xl border-2 transition ${
+                        activeConnectedOrg !== null
+                          ? "border-[#C41E3A] bg-rose-50/70 shadow-sm"
+                          : "border-zinc-200 bg-white hover:border-zinc-300"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2 font-semibold text-sm text-zinc-900">
+                          <Users className="w-4 h-4 text-[#C41E3A] shrink-0" />
+                          <span>Organization Leader / Officer</span>
+                        </div>
+                        <Badge
+                          variant="outline"
+                          className="text-[11px] bg-white border-rose-200 text-[#C41E3A]"
+                        >
+                          {displayedOrg.presidentTitle || "Connected Org"}
+                        </Badge>
+                      </div>
+                      <p className="mt-2 text-xs font-medium text-zinc-800 line-clamp-2">
+                        {displayedOrg.name}
+                      </p>
+                      <p className="mt-1 text-[11px] text-zinc-500">
+                        {displayedOrg.department?.toLowerCase().includes("student affairs")
+                          ? "University-wide (OSA)"
+                          : displayedOrg.department || currentUser.department}{" "}
+                        · {displayedOrg.category}
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRequestingOrg("none");
+                        setRequestingDept(currentUser.department || "");
+                        setAdviserName?.("");
+                        setAdviserEmail?.("");
+                      }}
+                      className={`text-left p-4 rounded-xl border-2 transition ${
+                        activeConnectedOrg === null
+                          ? "border-[#C41E3A] bg-rose-50/70 shadow-sm"
+                          : "border-zinc-200 bg-white hover:border-zinc-300"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 font-semibold text-sm text-zinc-900">
+                        <Building2 className="w-4 h-4 text-[#C41E3A] shrink-0" />
+                        <span>Student of My Department</span>
+                      </div>
+                      <p className="mt-2 text-xs font-medium text-zinc-800">
+                        {currentUser.department || "Assigned Academic Department"}
+                      </p>
+                      <p className="mt-1 text-[11px] text-zinc-500">
+                        Class or departmental student activity — routes directly to your College Dean / Department Head (no organization adviser needed).
+                      </p>
+                    </button>
+                  </div>
+
+                  {activeConnectedOrg && connectedOrgs.length > 1 && (
+                    <div className="grid gap-1.5 pt-1">
+                      <Label htmlFor="connectedOrgSelect" className="text-xs font-medium text-zinc-700">
+                        Select Connected Organization
+                      </Label>
+                      <Select
+                        value={activeConnectedOrg.name}
+                        onValueChange={(val) => {
+                          const picked = connectedOrgs.find(
+                            (o) => o.name.toLowerCase() === val.trim().toLowerCase(),
+                          );
+                          setRequestingOrg(picked ? picked.name : val);
+                          setRequestingDept(picked ? picked.name : val);
+                          if (picked) {
+                            setAdviserName?.(picked.adviserName);
+                            setAdviserEmail?.(picked.adviserEmail);
+                          }
+                        }}
+                      >
+                        <SelectTrigger id="connectedOrgSelect" className="w-full h-10 border-zinc-200 bg-white">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {connectedOrgs.map((org) => (
+                            <SelectItem key={org.name} value={org.name}>
+                              {org.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              );
+            })()
           ) : (
             <div className="p-4 rounded-xl border border-zinc-200 bg-zinc-50/90 space-y-1">
               <div className="flex items-center gap-2 text-sm font-semibold text-zinc-900">

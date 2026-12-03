@@ -1,7 +1,11 @@
+import { getUserConnectedOrganizations } from "./sponsorRoutingUtils.js";
+
 export interface RoleLabelUser {
   role?: string;
   subtype?: string | null;
   department?: string | null;
+  email?: string | null;
+  organizations?: string | null;
 }
 
 const STAFF_LABELS: Record<string, string> = {
@@ -58,7 +62,9 @@ export function getRoleLabel(user?: RoleLabelUser | null): string {
       if (subtype === "regular") return "FACULTY MEMBER";
       return "DEAN / DEPARTMENT HEAD";
     case "student":
-      return "STUDENT";
+      return getUserConnectedOrganizations(user).length > 0
+        ? "STUDENT ORGANIZATION"
+        : "STUDENT";
     case "guest":
       return "EXTERNAL GUEST";
     default:
