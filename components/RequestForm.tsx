@@ -1399,6 +1399,7 @@ const confirmSubmit = async () => {
                   <p><span className="font-medium">Online Filing (Rule 2):</span> Filing of the Activity / Facility Sheet must be done at least five (5) days prior to the start of the activity (30 days recommended as best practice). Exceptions (1–4 days ahead) are restricted to documented VIP / University President executive directives.</p>
                   <p><span className="font-medium">OSA Proposal Prerequisite &amp; Availability Check:</span> Student organization activities require an approved Activity Proposal from OSA prior to facility sheet release. Users must check the system calendar first; minimum 1-hour preparation/reset interval is enforced between separate events at the same venue.</p>
                   <p><span className="font-medium">Examination Ban (Updated Policy):</span> Activities sponsored by student organizations are strictly prohibited five (5) days prior to major examination periods (shortened from 10 days per Academic Council policy).</p>
+                  <p><span className="font-medium">Scope Notice:</span> Separate university processes not handled in this system include <em>DSAA Talent Engagements, HR University Vans, AMSCO Equipment, and Off-Campus Activities</em>.</p>
                 </div>
               </div>
 

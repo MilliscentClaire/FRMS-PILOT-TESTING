@@ -410,18 +410,6 @@ export function Step1ActivityDetails({
         )}
       </div>
 
-      {/* OSA Activity Proposal Prerequisite & Academic Council 5-Day Exam Prohibition Notice */}
-      {!isGuestUser && activeFormMeta.showAdviserAndOsa && (
-        <div className="p-3 rounded-lg border border-blue-200 bg-blue-50/70 text-xs text-blue-900 space-y-1">
-          <p>
-            <strong>OSA Protocol:</strong> Student organization events require an approved <strong>Activity Proposal</strong> from the Office of Student Affairs before facility release and are prohibited within <strong>5 days prior to major exams</strong> (Academic Council Policy).
-          </p>
-          <p className="text-blue-800">
-            Separate university processes not handled here: <em>DSAA Talent Engagements, HR University Vans, AMSCO Equipment, and Off-Campus Activities.</em>
-          </p>
-        </div>
-      )}
-
       {/* Fundraising checkbox — only for Student Sponsored */}
       {activityType === "student" && setIsFundraising && (
         <div className="p-4 rounded-lg border border-zinc-200 bg-zinc-50 space-y-2">
