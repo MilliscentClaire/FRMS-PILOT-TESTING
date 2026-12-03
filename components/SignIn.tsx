@@ -168,11 +168,11 @@ export function SignIn({
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="bg-white border-zinc-200">
-                          <SelectItem value="student">Student</SelectItem>
-                          <SelectItem value="faculty">Faculty</SelectItem>
-                          <SelectItem value="staff">Staff</SelectItem>
-                          <SelectItem value="admin">Administrator</SelectItem>
-                          <SelectItem value="guest">Guest</SelectItem>
+                          <SelectItem value="student">Student / Student Organization</SelectItem>
+                          <SelectItem value="faculty">Faculty / Adviser / Dean / OSA</SelectItem>
+                          <SelectItem value="staff">Staff / Service Unit</SelectItem>
+                          <SelectItem value="admin">Administrator (GBMO / VPAA)</SelectItem>
+                          <SelectItem value="guest">Guest / External Client</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
