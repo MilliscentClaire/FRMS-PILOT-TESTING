@@ -1,6 +1,8 @@
 import { fetchWithAuth } from "../lib/apiClient";
 import { PageHeader } from "./PageHeader";
 import { isSameDepartment, getRequesterDepartment } from "../lib/departmentUtils";
+import { canManageOrgDirectory } from "../lib/accreditedOrgs";
+import { formatPersonnelRole } from "../lib/displayFormatters";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -22,6 +24,8 @@ import {
   Building2,
   Package,
   CheckSquare,
+  Plus,
+  Users,
 } from "lucide-react";
 import type { User } from "../App";
 import { ReservationDetailsModal } from "./ReservationDetailsModal";
@@ -54,6 +58,28 @@ interface EventDetails {
   needsMyApproval: boolean;
   dates?: string;
   dateTimes?: string;
+  requestingOrg?: string;
+  adviserName?: string;
+  adviserEmail?: string;
+  adviserStatus?: string;
+  requestedAmenities?: string[];
+  jointSponsorship?: {
+    isJointSponsored: boolean;
+    partnerName?: string | null;
+    contractFileName?: string | null;
+    contractUrl?: string | null;
+  } | null;
+  supportingLetter?: {
+    reference?: string | null;
+    fileName?: string | null;
+    fileUrl?: string | null;
+  } | null;
+  specialConsideration?: string | null;
+  layoutDescription?: string | null;
+  layoutFileUrl?: string | null;
+  formVariant?: string | null;
+  docControlNo?: string | null;
+  suspendClasses?: boolean;
 }
 
 interface FacilityAvailability {
@@ -81,6 +107,7 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
   >([]);
 
   const isStaff = currentUser.role === "staff";
+  const canCreateRequest = ["student", "faculty", "admin", "guest"].includes(currentUser.role);
   const canReviewApprovals =
     currentUser.role === "admin" ||
     currentUser.role === "faculty" ||
@@ -91,6 +118,15 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
     if (booking?.status && !["pending", "confirmed"].includes(booking.status)) return false;
     if (stage.status !== "pending") return false;
     if (currentUser.role === "faculty") {
+      if (currentUser.subtype === "sac" && stage.roleType === "organization-adviser") {
+        return Boolean(
+          booking?.adviserEmail &&
+            booking.adviserEmail.toLowerCase() === (currentUser.email || "").toLowerCase(),
+        );
+      }
+      if ((currentUser.department || "").toUpperCase().includes("NSTP")) {
+        return ["nstp-coordinator", "resource-nstp"].includes(stage.roleType);
+      }
       if (currentUser.subtype === "advisor") {
         if (stage.roleType !== "organization-adviser") return false;
         if (booking?.adviserEmail) {
@@ -221,13 +257,23 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
               })(),
               personnel: (() => {
                 if (Array.isArray(b.personnel)) {
-                  return b.personnel.map((item: any) => item.role).filter(Boolean);
+                  return b.personnel
+                    .map((item: any) => {
+                      if (!item?.role) return null;
+                      const roleLabel = formatPersonnelRole(item.role);
+                      const countStr =
+                        item.maxStaff && item.maxStaff !== item.minStaff
+                          ? `${item.minStaff || 1}–${item.maxStaff}`
+                          : `${item.minStaff || 1}`;
+                      return `${roleLabel} (${countStr} staff)`;
+                    })
+                    .filter(Boolean);
                 }
                 if (!b.personnelNeeded) return [];
-                if (Array.isArray(b.personnelNeeded)) return b.personnelNeeded;
+                if (Array.isArray(b.personnelNeeded)) return b.personnelNeeded.map((r: string) => formatPersonnelRole(r));
                 try {
                   const p = JSON.parse(b.personnelNeeded);
-                  return Array.isArray(p) ? p : [];
+                  return Array.isArray(p) ? p.map((r: string) => formatPersonnelRole(r)) : [];
                 } catch {
                   return [];
                 }
@@ -239,6 +285,19 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
               needsMyApproval: b.workflowStages?.some((stage: any) => canActOnStage(stage, b)) || false,
               dates: b.dates,
               dateTimes: b.dateTimes,
+              requestingOrg: b.requestingOrg || "",
+              adviserName: b.adviserName || "",
+              adviserEmail: b.adviserEmail || "",
+              adviserStatus: b.adviserStatus || "",
+              requestedAmenities: Array.isArray(b.requestedAmenities) ? b.requestedAmenities : [],
+              jointSponsorship: b.jointSponsorship || null,
+              supportingLetter: b.supportingLetter || null,
+              specialConsideration: b.specialConsideration || null,
+              layoutDescription: b.layoutDescription || null,
+              layoutFileUrl: b.layoutFileUrl || null,
+              formVariant: b.formVariant || null,
+              docControlNo: b.docControlNo || null,
+              suspendClasses: Boolean(b.suspendClasses),
             });
           });
         });
@@ -489,7 +548,7 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
         title={currentUser.name ? `Welcome, ${currentUser.name}` : "Facility Calendar"}
         subtitle="Your overall view of campus schedules, availability, and approval activity"
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-xs py-1 px-3 shadow-2xs font-medium">
               <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block mr-1.5" />
               {events.filter(e => e.status === "approved").length} Confirmed
@@ -498,6 +557,16 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
               <span className="w-2 h-2 rounded-full bg-blue-500 inline-block mr-1.5" />
               {events.filter(e => e.status === "pending").length} Incoming for Approval
             </Badge>
+            {canCreateRequest && (
+              <button
+                type="button"
+                onClick={() => navigate("/request")}
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#C41E3A] hover:bg-[#8B1538] text-white text-xs py-1 px-3 shadow-2xs font-medium transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                New Request
+              </button>
+            )}
           </div>
         }
       />
@@ -568,6 +637,12 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
               Resource Tracking
             </Button>
           )}
+        {canManageOrgDirectory(currentUser) && (
+          <Button variant="outline" onClick={() => navigate("/users")}>
+            <Users className="w-4 h-4 mr-2" />
+            Manage Org Directory
+          </Button>
+        )}
       </div>
 
       {/* Calendar filters */}

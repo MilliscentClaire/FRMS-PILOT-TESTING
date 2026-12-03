@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { verifyToken } from '../lib/auth.js';
 import { createBookingSchema } from '../lib/schemas.js';
 import { isSameDepartment, resolveSponsorRouting } from '../lib/departmentUtils.js';
+import { resolveStudentBookingIdentity } from '../lib/sponsorRoutingUtils.js';
 import { findBookingConflict, formatConflictMessage } from '../lib/conflictUtils.js';
 import { expireOverduePendingReservations } from '../lib/expirationUtils.js';
 import { cancelReservation } from '../lib/cancellationUtils.js';
@@ -132,14 +133,36 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         status: stage.status || 'waiting'
       }));
 
-      const sponsorRouting = resolveSponsorRouting((parsed.data as any).requestingOrg, user.department);
+      // Authoritatively lock student requesting org & OSA directory adviser on the backend
+      let effectiveRequestingOrg = (parsed.data as any).requestingOrg || user.department || null;
+      let effectiveAdviserName = adviserName || null;
+      let effectiveAdviserEmail = adviserEmail || null;
+      let studentIdentity: ReturnType<typeof resolveStudentBookingIdentity> | null = null;
 
-      // ENFORCE 5-STAGE WORKFLOW ON BACKEND (same for all non-guest users)
-      // Stage 1: Safety Officer → Stage 2: Dean/Dept Head (skipped for university-wide orgs) → Stage 3: Venue Coordinator
+      if (user.role === 'student') {
+        studentIdentity = resolveStudentBookingIdentity(user, (parsed.data as any).requestingOrg);
+        if (!studentIdentity.ok) {
+          return res.status(403).json({ error: studentIdentity.error });
+        }
+        effectiveRequestingOrg = studentIdentity.requestingOrg || user.department || null;
+        effectiveAdviserName = studentIdentity.adviserName;
+        effectiveAdviserEmail = studentIdentity.adviserEmail;
+      }
+
+      const sponsorRouting = resolveSponsorRouting(effectiveRequestingOrg, user.department);
+
+      // ENFORCE WORKFLOW ON BACKEND
+      // Stage 1: Organization Adviser (student-org requests only) & Safety Officer → Dean/Dept Head (skipped for university-wide orgs) → Venue Coordinator
       // Stage 4: GBMO + Sports Development Office co-approval for Sports Palace only
       // Stage 5: VP for Administration & Auxiliary Services
       if (user.role !== 'guest' && activityType !== 'guest') {
+        const includeOrgAdviser = studentIdentity
+          ? studentIdentity.includeOrganizationAdviser
+          : activityType === 'student';
         stagesData = [
+          ...(includeOrgAdviser
+            ? [{ stageOrder: 0, stageName: 'Organization Adviser (Accountable Signatory)', roleType: 'organization-adviser', status: 'pending' }]
+            : []),
           { stageOrder: 1, stageName: 'Safety Officer (Safety Compliance)', roleType: 'safety-officer', status: 'pending' },
           ...(sponsorRouting.shouldSkipDeanStage
             ? []
@@ -172,7 +195,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       // STUDENT FUNDRAISING WORKFLOW: 6 stages — keeps Dean (unless university-wide org), adds CFO before VP
       if (user.role !== 'guest' && activityType !== 'guest' && (req.body as any).isFundraising === true) {
+        const includeOrgAdviser = studentIdentity
+          ? studentIdentity.includeOrganizationAdviser
+          : activityType === 'student';
         stagesData = [
+          ...(includeOrgAdviser
+            ? [{ stageOrder: 0, stageName: 'Organization Adviser (Accountable Signatory)', roleType: 'organization-adviser', status: 'pending' }]
+            : []),
           { stageOrder: 1, stageName: 'Safety Officer (Safety Compliance)', roleType: 'safety-officer', status: 'pending' },
           ...(sponsorRouting.shouldSkipDeanStage
             ? []
@@ -236,7 +265,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         data: {
           purpose,
           activityType: activityType || 'student',
-          requestingOrg: (parsed.data as any).requestingOrg || user.department || null,
+          requestingOrg: effectiveRequestingOrg,
           expectedAttendees: parseInt(expectedAttendees as string) || 0,
           suspendClasses: suspendClasses || false,
           timeStart: new Date(timeStart),
@@ -245,9 +274,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           dateTimes: dateTimes || null,
           userId: user.id,
           facilityId: facility.id,
-          adviserName,
-          adviserEmail: adviserEmail || null,
-          adviserStatus: adviserName ? 'pending' : 'not_required',
+          adviserName: effectiveAdviserName,
+          adviserEmail: effectiveAdviserEmail,
+          adviserStatus: effectiveAdviserName ? 'pending' : 'not_required',
           layoutFileUrl,
           layoutDescription,
           agreedToGuidelines: agreedToGuidelines || false,
@@ -317,8 +346,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       // ── Notify adviser (parallel to approval chain) ──────────────────────────
-      if (adviserName && adviserEmail) {
-        const adviserUser = await prisma.user.findFirst({ where: { email: adviserEmail } });
+      if (effectiveAdviserName && effectiveAdviserEmail) {
+        const adviserUser = await prisma.user.findFirst({ where: { email: effectiveAdviserEmail } });
         if (adviserUser) {
           await prisma.notification.create({
             data: {

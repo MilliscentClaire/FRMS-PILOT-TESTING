@@ -1,8 +1,8 @@
-import { useState, useEffect, useRef } from "react";
-import { fetchWithAuth } from "../../lib/apiClient";
+import { useState, useEffect } from "react";
 
-import { Plus, Trash2, Search, ChevronDown, AlertTriangle, Check } from "lucide-react";
-import { ACCREDITED_ORGANIZATIONS } from "../../lib/accreditedOrgs";
+import { Plus, Trash2, Search, ChevronDown, AlertTriangle, Check, Lock, Building2, Users } from "lucide-react";
+import { ACCREDITED_ORGANIZATIONS, getUserConnectedOrganizations } from "../../lib/accreditedOrgs";
+import type { AccreditedOrgRecord } from "../../lib/accreditedOrgsData.js";
 import { Label } from "../ui/label";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
@@ -112,6 +112,8 @@ interface Step1Props {
   setSupportingLetterDataUrl?: (val: string) => void;
   formVariant?: FacilityFormVariant;
   setFormVariant?: (val: FacilityFormVariant) => void;
+  liveOrgDirectory?: AccreditedOrgRecord[];
+  effectiveStudentOrgs?: string[] | null;
 }
 
 export function Step1ActivityDetails({
@@ -186,6 +188,8 @@ export function Step1ActivityDetails({
   setSupportingLetterDataUrl,
   formVariant,
   setFormVariant,
+  liveOrgDirectory,
+  effectiveStudentOrgs = null,
 }: Step1Props) {
   const effectiveFormVariant: FacilityFormVariant =
     formVariant ?? (isGuestUser ? "external" : "internal-academic");
@@ -197,64 +201,31 @@ export function Step1ActivityDetails({
   const [deptOrgOpen, setDeptOrgOpen] = useState(false);
   const [deptOrgSearch, setDeptOrgSearch] = useState("");
 
-  // Adviser searchable dropdown state
-  const [facultyList, setFacultyList] = useState<
-    {
-      id: string;
-      name: string;
-      email: string;
-      department: string;
-      subtype: string;
-    }[]
-  >([]);
-  const [adviserSearch, setAdviserSearch] = useState("");
-  const [adviserDropdownOpen, setAdviserDropdownOpen] = useState(false);
-  const adviserRef = useRef<HTMLDivElement>(null);
+  const isStudentUser = currentUser?.role === "student";
+  const resolvedStudentUser =
+    isStudentUser && effectiveStudentOrgs !== null
+      ? { ...currentUser, organizations: JSON.stringify(effectiveStudentOrgs) }
+      : currentUser;
+  const connectedOrgs = isStudentUser
+    ? getUserConnectedOrganizations(resolvedStudentUser, liveOrgDirectory)
+    : [];
+  const activeConnectedOrg =
+    isStudentUser && requestingOrg && requestingOrg !== "none"
+      ? connectedOrgs.find(
+          (o) => o.name.trim().toLowerCase() === requestingOrg.trim().toLowerCase(),
+        ) || null
+      : null;
 
   useEffect(() => {
-    // Fetch faculty users with subtype 'advisor' for adviser dropdown
-    // Must use fetchWithAuth since /api/users requires a valid JWT token
-    fetchWithAuth("/api/users")
-      .then((r) => r.json())
-      .then((data: any[]) => {
-        if (Array.isArray(data)) {
-          setFacultyList(
-            data
-              .filter((u) => u.role === "faculty" && u.subtype === "advisor")
-              .map((u) => ({
-                id: u.id,
-                name: u.name,
-                email: u.email || "",
-                department: u.department || "",
-                subtype: u.subtype || "",
-              })),
-          );
-        }
-      })
-      .catch(() => { });
-  }, []);
-
-  // Close adviser dropdown on outside click
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (
-        adviserRef.current &&
-        !adviserRef.current.contains(e.target as Node)
-      ) {
-        setAdviserDropdownOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
-
-  const filteredFaculty = facultyList.filter(
-    (f) =>
-      f.name.toLowerCase().includes(adviserSearch.toLowerCase()) ||
-      f.department.toLowerCase().includes(adviserSearch.toLowerCase()),
-  );
-
-  useEffect(() => {
+    if (isStudentUser) {
+      setOrgsList(
+        connectedOrgs.map((o) => ({
+          type: o.category || "Student Organization",
+          name: o.name,
+        })),
+      );
+      return;
+    }
     try {
       if (currentUser.organizations) {
         const parsed = JSON.parse(currentUser.organizations);
@@ -272,7 +243,7 @@ export function Step1ActivityDetails({
     } catch (e) {
       console.error("Failed to parse organizations", e);
     }
-  }, [currentUser]);
+  }, [currentUser, isStudentUser]);
 
   return (
     <div className="space-y-8 animate-in fade-in duration-500">
@@ -324,8 +295,141 @@ export function Step1ActivityDetails({
         )}
       </div>
 
-      {/* Requesting As (If they have orgs) */}
-      {!isGuestUser && orgsList.length > 0 && (
+      {/* Requesting As — Locked Student Identity (Connected Org OR Own Department) */}
+      {!isGuestUser && isStudentUser && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-2">
+            <h3 className="text-lg font-semibold text-zinc-900 tracking-tight">
+              Requesting As
+            </h3>
+            <Badge
+              variant="secondary"
+              className="bg-rose-100 text-[#C41E3A] hover:bg-rose-100 font-medium flex items-center gap-1"
+            >
+              <Lock className="w-3 h-3" />
+              Account-Bound Identity
+            </Badge>
+          </div>
+
+          {connectedOrgs.length > 0 ? (
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetOrg = activeConnectedOrg || connectedOrgs[0];
+                    setRequestingOrg(targetOrg.name);
+                    setRequestingDept(targetOrg.name);
+                    setAdviserName?.(targetOrg.adviserName);
+                    setAdviserEmail?.(targetOrg.adviserEmail);
+                  }}
+                  className={`text-left p-4 rounded-xl border-2 transition ${
+                    activeConnectedOrg !== null
+                      ? "border-[#C41E3A] bg-rose-50/70 shadow-sm"
+                      : "border-zinc-200 bg-white hover:border-zinc-300"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 font-semibold text-sm text-zinc-900">
+                      <Users className="w-4 h-4 text-[#C41E3A] shrink-0" />
+                      <span>Organization Leader / Officer</span>
+                    </div>
+                    <Badge
+                      variant="outline"
+                      className="text-[11px] bg-white border-rose-200 text-[#C41E3A]"
+                    >
+                      {(activeConnectedOrg || connectedOrgs[0]).presidentTitle || "Connected Org"}
+                    </Badge>
+                  </div>
+                  <p className="mt-2 text-xs font-medium text-zinc-800 line-clamp-2">
+                    {(activeConnectedOrg || connectedOrgs[0]).name}
+                  </p>
+                  <p className="mt-1 text-[11px] text-zinc-500">
+                    {(activeConnectedOrg || connectedOrgs[0]).department?.toLowerCase().includes("student affairs")
+                      ? "University-wide (OSA)"
+                      : (activeConnectedOrg || connectedOrgs[0]).department || currentUser.department}{" "}
+                    · {(activeConnectedOrg || connectedOrgs[0]).category}
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRequestingOrg("none");
+                    setRequestingDept(currentUser.department || "");
+                    setAdviserName?.("");
+                    setAdviserEmail?.("");
+                  }}
+                  className={`text-left p-4 rounded-xl border-2 transition ${
+                    activeConnectedOrg === null
+                      ? "border-[#C41E3A] bg-rose-50/70 shadow-sm"
+                      : "border-zinc-200 bg-white hover:border-zinc-300"
+                  }`}
+                >
+                  <div className="flex items-center gap-2 font-semibold text-sm text-zinc-900">
+                    <Building2 className="w-4 h-4 text-[#C41E3A] shrink-0" />
+                    <span>Student of My Department</span>
+                  </div>
+                  <p className="mt-2 text-xs font-medium text-zinc-800">
+                    {currentUser.department || "Assigned Academic Department"}
+                  </p>
+                  <p className="mt-1 text-[11px] text-zinc-500">
+                    Class or departmental student activity — routes directly to your College Dean / Department Head (no organization adviser needed).
+                  </p>
+                </button>
+              </div>
+
+              {activeConnectedOrg && connectedOrgs.length > 1 && (
+                <div className="grid gap-1.5 pt-1">
+                  <Label htmlFor="connectedOrgSelect" className="text-xs font-medium text-zinc-700">
+                    Select Connected Organization
+                  </Label>
+                  <Select
+                    value={activeConnectedOrg.name}
+                    onValueChange={(val) => {
+                      const picked = connectedOrgs.find(
+                        (o) => o.name.toLowerCase() === val.trim().toLowerCase(),
+                      );
+                      setRequestingOrg(picked ? picked.name : val);
+                      setRequestingDept(picked ? picked.name : val);
+                      if (picked) {
+                        setAdviserName?.(picked.adviserName);
+                        setAdviserEmail?.(picked.adviserEmail);
+                      }
+                    }}
+                  >
+                    <SelectTrigger id="connectedOrgSelect" className="w-full h-10 border-zinc-200 bg-white">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {connectedOrgs.map((org) => (
+                        <SelectItem key={org.name} value={org.name}>
+                          {org.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="p-4 rounded-xl border border-zinc-200 bg-zinc-50/90 space-y-1">
+              <div className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
+                <Building2 className="w-4 h-4 text-[#C41E3A]" />
+                <span>
+                  Student of {currentUser.department || "Your Department"}
+                </span>
+              </div>
+              <p className="text-xs text-zinc-600">
+                No accredited student organization is linked to your account. This request will be filed under your department and routed to your College Dean / Department Head.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Requesting As (Non-student accounts with linked orgs) */}
+      {!isGuestUser && !isStudentUser && orgsList.length > 0 && (
         <div className="space-y-4">
           <div className="flex items-center gap-2 border-b border-zinc-100 pb-2">
             <h3 className="text-lg font-semibold text-zinc-900 tracking-tight">
@@ -448,77 +552,54 @@ export function Step1ActivityDetails({
         </div>
       )}
 
-      {activityType === "student" &&
-        currentUser?.role === "student" &&
-        setAdviserName && (
-          <div className="space-y-2" ref={adviserRef}>
-            <Label htmlFor="adviserSearch">
-              Name of Adviser <span className="text-red-600">*</span>
-            </Label>
-            {/* Searchable Adviser Dropdown */}
-            <div className="relative">
-              <div
-                className="flex items-center border border-zinc-200 rounded-md px-3 h-11 cursor-pointer bg-white hover:border-zinc-400 focus-within:ring-2 focus-within:ring-[#C41E3A] focus-within:ring-offset-1"
-                onClick={() => setAdviserDropdownOpen(true)}
+      {isStudentUser && !isGuestUser && (
+        activeConnectedOrg ? (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label className="text-sm font-semibold text-zinc-900">
+                Organization Adviser <span className="text-red-600">*</span>
+              </Label>
+              <Badge
+                variant="outline"
+                className="text-[11px] border-emerald-200 bg-emerald-50 text-emerald-800 flex items-center gap-1"
               >
-                <Search className="w-4 h-4 text-gray-400 mr-2 flex-shrink-0" />
-                <input
-                  id="adviserSearch"
-                  className="flex-1 outline-none bg-transparent text-sm placeholder:text-gray-400"
-                  placeholder={adviserName || "Search by name or department..."}
-                  value={
-                    adviserDropdownOpen ? adviserSearch : adviserName || ""
-                  }
-                  onChange={(e) => {
-                    setAdviserSearch(e.target.value);
-                    setAdviserDropdownOpen(true);
-                  }}
-                  onFocus={() => setAdviserDropdownOpen(true)}
-                  autoComplete="off"
-                />
-                <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                <Lock className="w-3 h-3" />
+                Locked from OSA 2026–2027 Directory
+              </Badge>
+            </div>
+            <div className="p-3.5 rounded-lg border border-zinc-200 bg-zinc-50/90 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold text-zinc-900">
+                  {activeConnectedOrg.adviserName}
+                </p>
+                <p className="text-xs text-zinc-600">
+                  {activeConnectedOrg.adviserEmail}
+                  {activeConnectedOrg.isOsaFallback
+                    ? " · OSA Director (Adviser of Record)"
+                    : ` · Official Adviser (${activeConnectedOrg.name})`}
+                </p>
               </div>
-              {adviserDropdownOpen && (
-                <div className="absolute z-50 mt-1 w-full bg-white border border-zinc-200 rounded-md shadow-lg max-h-52 overflow-y-auto">
-                  {filteredFaculty.length === 0 ? (
-                    <p className="px-4 py-3 text-sm text-gray-500">
-                      No faculty found
-                    </p>
-                  ) : (
-                    filteredFaculty.map((f) => (
-                      <div
-                        key={f.id}
-                        className="px-4 py-2.5 hover:bg-rose-50 cursor-pointer border-b border-gray-50 last:border-0"
-                        onClick={() => {
-                          setAdviserName?.(f.name);
-                          setAdviserEmail?.(f.email || "");
-                          setAdviserSearch("");
-                          setAdviserDropdownOpen(false);
-                        }}
-                      >
-                        <p className="text-sm font-medium text-gray-900">
-                          {f.name}
-                        </p>
-                        <p className="text-xs text-gray-500">
-                          {f.department}
-                          {f.subtype === "dean"
-                            ? " · Dean"
-                            : f.subtype === "sac"
-                              ? " · SAC Coordinator"
-                              : " · Faculty"}
-                        </p>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
+              <span className="text-[11px] font-medium text-zinc-500">
+                Read-only
+              </span>
             </div>
             <p className="text-xs text-gray-500">
-              The Adviser should be present during the whole duration of the
-              activity and recommends its approval.
+              {activeConnectedOrg.isOsaFallback
+                ? "No separate adviser is listed in the 2026–2027 OSA Directory for this council/publication, so the OSA Director (Geo-Nell E. Rivera) is automatically assigned as Adviser of Record."
+                : "Automatically locked from the 2026–2027 OSA Accredited Organizations Directory and cannot be manually changed. The Adviser must review and be present during the entire activity."}
             </p>
           </div>
-        )}
+        ) : (
+          <div className="p-3.5 rounded-lg border border-blue-200 bg-blue-50/60 text-xs text-blue-900 space-y-1">
+            <p className="font-semibold">
+              Departmental Student Request — Routed to Your College Dean / Department Head
+            </p>
+            <p className="text-blue-800">
+              Filed under <strong>{currentUser.department || "your assigned department"}</strong>. Organization adviser selection does not apply when requesting as a student of your department.
+            </p>
+          </div>
+        )
+      )}
 
       {/* Night / Holiday Warning */}
       {(() => {
@@ -704,14 +785,13 @@ export function Step1ActivityDetails({
           {/* VIP / Higher Authority Immediate Event Exception (1-4 Days Ahead Bypass) */}
           {setIsVipException && (
             <div className="mt-3 p-3 rounded-lg border border-amber-200 bg-amber-50/70 space-y-2">
-              <div className="flex items-start space-x-2">
+              <div className="flex items-center gap-2.5">
                 <Checkbox
                   id="vip-exception-toggle"
                   checked={isVipException}
                   onCheckedChange={(checked) => setIsVipException(checked === true)}
-                  className="mt-0.5"
                 />
-                <Label htmlFor="vip-exception-toggle" className="text-xs font-semibold text-amber-900 cursor-pointer leading-snug">
+                <Label htmlFor="vip-exception-toggle" className="text-xs font-semibold text-amber-900 cursor-pointer leading-none">
                   VIP / Higher Authority Immediate Event Exception (1–4 Days Ahead)
                 </Label>
               </div>
@@ -1058,31 +1138,45 @@ export function Step1ActivityDetails({
             </div>
           </div>
 
-          <div className="flex items-center space-x-2">
-            <Checkbox
-              id="other-dept"
-              checked={isOtherDeptOrg}
-              onCheckedChange={(c) => {
-                const checked = c === true;
-                setIsOtherDeptOrg(checked);
-                if (!checked) {
-                  // Revert back to user's department
-                  setRequestingDept(currentUser.department || "Others");
-                } else {
-                  // Clear it so they are forced to select
-                  setRequestingDept("");
-                }
-              }}
-            />
-            <Label
-              htmlFor="other-dept"
-              className="text-sm cursor-pointer font-normal text-gray-600"
-            >
-              Requesting on behalf of a different department / organization?
-            </Label>
-          </div>
+          {isStudentUser ? (
+            <div className="space-y-2">
+              <Label>Sponsoring Entity for This Request</Label>
+              <div className="p-3 bg-gray-50 border border-gray-200 rounded-md text-gray-800 text-sm font-medium flex items-center justify-between gap-2">
+                <span className="truncate">
+                  {activeConnectedOrg
+                    ? activeConnectedOrg.name
+                    : currentUser.department || "Assigned Department"}
+                </span>
+                <Lock className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center space-x-2">
+              <Checkbox
+                id="other-dept"
+                checked={isOtherDeptOrg}
+                onCheckedChange={(c) => {
+                  const checked = c === true;
+                  setIsOtherDeptOrg(checked);
+                  if (!checked) {
+                    // Revert back to user's department
+                    setRequestingDept(currentUser.department || "Others");
+                  } else {
+                    // Clear it so they are forced to select
+                    setRequestingDept("");
+                  }
+                }}
+              />
+              <Label
+                htmlFor="other-dept"
+                className="text-sm cursor-pointer font-normal text-gray-600"
+              >
+                Requesting on behalf of a different department / organization?
+              </Label>
+            </div>
+          )}
 
-          {isOtherDeptOrg && (() => {
+          {!isStudentUser && isOtherDeptOrg && (() => {
             const academicDepartments = [
               "Elementary",
               "Junior High School",

@@ -1,6 +1,7 @@
 import React from "react";
 import { JointContractBanner } from "./JointContractBanner";
 import { getFormClassificationBadgeMeta } from "../lib/formTypeRules";
+import { formatActivityType, formatAdviserStatus } from "../lib/displayFormatters";
 import {
   Dialog,
   DialogContent,
@@ -311,17 +312,14 @@ export function RequestDetailsDialog({
           })
         : "";
 
-  const activityTypeLabel =
-    ACTIVITY_TYPE_LABELS[request.activityType as string] ||
-    request.activityType ||
-    "";
+  const activityTypeLabel = formatActivityType(request.activityType);
 
   const hasPersonnel = staffPersonnel.length > 0;
   const hasSocial = socialPersonnel.length > 0;
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="w-[95vw] max-w-2xl max-h-[90dvh] flex flex-col p-0 overflow-hidden">
+      <DialogContent className="w-[95vw] max-w-3xl sm:max-w-3xl max-h-[90dvh] flex flex-col p-0 overflow-hidden">
         <DialogHeader className="p-6 pb-3 shrink-0 border-b border-gray-100">
           <DialogTitle>Request Details</DialogTitle>
           <DialogDescription>
@@ -434,6 +432,24 @@ export function RequestDetailsDialog({
                 {request.programDetails || request.purpose || "—"}
               </p>
             </div>
+            {request.supportingLetter && (request.supportingLetter.reference || request.supportingLetter.fileName || request.supportingLetter.fileUrl) && (
+              <div className="mt-2 p-2.5 rounded border border-gray-200 bg-white text-xs text-gray-800 flex items-center justify-between gap-2">
+                <span className="truncate">
+                  <strong className="text-gray-700">Supporting Event Letter / Proposal:</strong>{" "}
+                  {request.supportingLetter.reference || request.supportingLetter.fileName}
+                </span>
+                {request.supportingLetter.fileUrl && (
+                  <a
+                    href={request.supportingLetter.fileUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[#C41E3A] underline font-medium shrink-0"
+                  >
+                    View Document
+                  </a>
+                )}
+              </div>
+            )}
             {request.specialConsideration && (
               <div className="mt-2 p-2.5 rounded border border-amber-200 bg-amber-50 text-xs text-amber-900 space-y-1">
                 <p className="font-semibold">
@@ -619,10 +635,63 @@ export function RequestDetailsDialog({
               <div className="bg-gray-50 rounded-lg p-4">
                 <InfoRow label="Adviser Name" value={request.adviserName} />
                 <InfoRow label="Adviser Email" value={request.adviserEmail} />
-                <InfoRow label="Adviser Status" value={request.adviserStatus} />
+                <InfoRow label="Adviser Status" value={formatAdviserStatus(request.adviserStatus)} />
               </div>
             </>
           )}
+
+          {/* Billing & Payment Summary */}
+          {Array.isArray(request.payments) && request.payments.length > 0 && (() => {
+            const p = request.payments[0];
+            return (
+              <>
+                <SectionTitle num={request.adviserName ? 6 : 5} title="Billing & Payment Summary" />
+                <div className="bg-gray-50 rounded-lg p-4 space-y-1">
+                  <InfoRow
+                    label="Amount Due"
+                    value={
+                      p.amountDue !== undefined && p.amountDue !== null
+                        ? `₱${Number(p.amountDue).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                        : p.amount !== undefined && p.amount !== null
+                          ? `₱${Number(p.amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                          : null
+                    }
+                  />
+                  <InfoRow
+                    label="Amount Paid"
+                    value={
+                      p.amountPaid !== undefined && p.amountPaid !== null
+                        ? `₱${Number(p.amountPaid).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                        : null
+                    }
+                  />
+                  <InfoRow
+                    label="Payment Status"
+                    value={p.paymentStatus ? String(p.paymentStatus).replace(/_/g, " ").toUpperCase() : null}
+                  />
+                  <InfoRow label="Official Receipt #" value={p.orNumber || null} />
+                  {p.receiptPhotoUrl && (
+                    <div className="pt-2">
+                      <button
+                        type="button"
+                        className="text-xs font-medium text-[#C41E3A] underline"
+                        onClick={() => {
+                          const w = window.open();
+                          if (w) {
+                            w.document.write(
+                              `<img src="${p.receiptPhotoUrl}" style="max-width:100%;" alt="Payment Receipt" />`,
+                            );
+                          }
+                        }}
+                      >
+                        View Uploaded Receipt Proof
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </>
+            );
+          })()}
 
           <div className="text-xs text-gray-400 pt-4 border-t border-gray-100 mt-4 space-y-1">
             {request.createdAt && (

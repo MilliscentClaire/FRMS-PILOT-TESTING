@@ -1,4 +1,5 @@
 import { Calendar, Clock, MapPin } from "lucide-react";
+import { formatTime12Hour } from "../lib/displayFormatters";
 
 interface EventTooltipProps {
   purpose: string;
@@ -31,14 +32,7 @@ export function EventTooltip({
 }: EventTooltipProps) {
   if (!isVisible) return null;
 
-  // Format time for display
-  const formatTime = (time: string): string => {
-    const hour = parseInt(time.split(":")[0]);
-    if (hour === 0) return "12:00 AM";
-    if (hour < 12) return `${hour}:00 AM`;
-    if (hour === 12) return "12:00 PM";
-    return `${hour - 12}:00 PM`;
-  };
+  const formatTime = (time: string): string => formatTime12Hour(time);
 
   return (
     <div className="absolute left-full top-0 ml-2 z-50 pointer-events-none animate-in fade-in slide-in-from-left-1 duration-200">

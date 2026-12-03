@@ -54,7 +54,9 @@ export function registerRosterRoutes(app, { prisma, authenticateToken }) {
       const { access } = await loadAccess(req);
       if (access.mode === 'none') return res.status(403).json({ error: 'No roster access for this account.' });
       const where =
-        access.scopeType === 'all' ? undefined : { scopeName: { in: access.scopeNames.length ? access.scopeNames : ['__none__'] } };
+        access.scopeType === 'all'
+          ? { scopeType: { not: 'org_directory' } }
+          : { scopeType: { not: 'org_directory' }, scopeName: { in: access.scopeNames.length ? access.scopeNames : ['__none__'] } };
       const members = await prisma.rosterMember.findMany({
         where,
         orderBy: [{ scopeName: 'asc' }, { position: 'asc' }, { fullName: 'asc' }],
@@ -102,6 +104,9 @@ export function registerRosterRoutes(app, { prisma, authenticateToken }) {
       if (!id) return res.status(400).json({ error: 'Member id is required.' });
       const existing = await prisma.rosterMember.findUnique({ where: { id } });
       if (!existing) return res.status(404).json({ error: 'Member not found.' });
+      if (existing.scopeType === 'org_directory') {
+        return res.status(403).json({ error: 'Accredited organization directory entries can only be edited via /api/organizations.' });
+      }
       if (!access.scopeNames.includes(existing.scopeName)) {
         return res.status(403).json({ error: 'This member belongs to another organization / department / unit.' });
       }
@@ -123,6 +128,9 @@ export function registerRosterRoutes(app, { prisma, authenticateToken }) {
       if (!id) return res.status(400).json({ error: 'Member id is required.' });
       const existing = await prisma.rosterMember.findUnique({ where: { id } });
       if (!existing) return res.status(404).json({ error: 'Member not found.' });
+      if (existing.scopeType === 'org_directory') {
+        return res.status(403).json({ error: 'Accredited organization directory entries can only be edited via /api/organizations.' });
+      }
       if (!access.scopeNames.includes(existing.scopeName)) {
         return res.status(403).json({ error: 'This member belongs to another organization / department / unit.' });
       }

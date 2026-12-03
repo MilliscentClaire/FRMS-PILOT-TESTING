@@ -133,8 +133,8 @@ export function Layout({
     // Faculty: adviser subtype gets adviser-queue instead of approvals/endorsements
     if (currentUser.role === 'faculty') {
       if (currentUser.subtype === 'advisor') {
-        // Advisors can submit requests + track, calendar, adviser queue, profile
-        return ['dashboard', 'request', 'tracking', 'calendar', 'adviser-queue', 'users', 'profile'].includes(item.id);
+        // Advisors can submit requests + track, calendar, approvals, adviser queue, scoped org users, profile
+        return ['dashboard', 'request', 'tracking', 'calendar', 'approvals', 'adviser-queue', 'users', 'profile'].includes(item.id);
       }
       // Other faculty (deans, sac, coordinators) see approvals & endorsements
       if (item.id === 'users') return canManageUsers(currentUser);

@@ -1,5 +1,11 @@
 import { useEffect } from "react";
-import { X, Calendar, Clock, MapPin, Users, Package, User } from "lucide-react";
+import { X, Calendar, Clock, MapPin, Users, Package, User, FileText } from "lucide-react";
+import {
+  formatActivityType,
+  formatAdviserStatus,
+  formatTime12Hour,
+} from "../lib/displayFormatters";
+import { getFormClassificationBadgeMeta } from "../lib/formTypeRules";
 
 interface ReservationDetails {
   id: string;
@@ -11,12 +17,35 @@ interface ReservationDetails {
   status: string;
   requester: string;
   department?: string;
+  activityType?: string;
   approvalStage?: string;
   pendingApprovers?: string[];
   attendees?: number;
   equipment?: string[];
   personnel?: string[];
   description?: string;
+  requestingOrg?: string;
+  adviserName?: string;
+  adviserEmail?: string;
+  adviserStatus?: string;
+  requestedAmenities?: string[];
+  jointSponsorship?: {
+    isJointSponsored: boolean;
+    partnerName?: string | null;
+    contractFileName?: string | null;
+    contractUrl?: string | null;
+  } | null;
+  supportingLetter?: {
+    reference?: string | null;
+    fileName?: string | null;
+    fileUrl?: string | null;
+  } | null;
+  specialConsideration?: string | null;
+  layoutDescription?: string | null;
+  layoutFileUrl?: string | null;
+  formVariant?: string | null;
+  docControlNo?: string | null;
+  suspendClasses?: boolean;
 }
 
 interface ReservationDetailsModalProps {
@@ -55,14 +84,8 @@ export function ReservationDetailsModal({
 
   if (!event) return null;
 
-  // Format time for display
-  const formatTime = (time: string): string => {
-    const hour = parseInt(time.split(":")[0]);
-    if (hour === 0) return "12:00 AM";
-    if (hour < 12) return `${hour}:00 AM`;
-    if (hour === 12) return "12:00 PM";
-    return `${hour - 12}:00 PM`;
-  };
+  // Format time for display preserving exact minutes
+  const formatTime = (time: string): string => formatTime12Hour(time);
 
   // Get status styling
   const getStatusStyle = (status: string) => {
@@ -118,8 +141,8 @@ export function ReservationDetailsModal({
             </button>
           </div>
 
-          {/* Status Badge */}
-          <div className="mt-3">
+          {/* Status & Form Classification Badges */}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <span
               className={`inline-flex items-center px-3 py-1 rounded-full text-xs border ${getStatusStyle(
                 event.status,
@@ -129,6 +152,14 @@ export function ReservationDetailsModal({
                 ? "Cancelled by User"
                 : event.status.charAt(0).toUpperCase() + event.status.slice(1)}
             </span>
+            {(() => {
+              const formMeta = getFormClassificationBadgeMeta(event);
+              return (
+                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs bg-white/95 text-gray-800 border border-white/40 font-medium">
+                  {formMeta.shortLabel}
+                </span>
+              );
+            })()}
           </div>
         </div>
 
@@ -155,8 +186,8 @@ export function ReservationDetailsModal({
                 <label className="text-sm text-gray-600 block mb-1">
                   Activity Type
                 </label>
-                <p className="text-gray-900 capitalize">
-                  {(event as any).activityType || "Student"}
+                <p className="text-gray-900">
+                  {formatActivityType(event.activityType)}
                 </p>
               </div>
 
@@ -177,12 +208,81 @@ export function ReservationDetailsModal({
                 </label>
                 <p className="text-gray-900">{event.requester}</p>
               </div>
+              {event.requestingOrg &&
+                event.requestingOrg.trim().toLowerCase() !== (event.department || "").trim().toLowerCase() && (
+                  <div>
+                    <label className="text-sm text-gray-600 block mb-1">
+                      Sponsoring Organization
+                    </label>
+                    <p className="text-gray-900 font-medium">{event.requestingOrg}</p>
+                  </div>
+                )}
               {event.department && (
                 <div>
                   <label className="text-sm text-gray-600 block mb-1">
                     Requesting Office / Department
                   </label>
                   <p className="text-gray-900">{event.department}</p>
+                </div>
+              )}
+              {event.adviserName && (
+                <div>
+                  <label className="text-sm text-gray-600 block mb-1">
+                    Organization Adviser
+                  </label>
+                  <p className="text-gray-900">
+                    {event.adviserName}
+                    {event.adviserEmail ? (
+                      <span className="text-gray-500 text-xs"> ({event.adviserEmail})</span>
+                    ) : null}
+                  </p>
+                  {event.adviserStatus && (
+                    <p className="text-xs text-gray-600 mt-0.5">
+                      Status: <span className="font-medium">{formatAdviserStatus(event.adviserStatus)}</span>
+                    </p>
+                  )}
+                </div>
+              )}
+              {event.suspendClasses && (
+                <div>
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs bg-amber-100 text-amber-800 border border-amber-200 font-medium">
+                    Class Suspension / Offset Requested
+                  </span>
+                </div>
+              )}
+              {event.specialConsideration && (
+                <div className="p-2.5 rounded-md border border-amber-200 bg-amber-50 text-xs text-amber-900 space-y-0.5">
+                  <p className="font-semibold">VIP / Special Consideration Directive</p>
+                  <p>{event.specialConsideration}</p>
+                </div>
+              )}
+              {event.jointSponsorship?.isJointSponsored && (
+                <div className="p-2.5 rounded-md border border-indigo-200 bg-indigo-50 text-xs text-indigo-900 space-y-0.5">
+                  <p className="font-semibold">Jointly Sponsored Activity (GBMO Rule #8)</p>
+                  <p>
+                    Outside Co-Sponsor: <strong>{event.jointSponsorship.partnerName || "Specified partner"}</strong>
+                  </p>
+                </div>
+              )}
+              {event.supportingLetter && (event.supportingLetter.reference || event.supportingLetter.fileName || event.supportingLetter.fileUrl) && (
+                <div className="p-2.5 rounded-md border border-gray-200 bg-white text-xs text-gray-800 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <FileText className="w-3.5 h-3.5 text-[#C41E3A] shrink-0" />
+                    <span className="truncate">
+                      <strong>Supporting Letter:</strong>{" "}
+                      {event.supportingLetter.reference || event.supportingLetter.fileName}
+                    </span>
+                  </div>
+                  {event.supportingLetter.fileUrl && (
+                    <a
+                      href={event.supportingLetter.fileUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[#C41E3A] underline font-medium shrink-0"
+                    >
+                      View Document
+                    </a>
+                  )}
                 </div>
               )}
               {(event.pendingApprovers && event.pendingApprovers.length > 0 && event.status === "pending") ? (
@@ -257,7 +357,7 @@ export function ReservationDetailsModal({
                               });
                               const key = dt.toDateString();
                               const timeRange = parsedTimes[key]
-                                ? `${parsedTimes[key].start} - ${parsedTimes[key].end}`
+                                ? `${formatTime(parsedTimes[key].start)} - ${formatTime(parsedTimes[key].end)}`
                                 : `${formatTime(event.timeStart)} - ${formatTime(event.timeEnd)}`;
                               return (
                                 <div
@@ -326,6 +426,53 @@ export function ReservationDetailsModal({
                       </span>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {/* Built-In Venue Amenities */}
+              {event.requestedAmenities && event.requestedAmenities.length > 0 && (
+                <div>
+                  <label className="text-sm text-gray-600 block mb-2">
+                    Built-In Venue Amenities
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {event.requestedAmenities.map((amenity, index) => (
+                      <span
+                        key={index}
+                        className="inline-flex items-center px-3 py-1 bg-emerald-50 border border-emerald-200 rounded-full text-sm text-emerald-800"
+                      >
+                        {amenity}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Venue Layout / Floor Plan */}
+              {(event.layoutDescription || event.layoutFileUrl) && (
+                <div>
+                  <label className="text-sm text-gray-600 block mb-1">
+                    Venue Floor Plan / Layout
+                  </label>
+                  {event.layoutDescription && (
+                    <p className="text-sm text-gray-900 mb-1.5">{event.layoutDescription}</p>
+                  )}
+                  {event.layoutFileUrl && (
+                    <button
+                      type="button"
+                      className="text-xs font-medium text-[#C41E3A] underline"
+                      onClick={() => {
+                        const w = window.open();
+                        if (w) {
+                          w.document.write(
+                            `<img src="${event.layoutFileUrl}" style="max-width:100%;" alt="Venue Layout" />`,
+                          );
+                        }
+                      }}
+                    >
+                      View Floor Plan
+                    </button>
+                  )}
                 </div>
               )}
 

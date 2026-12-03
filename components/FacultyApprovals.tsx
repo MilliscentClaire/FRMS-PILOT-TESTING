@@ -3,6 +3,11 @@ import { PageHeader } from "./PageHeader";
 import { JointContractBanner } from "./JointContractBanner";
 import { isSameDepartment, getRequesterDepartment } from "../lib/departmentUtils";
 import {
+  formatActivityType,
+  formatAdviserStatus,
+  formatPersonnelRole,
+} from "../lib/displayFormatters";
+import {
   getFormClassificationBadgeMeta,
   resolveReservationFormVariant,
   type FacilityFormVariant,
@@ -46,6 +51,7 @@ import {
   MessageSquare,
   Send,
   AlertTriangle,
+  FileText,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ProgressTracker } from "./ProgressTracker";
@@ -234,6 +240,8 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
   // Determine if the current user is a venue coordinator (staff), safety officer (staff), Sports Dev Office, ICT head, or faculty
   const isOrgAdviser =
     currentUser.role === "faculty" && currentUser.subtype === "advisor";
+  const isSacAdviserOfRecord =
+    currentUser.role === "faculty" && currentUser.subtype === "sac";
   const isVenueCoord =
     currentUser.role === "staff" && currentUser.subtype === "venue_coordinator";
   const isSportsDevOffice =
@@ -251,6 +259,19 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
   // Helper context checks — strictly separated by role/subtype
   const getMyStage = (request: any, requirePending = false) => {
     const stages = request.workflowStages || [];
+    if (isSacAdviserOfRecord && request.adviserEmail) {
+      const assignedMatchesUser =
+        request.adviserEmail.toLowerCase() === (currentUser.email || "").toLowerCase();
+      if (assignedMatchesUser) {
+        const sacOrgStage = stages.find(
+          (s: any) =>
+            (requirePending ? s.status === "pending" : true) &&
+            (s.roleType === "organization-adviser" ||
+              (s.stageName || "").toLowerCase().includes("organization adviser")),
+        );
+        if (sacOrgStage) return sacOrgStage;
+      }
+    }
     if (isOrgAdviser) {
       const stage = stages.find(
         (s: any) =>
@@ -589,11 +610,15 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
                 <div className="flex items-center gap-4 flex-wrap">
                   <span className="flex items-center gap-1">
                     <Building2 className="w-3 h-3" />
-                    {request.user?.department || "N/A"}
+                    {request.requestingOrg &&
+                    request.requestingOrg.trim().toLowerCase() !==
+                      (request.user?.department || "").trim().toLowerCase()
+                      ? `${request.requestingOrg}${request.user?.department ? ` · ${request.user.department}` : ""}`
+                      : request.requestingOrg || request.user?.department || "N/A"}
                   </span>
                   <span className="flex items-center gap-1">
                     <User className="w-3 h-3" />
-                    {request.user?.role || request.activityType}
+                    {formatActivityType(request.activityType)}
                   </span>
                 </div>
               </div>
@@ -762,6 +787,43 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
             <p className="text-sm mt-1">{request.purpose}</p>
           </div>
 
+          {request.adviserName && (
+            <div className="p-2.5 rounded-lg border border-gray-200 bg-gray-50 text-xs text-gray-800 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                <strong>Organization Adviser:</strong> {request.adviserName}
+                {request.adviserEmail ? ` (${request.adviserEmail})` : ""}
+              </span>
+              {request.adviserStatus && (
+                <Badge variant="outline" className="text-[11px] bg-white">
+                  {formatAdviserStatus(request.adviserStatus)}
+                </Badge>
+              )}
+            </div>
+          )}
+
+          {request.supportingLetter &&
+            (request.supportingLetter.reference ||
+              request.supportingLetter.fileName ||
+              request.supportingLetter.fileUrl) && (
+              <div className="p-2.5 rounded-lg border border-gray-200 bg-gray-50 text-xs text-gray-800 flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 min-w-0 truncate">
+                  <FileText className="w-3.5 h-3.5 text-[#C41E3A] shrink-0" />
+                  <strong>Supporting Letter:</strong>{" "}
+                  {request.supportingLetter.reference || request.supportingLetter.fileName}
+                </span>
+                {request.supportingLetter.fileUrl && (
+                  <a
+                    href={request.supportingLetter.fileUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[#C41E3A] underline font-medium shrink-0"
+                  >
+                    View Document
+                  </a>
+                )}
+              </div>
+            )}
+
           {request.specialConsideration && (
             <div className="p-2.5 rounded-lg border border-amber-200 bg-amber-50 text-xs text-amber-900 space-y-0.5">
               <p className="font-semibold">VIP / Special Consideration Directive:</p>
@@ -824,13 +886,13 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
               </span>
               <div className="flex flex-wrap gap-1.5 mt-1">
                 {request.personnel.map((p: any, idx: number) => {
-                  const roleName = (p.role || "").replace(/_/g, " ");
+                  const roleName = formatPersonnelRole(p.role);
                   const countLabel =
                     p.maxStaff && p.maxStaff !== p.minStaff
                       ? `${p.minStaff || 1}–${p.maxStaff}`
                       : `${p.minStaff || 1}`;
                   return (
-                    <Badge key={p.id || idx} variant="outline" className="text-xs capitalize">
+                    <Badge key={p.id || idx} variant="outline" className="text-xs">
                       {roleName} ({countLabel} staff)
                     </Badge>
                   );

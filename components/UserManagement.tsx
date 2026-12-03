@@ -1,8 +1,11 @@
 import { getRoleLabel } from "../lib/roleLabels";
-import { getUserManagementScope, ACCREDITED_ORGANIZATIONS } from "../lib/accreditedOrgs";
+import { canManageOrgDirectory, getUserManagementScope, ACCREDITED_ORGANIZATIONS } from "../lib/accreditedOrgs";
+import { parseOrganizationNames } from "../lib/rosterScopes";
+import { generateSuggestedPassword } from "../lib/displayFormatters";
 import { isSameDepartment } from "../lib/departmentUtils";
 import { fetchWithAuth } from "../lib/apiClient";
 import { PageHeader } from "./PageHeader";
+import { OrgDirectoryPanel } from "./OrgDirectoryPanel";
 import { SubProfileRosterPanel } from "./SubProfileRosterPanel";
 import { useState, useEffect, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
@@ -38,6 +41,9 @@ import {
   Briefcase,
   UserCheck,
   Eye,
+  EyeOff,
+  RefreshCw,
+  Copy,
   ChevronRight,
   ChevronDown,
   Check,
@@ -123,6 +129,28 @@ const DEPARTMENT_OPTIONS = [
   "Unassigned",
   "Others",
 ];
+const COLLEGE_YEAR_LEVELS = [
+  { value: "1st_year", label: "1st Year" },
+  { value: "2nd_year", label: "2nd Year" },
+  { value: "3rd_year", label: "3rd Year" },
+  { value: "4th_year", label: "4th Year" },
+  { value: "5th_year", label: "5th Year" },
+];
+
+const BASIC_ED_LEVELS = [
+  { value: "7-10th_grade", label: "7-10th Grade (Junior High)" },
+  { value: "11-12th_grade", label: "11-12th Grade (Senior High)" },
+];
+
+function isBasicEdDepartment(dept?: string | null): boolean {
+  const lower = (dept || "").toLowerCase();
+  return (
+    lower.includes("elementary") ||
+    lower.includes("junior high") ||
+    lower.includes("senior high")
+  );
+}
+
 const SUBTYPE_MAP: Record<string, { label: string; value: string }[]> = {
   admin: [
     { value: "global_admin", label: "Global Administrator (Super-User)" },
@@ -151,9 +179,9 @@ const SUBTYPE_MAP: Record<string, { label: string; value: string }[]> = {
     { value: "operator", label: "General Operator" },
   ],
   student: [
-    { value: "7-10th_grade", label: "7-10th Grade (Junior High)" },
-    { value: "11-12th_grade", label: "11-12th Grade (Senior High)" },
+    ...COLLEGE_YEAR_LEVELS,
     { value: "college", label: "College Student" },
+    ...BASIC_ED_LEVELS,
   ],
   faculty: [
     { value: "regular", label: "Regular Faculty" },
@@ -271,6 +299,7 @@ const EMPTY_FORM = {
   role: "student",
   subtype: "",
   department: "",
+  organization: "",
   idNumber: "",
   status: "active",
   isSuperUser: false,
@@ -334,6 +363,7 @@ export function UserManagement({ currentUser }: UserManagementProps) {
   const [formData, setFormData] = useState({ ...EMPTY_FORM });
   const [deleteUser, setDeleteUser] = useState<DBUser | null>(null);
   const [saving, setSaving] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [deptPickerOpen, setDeptPickerOpen] = useState(false);
   const [deptPickerSearch, setDeptPickerSearch] = useState("");
 
@@ -470,50 +500,97 @@ export function UserManagement({ currentUser }: UserManagementProps) {
     scope.mode === "department_students" || scope.mode === "org_students";
   const isUnitStaffScope = scope.mode === "unit_staff";
   const isRoleLocked = isStudentScope || isUnitStaffScope;
+  const isSacActor = (currentUser.subtype || "").toLowerCase() === "sac";
+  const advisorManagedOrgs = useMemo(
+    () =>
+      scope.mode === "org_students"
+        ? parseOrganizationNames(currentUser.organizations)
+        : [],
+    [scope.mode, currentUser.organizations],
+  );
+  const isDeptScopeLocked =
+    scope.mode === "org_students" ||
+    (scope.mode === "department_students" && !isSacActor) ||
+    scope.mode === "unit_staff";
 
   const availableSubtypes = useMemo(() => {
     const list = SUBTYPE_MAP[formData.role] || [];
     if (isUnitStaffScope && formData.role === "staff") {
       return list.filter((s) => scope.allowedSubtypes.includes(s.value));
     }
-    if (isStudentScope && formData.role === "student") {
-      return list.filter(
-        (s) =>
-          scope.allowedSubtypes.length === 0 ||
-          scope.allowedSubtypes.includes(s.value),
-      );
+    if (formData.role === "student") {
+      const baseList = isBasicEdDepartment(formData.department)
+        ? BASIC_ED_LEVELS
+        : COLLEGE_YEAR_LEVELS;
+      const scopedList =
+        isStudentScope && scope.allowedSubtypes.length > 0
+          ? baseList.filter((s) => scope.allowedSubtypes.includes(s.value))
+          : baseList;
+      if (
+        editUser &&
+        formData.subtype &&
+        !scopedList.some((s) => s.value === formData.subtype)
+      ) {
+        const legacyMatch = list.find((s) => s.value === formData.subtype);
+        if (legacyMatch) return [...scopedList, legacyMatch];
+      }
+      return scopedList;
     }
     return list;
-  }, [formData.role, isUnitStaffScope, isStudentScope, scope.allowedSubtypes]);
+  }, [
+    formData.role,
+    formData.department,
+    formData.subtype,
+    isUnitStaffScope,
+    isStudentScope,
+    scope.allowedSubtypes,
+    editUser,
+  ]);
 
   // Form handlers
   const openAdd = () => {
-    if (isStudentScope) {
+    const suggestedPassword = generateSuggestedPassword(6);
+    setShowPassword(false);
+    if (scope.mode === "org_students") {
       setFormData({
         ...EMPTY_FORM,
         role: "student",
         department: currentUser.department || "",
+        organization: advisorManagedOrgs[0] || "",
+        password: suggestedPassword,
+      });
+    } else if (isStudentScope) {
+      setFormData({
+        ...EMPTY_FORM,
+        role: "student",
+        department: currentUser.department || "",
+        organization: "",
+        password: suggestedPassword,
       });
     } else if (isUnitStaffScope) {
       setFormData({
         ...EMPTY_FORM,
         role: "staff",
         department: currentUser.department || "",
+        organization: "",
         subtype: scope.allowedSubtypes[0] || "",
+        password: suggestedPassword,
       });
     } else {
-      setFormData({ ...EMPTY_FORM });
+      setFormData({ ...EMPTY_FORM, password: suggestedPassword });
     }
     setIsAddOpen(true);
   };
   const openEdit = (user: DBUser) => {
     setEditUser(user);
+    setShowPassword(false);
     setFormData({
       name: user.name,
       email: user.email,
       role: isStudentScope ? "student" : isUnitStaffScope ? "staff" : user.role,
       subtype: user.subtype || "",
       department: user.department || (isRoleLocked ? currentUser.department || "" : ""),
+      organization: parseOrganizationNames(user.organizations)[0] || advisorManagedOrgs[0] || "",
       idNumber: user.idNumber || "",
       status: user.status || "active",
       isSuperUser: Boolean(user.isSuperUser || user.subtype === "global_admin"),
@@ -532,10 +609,24 @@ export function UserManagement({ currentUser }: UserManagementProps) {
     }
     setSaving(true);
     try {
+      const { organization, ...restForm } = formData;
+      const scopedPayload: Record<string, unknown> = { ...restForm };
+      if (scope.mode === "org_students") {
+        const effectiveOrg = organization || advisorManagedOrgs[0] || "";
+        if (effectiveOrg) {
+          scopedPayload.organizations = JSON.stringify([effectiveOrg]);
+        }
+        if (!restForm.department && currentUser.department) {
+          scopedPayload.department = currentUser.department;
+        }
+      } else if (isDeptScopeLocked && !restForm.department && currentUser.department) {
+        scopedPayload.department = currentUser.department;
+      }
+
       const method = editUser ? "PATCH" : "POST";
       const body = editUser
-        ? { id: editUser.id, ...formData, isVerified: editUser.isVerified, performedBy: currentUser.email }
-        : { ...formData, isVerified: true, performedBy: currentUser.email }; // Admin creations are auto-verified
+        ? { id: editUser.id, ...scopedPayload, isVerified: editUser.isVerified, performedBy: currentUser.email }
+        : { ...scopedPayload, isVerified: true, sendCredentialsEmail: true, performedBy: currentUser.email }; // Admin creations are auto-verified
       const res = await fetchWithAuth("/api/users", {
         method,
         headers: { "Content-Type": "application/json" },
@@ -546,7 +637,13 @@ export function UserManagement({ currentUser }: UserManagementProps) {
         toast.error(data.error || "Failed to save user");
         return;
       }
-      toast.success(editUser ? `${data.name} updated` : `${data.name} added`);
+      if (editUser) {
+        toast.success(`${data.name} updated`);
+      } else if (data.emailDelivery?.sent) {
+        toast.success(`${data.name} added — temporary password sent to ${data.email}`);
+      } else {
+        toast.success(`${data.name} added — temporary password ready (email held by testing safe-mode)`);
+      }
       setIsAddOpen(false);
       setEditUser(null);
       fetchUsers();
@@ -607,11 +704,16 @@ export function UserManagement({ currentUser }: UserManagementProps) {
         body: JSON.stringify({ id: user.id, isVerified }),
       });
       if (res.ok) {
-        toast.success(
-          isVerified
-            ? `${user.name} has been verified`
-            : `Verification revoked for ${user.name}`,
-        );
+        const d = await res.json().catch(() => ({}));
+        if (isVerified) {
+          toast.success(
+            d.emailDelivery?.sent
+              ? `${user.name} verified — approval email sent to ${user.email}`
+              : `${user.name} has been verified`,
+          );
+        } else {
+          toast.success(`Verification revoked for ${user.name}`);
+        }
         fetchUsers();
       } else {
         const d = await res.json();
@@ -629,103 +731,110 @@ export function UserManagement({ currentUser }: UserManagementProps) {
     user: DBUser;
     showActions?: boolean;
   }) => (
-    <div className="flex items-center gap-3 p-3 rounded-xl bg-white border border-gray-100 hover:border-gray-200 hover:shadow-sm transition-all">
-      {/* Avatar */}
-      <div
-        className={`w-10 h-10 rounded-full flex items-center justify-center text-white font-semibold text-sm flex-shrink-0 ${
-          user.role === "admin"
-            ? "bg-purple-500"
-            : user.role === "faculty"
-              ? "bg-blue-500"
-              : user.role === "staff"
-                ? "bg-orange-500"
-                : user.role === "student"
-                  ? "bg-green-500"
-                  : "bg-gray-400"
-        }`}
-      >
-        {(user.name || "U")
-          .split(" ")
-          .map((n) => n[0])
-          .join("")
-          .slice(0, 2)
-          .toUpperCase()}
-      </div>
-      {/* Info */}
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="font-medium text-gray-900 text-sm truncate">
-            {user.name}
-          </span>
-          <span
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] border font-medium ${getRoleBadgeColor(user.role || "")}`}
-          >
-            {getRoleIcon(user.role || "")}
-            {user.role === "staff" || user.role === "admin" ? getRoleLabel(user) : (user.role || "user").charAt(0).toUpperCase() + (user.role || "user").slice(1)}
-          </span>
-          {user.subtype && (
-            <span className="text-[10px] bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full border border-gray-200">
-              {getSubtypeLabel(user.role || "", user.subtype) || user.subtype}
+    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-3.5 rounded-lg border border-gray-100 bg-white hover:border-gray-200 hover:bg-gray-50/70 transition-colors">
+      {/* Left: Avatar + Info */}
+      <div className="flex items-start gap-3 min-w-0 flex-1">
+        <div
+          className={`w-10 h-10 rounded-full flex items-center justify-center text-white font-semibold text-sm shrink-0 mt-0.5 ${
+            user.role === "admin"
+              ? "bg-purple-500"
+              : user.role === "faculty"
+                ? "bg-blue-500"
+                : user.role === "staff"
+                  ? "bg-orange-500"
+                  : user.role === "student"
+                    ? "bg-green-500"
+                    : "bg-gray-400"
+          }`}
+        >
+          {(user.name || "U")
+            .split(" ")
+            .map((n) => n[0])
+            .join("")
+            .slice(0, 2)
+            .toUpperCase()}
+        </div>
+
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-gray-900 text-sm break-words">
+              {user.name}
             </span>
-          )}
-          {user.isVerified === false ? (
-            <span className="text-[10px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full border border-amber-200 inline-flex items-center gap-1 font-semibold">
-              <Clock className="w-3 h-3" /> Pending Verification
-            </span>
-          ) : (
-            <span className="text-[10px] bg-green-100 text-green-800 px-2 py-0.5 rounded-full border border-green-200 inline-flex items-center gap-1 font-semibold">
-              <CheckCircle2 className="w-3 h-3" /> Verified
-            </span>
-          )}
-          {(user.isSuperUser || user.subtype === "global_admin") && (
-            <span className="text-[10px] bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full border border-purple-200 inline-flex items-center gap-1 font-semibold">
-              <Crown className="w-3 h-3" /> Super-User
-            </span>
-          )}
-          {(() => {
-            const st = (user.status || "active").toLowerCase();
-            if (st === "temporarily_disabled") {
-              return (
-                <span className="text-[10px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full border border-amber-300 inline-flex items-center gap-1 font-semibold">
-                  <PauseCircle className="w-3 h-3" /> Temporarily Disabled
-                </span>
-              );
-            }
-            if (st === "inactive") {
-              return (
-                <span className="text-[10px] bg-red-100 text-red-700 px-2 py-0.5 rounded-full border border-red-200 inline-flex items-center gap-1 font-semibold">
-                  <Ban className="w-3 h-3" /> Inactive
-                </span>
-              );
-            }
-            return (
-              <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full border border-emerald-200 inline-flex items-center gap-1 font-semibold">
-                Active
+            {(user._count?.reservations ?? 0) > 0 && (
+              <span className="text-[10px] bg-rose-50 text-rose-600 px-2 py-0.5 rounded-full border border-rose-100">
+                {user._count!.reservations} request
+                {user._count!.reservations !== 1 ? "s" : ""}
               </span>
-            );
-          })()}
-        </div>
-        <p className="text-xs text-gray-500 truncate">{user.email}</p>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-gray-400">
-          {user.department && <span className="truncate">{user.department}</span>}
-          {user.createdAt && (
-            <span>Created: {new Date(user.createdAt).toLocaleDateString()}</span>
-          )}
-          {user.deactivatedAt && (
-            <span className="text-red-500 font-medium">
-              Deactivated: {new Date(user.deactivatedAt).toLocaleDateString()}
+            )}
+          </div>
+          <p className="text-xs text-gray-600 break-all">{user.email}</p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-gray-500">
+            {user.department && <span className="break-words">{user.department}</span>}
+            {user.createdAt && (
+              <span>Created: {new Date(user.createdAt).toLocaleDateString()}</span>
+            )}
+            {user.deactivatedAt && (
+              <span className="text-red-500 font-medium">
+                Deactivated: {new Date(user.deactivatedAt).toLocaleDateString()}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] border font-medium ${getRoleBadgeColor(user.role || "")}`}
+            >
+              {getRoleIcon(user.role || "")}
+              {user.role === "staff" || user.role === "admin"
+                ? getRoleLabel(user)
+                : (user.role || "user").charAt(0).toUpperCase() + (user.role || "user").slice(1)}
             </span>
-          )}
+            {user.subtype && (
+              <span className="text-[10px] bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full border border-gray-200">
+                {getSubtypeLabel(user.role || "", user.subtype) || user.subtype}
+              </span>
+            )}
+            {user.isVerified === false ? (
+              <span className="text-[10px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full border border-amber-200 inline-flex items-center gap-1 font-semibold">
+                <Clock className="w-3 h-3" /> Pending Verification
+              </span>
+            ) : (
+              <span className="text-[10px] bg-green-100 text-green-800 px-2 py-0.5 rounded-full border border-green-200 inline-flex items-center gap-1 font-semibold">
+                <CheckCircle2 className="w-3 h-3" /> Verified
+              </span>
+            )}
+            {(user.isSuperUser || user.subtype === "global_admin") && (
+              <span className="text-[10px] bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full border border-purple-200 inline-flex items-center gap-1 font-semibold">
+                <Crown className="w-3 h-3" /> Super-User
+              </span>
+            )}
+            {(() => {
+              const st = (user.status || "active").toLowerCase();
+              if (st === "temporarily_disabled") {
+                return (
+                  <span className="text-[10px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full border border-amber-300 inline-flex items-center gap-1 font-semibold">
+                    <PauseCircle className="w-3 h-3" /> Temporarily Disabled
+                  </span>
+                );
+              }
+              if (st === "inactive") {
+                return (
+                  <span className="text-[10px] bg-red-100 text-red-700 px-2 py-0.5 rounded-full border border-red-200 inline-flex items-center gap-1 font-semibold">
+                    <Ban className="w-3 h-3" /> Inactive
+                  </span>
+                );
+              }
+              return (
+                <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full border border-emerald-200 inline-flex items-center gap-1 font-semibold">
+                  Active
+                </span>
+              );
+            })()}
+          </div>
         </div>
       </div>
-      {/* Stats + Actions */}
-      <div className="flex items-center gap-2 flex-shrink-0">
-        {(user._count?.reservations ?? 0) > 0 && (
-          <span className="text-[10px] bg-rose-50 text-rose-600 px-2 py-0.5 rounded-full border border-rose-100">
-            {user._count!.reservations} request
-            {user._count!.reservations !== 1 ? "s" : ""}
-          </span>
-        )}
+
+      {/* Right: Actions */}
+      <div className="flex flex-wrap items-center gap-2 shrink-0 md:justify-end">
         {showActions && !canDirectlyEditUser(currentUser, user) && (
           <Badge className="bg-amber-50 text-amber-800 border border-amber-200 text-[10px] inline-flex items-center gap-1 font-medium">
             <Lock className="w-3 h-3" /> Managed by Head / Adviser (View Only)
@@ -777,7 +886,7 @@ export function UserManagement({ currentUser }: UserManagementProps) {
                 value={(user.status || "active").toLowerCase()}
                 onValueChange={(v) => handleStatusChange(user, v)}
               >
-                <SelectTrigger className="h-8 w-[142px] text-[11px] border-gray-200">
+                <SelectTrigger className="h-8 w-[142px] text-[11px] border-gray-200 bg-white">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -856,8 +965,57 @@ export function UserManagement({ currentUser }: UserManagementProps) {
               </Select>
             </div>
             <div className="space-y-1.5 min-w-0">
-              <Label>Department / Organization</Label>
-              {(() => {
+              <Label>
+                {scope.mode === "org_students"
+                  ? advisorManagedOrgs.length > 0
+                    ? "Organization"
+                    : "Department"
+                  : isDeptScopeLocked
+                    ? isUnitStaffScope
+                      ? "Unit / Office"
+                      : "Department"
+                    : "Department / Organization"}
+              </Label>
+              {isDeptScopeLocked ? (
+                scope.mode === "org_students" && advisorManagedOrgs.length > 1 ? (
+                  <Select
+                    value={formData.organization || advisorManagedOrgs[0]}
+                    onValueChange={(v) =>
+                      setFormData((p) => ({ ...p, organization: v }))
+                    }
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Select organization..." />
+                    </SelectTrigger>
+                    <SelectContent position="popper" className="max-h-60">
+                      {advisorManagedOrgs.map((orgName) => (
+                        <SelectItem key={orgName} value={orgName}>
+                          {orgName}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  (() => {
+                    const lockedLabel =
+                      scope.mode === "org_students"
+                        ? formData.organization ||
+                          advisorManagedOrgs[0] ||
+                          currentUser.department ||
+                          "Assigned Organization"
+                        : currentUser.department || "Assigned Department";
+                    return (
+                      <div
+                        className="flex items-center gap-2 h-10 px-3 rounded-md border border-gray-200 bg-gray-50 text-sm text-gray-800"
+                        title={lockedLabel}
+                      >
+                        <Lock className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                        <span className="truncate">{lockedLabel}</span>
+                      </div>
+                    );
+                  })()
+                )
+              ) : (() => {
                 const query = deptPickerSearch.trim().toLowerCase();
                 const allDeptOptions = Array.from(
                   new Set([
@@ -1043,7 +1201,9 @@ export function UserManagement({ currentUser }: UserManagementProps) {
                   formData.role !== "student" ? "sm:col-span-2" : ""
                 }`}
               >
-                <Label>Subtype / Position</Label>
+                <Label>
+                  {formData.role === "student" ? "Year Level" : "Subtype / Position"}
+                </Label>
                 <Select
                   value={formData.subtype || "_none"}
                   onValueChange={(v) =>
@@ -1054,7 +1214,13 @@ export function UserManagement({ currentUser }: UserManagementProps) {
                   }
                 >
                   <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Select subtype..." />
+                    <SelectValue
+                      placeholder={
+                        formData.role === "student"
+                          ? "Select year level..."
+                          : "Select subtype..."
+                      }
+                    />
                   </SelectTrigger>
                   <SelectContent position="popper" className="max-h-60">
                     <SelectItem value="_none">— None —</SelectItem>
@@ -1103,16 +1269,73 @@ export function UserManagement({ currentUser }: UserManagementProps) {
             )}
             <div className="sm:col-span-2 space-y-1.5">
               <Label>
-                {editUser ? "New Password (leave blank to keep)" : "Password *"}
+                {editUser ? "New Password (leave blank to keep)" : "Temporary Password *"}
               </Label>
-              <Input
-                type="password"
-                value={formData.password}
-                onChange={(e) =>
-                  setFormData((p) => ({ ...p, password: e.target.value }))
-                }
-                placeholder={editUser ? "••••••••" : "At least 6 characters"}
-              />
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <Input
+                    type={showPassword ? "text" : "password"}
+                    value={formData.password}
+                    onChange={(e) =>
+                      setFormData((p) => ({ ...p, password: e.target.value }))
+                    }
+                    placeholder={editUser ? "••••••••" : "At least 6 characters"}
+                    className="pr-10 font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-10 px-2.5 shrink-0"
+                  onClick={() => {
+                    setFormData((p) => ({
+                      ...p,
+                      password: generateSuggestedPassword(6),
+                    }));
+                  }}
+                  title="Suggest new 6-character alphanumeric password"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+                  Suggest
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-10 px-2.5 shrink-0"
+                  disabled={!formData.password}
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard?.writeText(formData.password);
+                      toast.success("Password copied");
+                    } catch {
+                      toast.error("Unable to copy password");
+                    }
+                  }}
+                  title="Copy password"
+                >
+                  <Copy className="w-3.5 h-3.5 mr-1.5" />
+                  Copy
+                </Button>
+              </div>
+              {!editUser && (
+                <p className="text-[11px] text-gray-500">
+                  Auto-generated 6-character temporary password — automatically emailed to the user upon creation (hidden by default for privacy). The user can change it anytime in Profile.
+                </p>
+              )}
             </div>
           </div>
           <div className="flex gap-3 pt-3 border-t border-gray-100">
@@ -1341,6 +1564,11 @@ export function UserManagement({ currentUser }: UserManagementProps) {
         </div>
       )}
 
+      {/* OSA Accredited Organizations Directory (editable exclusively by OSA Director / Sir Geo & Global Admin) */}
+      {canManageOrgDirectory(currentUser) && (
+        <OrgDirectoryPanel currentUser={currentUser} onDirectoryUpdated={fetchUsers} />
+      )}
+
       {/* Sub-Profile Member Roster (editable by owning Head / Dean / Adviser; view-only for GBMO / VPAA / OSA) */}
       <SubProfileRosterPanel currentUser={currentUser} />
 
@@ -1558,7 +1786,7 @@ export function UserManagement({ currentUser }: UserManagementProps) {
         open={!!categoryModal}
         onOpenChange={() => setCategoryModal(null)}
       >
-        <DialogContent className="max-w-3xl max-h-[85vh] overflow-hidden flex flex-col">
+        <DialogContent className="w-[95vw] max-w-4xl sm:max-w-4xl max-h-[85vh] overflow-hidden flex flex-col">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               {categoryModal === "pending" ? (

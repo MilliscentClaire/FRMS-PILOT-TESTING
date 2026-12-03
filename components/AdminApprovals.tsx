@@ -39,10 +39,12 @@ import {
   MessageSquare,
   Sparkles,
   Send,
+  FileText,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ProgressTracker } from "./ProgressTracker";
 import { RequestDetailsDialog } from "./RequestDetailsDialog";
+import { formatActivityType, formatPersonnelRole } from "../lib/displayFormatters";
 import {
   getFormClassificationBadgeMeta,
   resolveReservationFormVariant,
@@ -715,11 +717,15 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                 <div className="flex items-center gap-4 flex-wrap">
                   <span className="flex items-center gap-1">
                     <Building2 className="w-3 h-3" />
-                    {request.user?.department || "N/A"}
+                    {request.requestingOrg &&
+                    request.requestingOrg.trim().toLowerCase() !==
+                      (request.user?.department || "").trim().toLowerCase()
+                      ? `${request.requestingOrg}${request.user?.department ? ` · ${request.user.department}` : ""}`
+                      : request.requestingOrg || request.user?.department || "N/A"}
                   </span>
                   <span className="flex items-center gap-1">
                     <User className="w-3 h-3" />
-                    {request.user?.role || request.activityType}
+                    {formatActivityType(request.activityType)}
                   </span>
                   <span className="text-xs text-gray-500">
                     ({approvedStagesCount} of {request.workflowStages.length}{" "}
@@ -1025,20 +1031,93 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             </div>
           )}
 
-          {parseArrayField(request.equipmentNeeded).length > 0 && (
+          {request.supportingLetter &&
+            (request.supportingLetter.reference ||
+              request.supportingLetter.fileName ||
+              request.supportingLetter.fileUrl) && (
+              <div className="p-2.5 rounded-lg border border-gray-200 bg-gray-50 text-xs text-gray-800 flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 min-w-0 truncate">
+                  <FileText className="w-3.5 h-3.5 text-[#C41E3A] shrink-0" />
+                  <strong>Supporting Letter:</strong>{" "}
+                  {request.supportingLetter.reference || request.supportingLetter.fileName}
+                </span>
+                {request.supportingLetter.fileUrl && (
+                  <a
+                    href={request.supportingLetter.fileUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[#C41E3A] underline font-medium shrink-0"
+                  >
+                    View Document
+                  </a>
+                )}
+              </div>
+            )}
+
+          {Array.isArray(request.requestedAmenities) && request.requestedAmenities.length > 0 && (
+            <div>
+              <span className="text-sm text-gray-600 flex items-center gap-1">
+                <Wrench className="w-3 h-3 text-emerald-600" />
+                Built-In Venue Amenities Requested:
+              </span>
+              <div className="flex flex-wrap gap-1.5 mt-1">
+                {request.requestedAmenities.map((amenity: string, idx: number) => (
+                  <Badge
+                    key={`${request.id}-amenity-${idx}`}
+                    variant="outline"
+                    className="text-xs bg-emerald-50 text-emerald-800 border-emerald-200"
+                  >
+                    {amenity}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {((Array.isArray(request.resourceRequests) && request.resourceRequests.length > 0) ||
+            parseArrayField(request.equipmentNeeded).length > 0) && (
             <div>
               <span className="text-sm text-gray-600 flex items-center gap-1">
                 <Wrench className="w-3 h-3" />
-                Equipment Needed:
+                Equipment Requested:
               </span>
-              <div className="flex flex-wrap gap-1 mt-1">
-                {parseArrayField(request.equipmentNeeded).map(
-                  (item: string, idx: number) => (
-                    <Badge key={idx} variant="outline" className="text-xs">
-                      {item}
+              <div className="flex flex-wrap gap-1.5 mt-1">
+                {Array.isArray(request.resourceRequests) && request.resourceRequests.length > 0
+                  ? request.resourceRequests.map((rr: any, idx: number) => (
+                      <Badge key={rr.id || idx} variant="outline" className="text-xs">
+                        {rr.resource?.name || rr.name || "Equipment"} × {rr.quantityRequested || 1}
+                      </Badge>
+                    ))
+                  : parseArrayField(request.equipmentNeeded).map(
+                      (item: string, idx: number) => (
+                        <Badge key={idx} variant="outline" className="text-xs">
+                          {item}
+                        </Badge>
+                      ),
+                    )}
+              </div>
+            </div>
+          )}
+
+          {Array.isArray(request.personnel) && request.personnel.length > 0 && (
+            <div>
+              <span className="text-sm text-gray-600 flex items-center gap-1">
+                <Users className="w-3 h-3" />
+                Personnel Requested:
+              </span>
+              <div className="flex flex-wrap gap-1.5 mt-1">
+                {request.personnel.map((p: any, idx: number) => {
+                  const roleName = formatPersonnelRole(p.role);
+                  const countLabel =
+                    p.maxStaff && p.maxStaff !== p.minStaff
+                      ? `${p.minStaff || 1}–${p.maxStaff}`
+                      : `${p.minStaff || 1}`;
+                  return (
+                    <Badge key={p.id || idx} variant="outline" className="text-xs">
+                      {roleName} ({countLabel} staff)
                     </Badge>
-                  ),
-                )}
+                  );
+                })}
               </div>
             </div>
           )}

@@ -67,6 +67,8 @@ const EMPTY_MEMBER_FORM = {
   notes: "",
 };
 
+const CUSTOM_POSITION_VALUE = "__custom__";
+
 const SCOPE_LABELS: Record<string, string> = {
   org: "Organization",
   department: "Department",
@@ -124,6 +126,7 @@ export function SubProfileRosterPanel({ currentUser }: SubProfileRosterPanelProp
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingMember, setEditingMember] = useState<RosterMemberItem | null>(null);
   const [form, setForm] = useState({ ...EMPTY_MEMBER_FORM });
+  const [isCustomPosition, setIsCustomPosition] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<RosterMemberItem | null>(null);
 
@@ -156,9 +159,11 @@ export function SubProfileRosterPanel({ currentUser }: SubProfileRosterPanelProp
     }
   };
 
+  const scopeNamesKey = access.scopeNames.join("|");
+
   useEffect(() => {
     loadRoster();
-  }, [currentUser.id, access.mode]);
+  }, [currentUser.id, access.mode, scopeNamesKey]);
 
   const isEditMode = access.mode === "edit";
   const isViewOnly = access.mode === "view";
@@ -200,16 +205,18 @@ export function SubProfileRosterPanel({ currentUser }: SubProfileRosterPanelProp
 
   const openAddDialog = () => {
     setEditingMember(null);
+    setIsCustomPosition(false);
     setForm({
       ...EMPTY_MEMBER_FORM,
       scopeName: access.scopeNames[0] || "",
-      position: positionSuggestions[0] || "",
+      position: "",
     });
     setDialogOpen(true);
   };
 
   const openEditDialog = (m: RosterMemberItem) => {
     setEditingMember(m);
+    setIsCustomPosition(Boolean(m.position && !positionSuggestions.includes(m.position)));
     setForm({
       scopeName: m.scopeName,
       fullName: m.fullName,
@@ -496,19 +503,68 @@ export function SubProfileRosterPanel({ currentUser }: SubProfileRosterPanelProp
               />
             </div>
 
-            <div>
+            <div className="space-y-1.5">
               <Label>Role / Position *</Label>
-              <Input
-                value={form.position}
-                onChange={(e) => setForm((p) => ({ ...p, position: e.target.value }))}
-                placeholder={positionSuggestions.slice(0, 3).join(", ")}
-                list="roster-role-suggestions"
-              />
-              <datalist id="roster-role-suggestions">
-                {positionSuggestions.map((pos) => (
-                  <option key={pos} value={pos} />
-                ))}
-              </datalist>
+              <Select
+                value={
+                  isCustomPosition
+                    ? CUSTOM_POSITION_VALUE
+                    : positionSuggestions.includes(form.position)
+                      ? form.position
+                      : undefined
+                }
+                onValueChange={(v) => {
+                  if (v === CUSTOM_POSITION_VALUE) {
+                    setIsCustomPosition(true);
+                    setForm((p) => ({
+                      ...p,
+                      position: positionSuggestions.includes(p.position) ? "" : p.position,
+                    }));
+                  } else {
+                    setIsCustomPosition(false);
+                    setForm((p) => ({ ...p, position: v }));
+                  }
+                }}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Select a role / position..." />
+                </SelectTrigger>
+                <SelectContent position="popper" className="max-h-64">
+                  <SelectItem
+                    value={CUSTOM_POSITION_VALUE}
+                    className="font-medium text-[#C41E3A]"
+                  >
+                    + Custom Role (Enter your own)...
+                  </SelectItem>
+                  {positionSuggestions.map((pos) => (
+                    <SelectItem key={pos} value={pos}>
+                      {pos}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {isCustomPosition ? (
+                <Input
+                  value={form.position}
+                  onChange={(e) => setForm((p) => ({ ...p, position: e.target.value }))}
+                  placeholder="Enter custom role / position (e.g. Project Lead, Sports Head)"
+                  autoFocus
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCustomPosition(true);
+                    setForm((p) => ({
+                      ...p,
+                      position: positionSuggestions.includes(p.position) ? "" : p.position,
+                    }));
+                  }}
+                  className="text-xs text-[#C41E3A] hover:underline mt-1"
+                >
+                  Role not listed? Enter a custom role
+                </button>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-3">

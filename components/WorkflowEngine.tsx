@@ -38,6 +38,7 @@ export interface RequestData {
   isFundraising?: boolean; // student-sponsored fundraising triggers CFO payment stage
   isJointSponsored?: boolean; // GBMO Rule #8: jointly sponsored with outside group -> CFO billing + contract track
   formVariant?: "internal-academic" | "internal-non-academic" | "external";
+  includeOrganizationAdviser?: boolean;
 }
 
 /**
@@ -124,8 +125,9 @@ export class WorkflowEngine {
         }
       }
     }
-    // Students (organization requests) must be endorsed by their Organization Adviser first.
-    return isStudent ? [this.organizationAdviserStage(), ...chain] : chain;
+    // Students filing as an organization must be endorsed by their Organization Adviser first.
+    const needsOrgAdviser = requestData.includeOrganizationAdviser ?? isStudent;
+    return needsOrgAdviser ? [this.organizationAdviserStage(), ...chain] : chain;
   }
 
   /** Organization Adviser - initial approver for student-organization requests. */

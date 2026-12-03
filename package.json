@@ -7,6 +7,8 @@
     "test": "vitest run",
     "dev": "vite",
     "server": "node server/index.js",
+    "start": "node server/index.js",
+    "start:railway": "npx prisma db push --skip-generate && node prisma/ensureSeed.js && node server/index.js",
     "seed": "node prisma/seed.js",
     "db:reset": "npx prisma db push --force-reset && node prisma/seed.js",
     "postinstall": "prisma generate",

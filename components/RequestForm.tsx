@@ -44,6 +44,11 @@ import {
   type FacilityFormVariant,
 } from '../lib/formTypeRules';
 import {
+  getUserConnectedOrganizations,
+  resolveStudentBookingIdentity,
+} from '../lib/accreditedOrgs';
+import type { AccreditedOrgRecord } from '../lib/accreditedOrgsData.js';
+import {
   REQUEST_DRAFT_VERSION,
   clearRequestDraft,
   getRequestDraftKey,
@@ -149,9 +154,27 @@ export function RequestForm({ currentUser }: RequestFormProps) {
     return validDepts.includes(dept) ? dept : 'Others';
   };
 
+  const isStudentUser = currentUser.role === 'student';
+  const [liveOrgDirectory, setLiveOrgDirectory] = useState<AccreditedOrgRecord[] | undefined>(undefined);
+  const [liveUserOrgs, setLiveUserOrgs] = useState<string[] | null>(null);
+  const effectiveStudentUser =
+    isStudentUser && liveUserOrgs !== null
+      ? { ...currentUser, organizations: JSON.stringify(liveUserOrgs) }
+      : currentUser;
+
+  const connectedStudentOrgs = isStudentUser
+    ? getUserConnectedOrganizations(effectiveStudentUser, liveOrgDirectory)
+    : [];
+  const defaultStudentOrg = connectedStudentOrgs[0] || null;
+  const defaultStudentOrgName = defaultStudentOrg?.name || 'none';
+
   const initialDept = getMappedDepartment(currentUser.department);
-  const [requestingDept, setRequestingDept] = useState(initialDept);
-  const [requestingOrg, setRequestingOrg] = useState('');
+  const [requestingDept, setRequestingDept] = useState(
+    defaultStudentOrg ? defaultStudentOrg.name : initialDept,
+  );
+  const [requestingOrg, setRequestingOrg] = useState(
+    isStudentUser ? defaultStudentOrgName : '',
+  );
   const [customOrganization, setCustomOrganization] = useState('');
   const [participants, setParticipants] = useState('');
   
@@ -197,8 +220,8 @@ export function RequestForm({ currentUser }: RequestFormProps) {
   const [personnelCounts, setPersonnelCounts] = useState<Record<string, { min: number; max: number }>>({});
 
   // Additional Back-of-Sheet Fields
-  const [adviserName, setAdviserName] = useState('');
-  const [adviserEmail, setAdviserEmail] = useState('');
+  const [adviserName, setAdviserName] = useState(defaultStudentOrg?.adviserName || '');
+  const [adviserEmail, setAdviserEmail] = useState(defaultStudentOrg?.adviserEmail || '');
   const [isFundraising, setIsFundraising] = useState(false); // student-sponsored fundraising
   const [isJointSponsored, setIsJointSponsored] = useState(false); // GBMO Rule #8: jointly sponsored with outside group
   const [outsidePartnerName, setOutsidePartnerName] = useState('');
@@ -244,9 +267,35 @@ export function RequestForm({ currentUser }: RequestFormProps) {
       if (Array.isArray(draft.invitedPersons) && draft.invitedPersons.length > 0) {
         setInvitedPersons(draft.invitedPersons);
       }
-      if (draft.requestingDept) setRequestingDept(draft.requestingDept);
-      setRequestingOrg(draft.requestingOrg || '');
-      setCustomOrganization(draft.customOrganization || '');
+      if (isStudentUser) {
+        const draftOrgCandidate =
+          draft.requestingOrg ||
+          (draft.requestingDept && draft.requestingDept !== initialDept
+            ? draft.requestingDept
+            : defaultStudentOrgName);
+        const identity = resolveStudentBookingIdentity(effectiveStudentUser, draftOrgCandidate, liveOrgDirectory);
+        if (!identity.ok) {
+          setRequestingOrg(defaultStudentOrgName);
+          setRequestingDept(defaultStudentOrg ? defaultStudentOrg.name : initialDept);
+          setAdviserName(defaultStudentOrg?.adviserName || '');
+          setAdviserEmail(defaultStudentOrg?.adviserEmail || '');
+        } else if (identity.mode === 'organization') {
+          setRequestingOrg(identity.requestingOrg);
+          setRequestingDept(identity.requestingOrg);
+          setAdviserName(identity.adviserName || '');
+          setAdviserEmail(identity.adviserEmail || '');
+        } else {
+          setRequestingOrg('none');
+          setRequestingDept(initialDept);
+          setAdviserName('');
+          setAdviserEmail('');
+        }
+        setCustomOrganization('');
+      } else {
+        if (draft.requestingDept) setRequestingDept(draft.requestingDept);
+        setRequestingOrg(draft.requestingOrg || '');
+        setCustomOrganization(draft.customOrganization || '');
+      }
       setParticipants(draft.participants || '');
       if (draft.contactPerson) setContactPerson(draft.contactPerson);
       if (draft.contactPhone) setContactPhone(draft.contactPhone);
@@ -271,8 +320,10 @@ export function RequestForm({ currentUser }: RequestFormProps) {
       setSelectedVenueAmenities(draft.selectedVenueAmenities || {});
       setSelectedPersonnel(draft.selectedPersonnel || {});
       setPersonnelCounts(draft.personnelCounts || {});
-      setAdviserName(draft.adviserName || '');
-      setAdviserEmail(draft.adviserEmail || '');
+      if (!isStudentUser) {
+        setAdviserName(draft.adviserName || '');
+        setAdviserEmail(draft.adviserEmail || '');
+      }
       setIsFundraising(Boolean(draft.isFundraising));
       setIsJointSponsored(Boolean(draft.isJointSponsored));
       setOutsidePartnerName(draft.outsidePartnerName || '');
@@ -291,6 +342,69 @@ export function RequestForm({ currentUser }: RequestFormProps) {
     draftHydratedRef.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey]);
+
+  // Fetch live OSA Accredited Organizations Directory & fresh user org links from server
+  useEffect(() => {
+    if (isGuestUser) return;
+    let active = true;
+    fetchWithAuth('/api/organizations')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        const nextDir = Array.isArray(data.organizations) ? data.organizations : undefined;
+        const nextMyOrgs = Array.isArray(data.myOrganizations) ? data.myOrganizations : null;
+        if (nextDir) setLiveOrgDirectory(nextDir);
+        if (nextMyOrgs !== null) setLiveUserOrgs(nextMyOrgs);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isGuestUser, currentUser.email]);
+
+  // Authoritative sync for student accounts: keep requestingDept and OSA directory adviser strictly bound
+  useEffect(() => {
+    if (!isStudentUser) return;
+    const identity = resolveStudentBookingIdentity(effectiveStudentUser, requestingOrg, liveOrgDirectory);
+    if (!identity.ok) {
+      if (requestingOrg !== defaultStudentOrgName) {
+        setRequestingOrg(defaultStudentOrgName);
+      }
+      return;
+    }
+    if (identity.mode === 'organization') {
+      if (requestingDept !== identity.requestingOrg) {
+        setRequestingDept(identity.requestingOrg);
+      }
+      if (adviserName !== (identity.adviserName || '')) {
+        setAdviserName(identity.adviserName || '');
+      }
+      if (adviserEmail !== (identity.adviserEmail || '')) {
+        setAdviserEmail(identity.adviserEmail || '');
+      }
+    } else {
+      if (requestingDept !== initialDept) {
+        setRequestingDept(initialDept);
+      }
+      if (adviserName !== '') {
+        setAdviserName('');
+      }
+      if (adviserEmail !== '') {
+        setAdviserEmail('');
+      }
+    }
+  }, [
+    isStudentUser,
+    currentUser,
+    liveOrgDirectory,
+    liveUserOrgs,
+    requestingOrg,
+    requestingDept,
+    adviserName,
+    adviserEmail,
+    defaultStudentOrgName,
+    initialDept,
+  ]);
 
   // Debounced auto-save to localStorage (400ms) so typing never thrashes storage
   useEffect(() => {
@@ -392,8 +506,8 @@ export function RequestForm({ currentUser }: RequestFormProps) {
     setOffsetDetails('');
     setHasExternalGuests(false);
     setInvitedPersons([{ id: '1', name: '', office: '', position: '' }]);
-    setRequestingDept(initialDept);
-    setRequestingOrg('');
+    setRequestingDept(defaultStudentOrg ? defaultStudentOrg.name : initialDept);
+    setRequestingOrg(isStudentUser ? defaultStudentOrgName : '');
     setCustomOrganization('');
     setParticipants('');
     setContactPerson(currentUser.name || '');
@@ -417,8 +531,8 @@ export function RequestForm({ currentUser }: RequestFormProps) {
     setSelectedVenueAmenities({});
     setSelectedPersonnel({});
     setPersonnelCounts({});
-    setAdviserName('');
-    setAdviserEmail('');
+    setAdviserName(defaultStudentOrg?.adviserName || '');
+    setAdviserEmail(defaultStudentOrg?.adviserEmail || '');
     setIsFundraising(false);
     setIsJointSponsored(false);
     setOutsidePartnerName('');
@@ -1100,6 +1214,12 @@ const confirmSubmit = async () => {
       setSelectedCourts([]);
       setCustomActivityType('');
       setClassrooms([{id:'1',building:'',room:''}]);
+      if (isStudentUser) {
+        setRequestingDept(defaultStudentOrg ? defaultStudentOrg.name : initialDept);
+        setRequestingOrg(defaultStudentOrgName);
+        setAdviserName(defaultStudentOrg?.adviserName || '');
+        setAdviserEmail(defaultStudentOrg?.adviserEmail || '');
+      }
     }
   };
 
@@ -1121,14 +1241,29 @@ const confirmSubmit = async () => {
     }
 
     const facilityValue = getVenueDisplay();
+    const studentIdentity = isStudentUser
+      ? resolveStudentBookingIdentity(effectiveStudentUser, requestingOrg, liveOrgDirectory)
+      : null;
+    if (studentIdentity && !studentIdentity.ok) {
+      toast.error(studentIdentity.error);
+      return false;
+    }
+
     const explicitDeptOrCustom =
       (requestingDept === 'Others' || requestingDept === 'External Organization')
         ? customOrganization
         : requestingDept;
-    const finalOrganization =
-      requestingOrg && requestingOrg !== 'none' && (!explicitDeptOrCustom || explicitDeptOrCustom === (currentUser.department || ''))
-        ? requestingOrg
-        : explicitDeptOrCustom;
+    const finalOrganization = isStudentUser && studentIdentity?.ok
+      ? (studentIdentity.requestingOrg || initialDept)
+      : (requestingOrg && requestingOrg !== 'none' && (!explicitDeptOrCustom || explicitDeptOrCustom === (currentUser.department || ''))
+          ? requestingOrg
+          : explicitDeptOrCustom);
+    const submitAdviserName = isStudentUser && studentIdentity?.ok
+      ? (studentIdentity.adviserName || '')
+      : adviserName;
+    const submitAdviserEmail = isStudentUser && studentIdentity?.ok
+      ? (studentIdentity.adviserEmail || '')
+      : adviserEmail;
     
     // Generate dynamic approval workflow based on request data
     const workflowChain = workflowEngine.generateApprovalChain({
@@ -1141,6 +1276,9 @@ const confirmSubmit = async () => {
       isFundraising: !isGuestUser && activityType === 'student' && isFundraising,
       isJointSponsored: !isGuestUser && isJointSponsored,
       formVariant,
+      includeOrganizationAdviser: isStudentUser && studentIdentity?.ok
+        ? studentIdentity.includeOrganizationAdviser
+        : undefined,
     });
     
     // Convert workflow chain to Prisma format using shared stage-gating rules
@@ -1234,8 +1372,8 @@ const confirmSubmit = async () => {
             });
             return reqs;
           })(),
-          adviserName,
-          adviserEmail,
+          adviserName: submitAdviserName,
+          adviserEmail: submitAdviserEmail,
           layoutFileUrl,
           layoutDescription,
           requestedVenueAmenities: Object.entries(selectedVenueAmenities)
@@ -1492,6 +1630,8 @@ const confirmSubmit = async () => {
               supportingLetterFileName={supportingLetterFileName} setSupportingLetterFileName={setSupportingLetterFileName}
               supportingLetterDataUrl={supportingLetterDataUrl} setSupportingLetterDataUrl={setSupportingLetterDataUrl}
               formVariant={formVariant} setFormVariant={setFormVariant}
+              liveOrgDirectory={liveOrgDirectory}
+              effectiveStudentOrgs={liveUserOrgs}
             />
           )}
 
@@ -1569,6 +1709,7 @@ const confirmSubmit = async () => {
               isGuestUser={isGuestUser} activityType={activityType} eventName={eventName}
               selectedDates={selectedDates} timeStart={timeStart} timeEnd={timeEnd}
               requestingDept={requestingDept} requestingOrg={requestingOrg} contactPerson={contactPerson} contactPhone={contactPhone}
+              adviserName={adviserName} adviserEmail={adviserEmail}
               contactEmail={contactEmail} participants={participants} programDetails={programDetails}
               getVenueDisplay={getVenueDisplay} expectedNumber={expectedNumber}
               selectedResources={selectedResources} resourceQuantities={resourceQuantities}

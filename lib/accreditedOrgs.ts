@@ -7,6 +7,17 @@ import {
   type AccreditedOrgRecord,
 } from "./accreditedOrgsData.js";
 
+export {
+  canManageOrgDirectory,
+  getUserConnectedOrganizations,
+  mergeAccreditedDirectory,
+  resolveOrganizationAdviser,
+  resolveStudentBookingIdentity,
+  type ConnectedOrganization,
+  type ResolvedOrgAdviser,
+  type StudentBookingIdentityResult,
+} from "./sponsorRoutingUtils.js";
+
 export interface AccreditedOrg extends AccreditedOrgRecord {
   /** Adviser used for Stage 1 routing. Falls back to the OSA Director when the directory lists none. */
   adviserName: string;
@@ -106,7 +117,16 @@ export function getUserManagementScope(user: {
         mode: "org_students",
         title: "Student Organization Member Management",
         description: `Verify and manage @unc.edu.ph student officers under your organization / department (${user.department || "Assigned Org"}).`,
-        allowedSubtypes: ["college", "11-12th_grade", "7-10th_grade"],
+        allowedSubtypes: [
+          "1st_year",
+          "2nd_year",
+          "3rd_year",
+          "4th_year",
+          "5th_year",
+          "college",
+          "11-12th_grade",
+          "7-10th_grade",
+        ],
       };
     }
     if (["dean", "coordinator", "sac"].includes(sub)) {
@@ -121,7 +141,16 @@ export function getUserManagementScope(user: {
           sub === "sac"
             ? "Verify and manage @unc.edu.ph student organization officer accounts across UNC."
             : `Verify and manage @unc.edu.ph student organization accounts under ${user.department || "your department"}.`,
-        allowedSubtypes: ["college", "11-12th_grade", "7-10th_grade"],
+        allowedSubtypes: [
+          "1st_year",
+          "2nd_year",
+          "3rd_year",
+          "4th_year",
+          "5th_year",
+          "college",
+          "11-12th_grade",
+          "7-10th_grade",
+        ],
       };
     }
   }

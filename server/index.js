@@ -3,6 +3,7 @@
 // Express.js + Prisma ORM + MySQL
 // ============================================================
 
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import bcrypt from 'bcryptjs';
@@ -13,13 +14,16 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { PrismaClient } from '@prisma/client';
 import { withNotificationMailer, sendEmail, getSmtpConfig } from '../lib/mailer.js';
+import { buildAccountCreatedEmail, buildAccountVerifiedEmail } from '../lib/accountEmails.js';
+import { parseOrganizationNames } from '../lib/rosterScopes.js';
 import { getSmsConfig, sendFieldStaffSms } from '../lib/smsNotifier.js';
 import { expireOverduePendingReservations, isReservationExpired } from '../lib/expirationUtils.js';
 import { cancelReservation } from '../lib/cancellationUtils.js';
 import { registerCollaborationRoutes } from './features/collaboration.js';
 import { registerRosterRoutes } from './features/roster.js';
+import { loadLiveOrgDirectory, registerOrgDirectoryRoutes } from './features/orgDirectory.js';
 import { getUnlockableStages, isWorkflowComplete, getInitialStageStatus } from '../lib/workflowRules.js';
-import { resolveSponsorRouting } from '../lib/sponsorRoutingUtils.js';
+import { resolveSponsorRouting, resolveStudentBookingIdentity } from '../lib/sponsorRoutingUtils.js';
 import {
   canPerformVipOverride,
   findAllBookingConflicts,
@@ -56,8 +60,9 @@ export function isComputerLabFacility(name) {
 app.use(cors());
 app.use(express.json({ limit: '8mb' }));
 
-// Serve the built React frontend
+// Serve the built React frontend & static assets
 app.use('/venues', express.static(path.join(__dirname, '..', 'public', 'venues')));
+app.use('/uploads', express.static(path.join(__dirname, '..', 'public', 'uploads')));
 app.use(express.static(path.join(__dirname, '..', 'dist')));
 
 // ============================================================
@@ -275,6 +280,58 @@ app.post('/api/auth/login', handleLoginRequest);
 // POST /api/login (alternative short path)
 app.post('/api/login', handleLoginRequest);
 
+// POST /api/auth/change-password - Logged-in password update
+app.post('/api/auth/change-password', authenticateToken, async (req, res) => {
+  try {
+    if (req.user?.isEndorsed) {
+      return res.status(403).json({ error: 'Temporary endorsed sessions cannot change the delegator password.' });
+    }
+    const { currentPassword, newPassword } = req.body || {};
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ error: 'Current password and new password are required.' });
+    }
+    if (String(newPassword).length < 6) {
+      return res.status(400).json({ error: 'New password must be at least 6 characters long.' });
+    }
+    if (String(newPassword) === String(currentPassword)) {
+      return res.status(400).json({ error: 'New password must be different from your current password.' });
+    }
+
+    const user = req.user?.id
+      ? await prisma.user.findUnique({ where: { id: req.user.id } })
+      : await prisma.user.findUnique({ where: { email: normalizeEmail(req.user?.email) } });
+
+    if (!user) {
+      return res.status(404).json({ error: 'User account not found.' });
+    }
+
+    const matches = await bcrypt.compare(String(currentPassword), user.passwordHash);
+    if (!matches) {
+      return res.status(400).json({ error: 'Current password is incorrect.' });
+    }
+
+    const passwordHash = await bcrypt.hash(String(newPassword), 10);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash },
+    });
+
+    await logActivity(prisma, {
+      action: 'PASSWORD_CHANGED',
+      entityType: 'User',
+      entityId: user.id,
+      newValue: { email: user.email },
+      performedBy: user.email,
+      userId: user.id,
+    });
+
+    res.json({ ok: true, message: 'Password updated successfully.' });
+  } catch (error) {
+    console.error('Change password error:', error);
+    res.status(500).json({ error: 'Failed to update password.' });
+  }
+});
+
 
 // POST /api/users - Registration & User Creation Endpoint
 app.post('/api/users', async (req, res) => {
@@ -350,6 +407,33 @@ app.post('/api/users', async (req, res) => {
       userId: newUser.id,
     });
 
+    const isAdminCreated = Boolean(
+      req.body.sendCredentialsEmail === true ||
+      (req.body.performedBy && normalizeEmail(req.body.performedBy) !== normalizedEmail),
+    );
+
+    let emailDelivery = null;
+    if (isAdminCreated) {
+      try {
+        const primaryOrg = parseOrganizationNames(newUser.organizations)[0] || '';
+        const emailContent = buildAccountCreatedEmail({
+          name: newUser.name,
+          email: normalizedEmail,
+          temporaryPassword: password,
+          createdBy: req.body.performedBy,
+          organization: primaryOrg,
+          department: newUser.department,
+        });
+        emailDelivery = await sendEmail({
+          to: normalizedEmail,
+          ...emailContent,
+        });
+      } catch (mailErr) {
+        console.error('[MAILER] Account-created email error:', mailErr?.message || mailErr);
+        emailDelivery = { sent: false, reason: mailErr?.message || 'send_failed' };
+      }
+    }
+
     res.status(201).json({
       message: 'Account created successfully',
       id: newUser.id,
@@ -364,6 +448,7 @@ app.post('/api/users', async (req, res) => {
       status: newUser.status,
       isSuperUser: newUser.isSuperUser,
       createdAt: newUser.createdAt,
+      emailDelivery,
       user: {
         id: newUser.id,
         name: newUser.name,
@@ -930,10 +1015,12 @@ app.get('/api/facilities/analytics', authenticateToken, async (req, res) => {
 // BOOKINGS (Reservations) ROUTES - matches frontend API calls
 // ============================================================
 
-// GET /api/bookings - List all reservations with relations
+// GET /api/bookings - List all reservations with relations (or filter by ?type=adviser&email=...)
 app.get('/api/bookings', async (req, res) => {
   try {
     await expireOverduePendingReservations(prisma);
+    const isAdviserQuery = req.query.type === 'adviser' && req.query.email;
+    const adviserQueryEmail = isAdviserQuery ? String(req.query.email).trim().toLowerCase() : '';
     const reservations = await prisma.reservation.findMany({
       include: {
         user: true,
@@ -945,6 +1032,19 @@ app.get('/api/bookings', async (req, res) => {
       },
       orderBy: { createdAt: 'desc' },
     });
+    const visibleReservations = isAdviserQuery
+      ? reservations.filter(
+          (r) =>
+            (r.adviserEmail &&
+              r.adviserEmail.toLowerCase() === adviserQueryEmail &&
+              ['pending', 'confirmed', 'declined', 'endorsed', 'deadline_missed', 'overridden', 'gbmo_approved_no_adviser'].includes(
+                r.adviserStatus || '',
+              )) ||
+            (r.endorsedAdviserEmail &&
+              r.endorsedAdviserEmail.toLowerCase() === adviserQueryEmail &&
+              r.adviserStatus === 'endorsed'),
+        )
+      : reservations;
 
     const [amenityNotes, jointNotes, letterNotes, formVariantNotes] = await Promise.all([
       prisma.reservationNote.findMany({
@@ -1025,7 +1125,7 @@ app.get('/api/bookings', async (req, res) => {
     }
 
     res.json(
-      reservations.map((r) => {
+      visibleReservations.map((r) => {
         const fv = formVariantByResId.get(r.id);
         return {
           ...r,
@@ -1202,17 +1302,48 @@ app.post('/api/bookings', async (req, res) => {
       });
     }
 
+    // Authoritatively lock student requesting org & OSA directory adviser on the backend (using live directory)
+    const liveOrgDirectory = await loadLiveOrgDirectory(prisma);
+    let effectiveRequestingOrg = req.body.requestingOrg || user.department || null;
+    let effectiveAdviserName = req.body.adviserName || null;
+    let effectiveAdviserEmail = req.body.adviserEmail || null;
+    let studentIdentity = null;
+
+    if (user.role === 'student') {
+      studentIdentity = resolveStudentBookingIdentity(user, req.body.requestingOrg, liveOrgDirectory);
+      if (!studentIdentity.ok) {
+        return res.status(403).json({ error: studentIdentity.error });
+      }
+      effectiveRequestingOrg = studentIdentity.requestingOrg || user.department || null;
+      effectiveAdviserName = studentIdentity.adviserName;
+      effectiveAdviserEmail = studentIdentity.adviserEmail;
+    }
+
     // Resolve sponsoring department / university-wide org routing
-    const sponsorRouting = resolveSponsorRouting(req.body.requestingOrg, user.department);
+    const sponsorRouting = resolveSponsorRouting(effectiveRequestingOrg, user.department, liveOrgDirectory);
 
     // Build workflow stages data (strip college Dean stage for university-wide orgs)
-    const rawStages = (workflowStages || [])
+    const filteredClientStages = (workflowStages || [])
       .filter((stage) => !(sponsorRouting.shouldSkipDeanStage && stage.roleType === 'initial-faculty'))
-      .map((stage, idx) => ({
-        stageOrder: idx + 1,
-        stageName: stage.stageName,
-        roleType: stage.roleType,
-      }));
+      .filter((stage) => !(studentIdentity && !studentIdentity.includeOrganizationAdviser && stage.roleType === 'organization-adviser'));
+
+    if (
+      studentIdentity &&
+      studentIdentity.includeOrganizationAdviser &&
+      !filteredClientStages.some((s) => s.roleType === 'organization-adviser')
+    ) {
+      filteredClientStages.unshift({
+        stageOrder: 1,
+        stageName: 'Organization Adviser (Accountable Signatory)',
+        roleType: 'organization-adviser',
+      });
+    }
+
+    const rawStages = filteredClientStages.map((stage, idx) => ({
+      stageOrder: idx + 1,
+      stageName: stage.stageName,
+      roleType: stage.roleType,
+    }));
     // Initial status comes from the shared routing rules: simultaneous initial approvers (and the
     // Accountant invoice) start pending; GBMO, client receipt, cross-reference and VPAA stay locked.
     const stagesData = rawStages.map((stage) => ({
@@ -1283,7 +1414,7 @@ app.post('/api/bookings', async (req, res) => {
       data: {
         purpose,
         activityType: activityType || 'student',
-        requestingOrg: req.body.requestingOrg || user.department || null,
+        requestingOrg: effectiveRequestingOrg,
         expectedAttendees: parseInt(expectedAttendees) || 0,
         suspendClasses: suspendClasses || false,
         timeStart: new Date(timeStart),
@@ -1292,9 +1423,9 @@ app.post('/api/bookings', async (req, res) => {
         dateTimes: dateTimes || null,
         userId: user.id,
         facilityId: facility.id,
-        adviserName: req.body.adviserName || null,
-        adviserEmail: req.body.adviserEmail || null,
-        adviserStatus: req.body.adviserName ? 'pending' : 'not_required',
+        adviserName: effectiveAdviserName,
+        adviserEmail: effectiveAdviserEmail,
+        adviserStatus: effectiveAdviserName ? 'pending' : 'not_required',
         layoutFileUrl: req.body.layoutFileUrl || null,
         layoutDescription: req.body.layoutDescription || null,
         agreedToGuidelines: Boolean(req.body.agreedToGuidelines),
@@ -1695,10 +1826,199 @@ app.post('/api/joint-contract', async (req, res) => {
   }
 });
 
-// PATCH /api/bookings - Edit a pending reservation (requester edits before approval)
+// PATCH /api/bookings - Edit a pending reservation OR handle ?type=adviser confirmation actions
 app.patch('/api/bookings', async (req, res) => {
   try {
     await expireOverduePendingReservations(prisma);
+
+    if (req.query.type === 'adviser') {
+      const {
+        reservationId,
+        action,
+        declineReason,
+        endorsedAdviserName,
+        endorsedAdviserEmail,
+        overrideAdviserName,
+        overrideAdviserEmail,
+        proceedReason,
+      } = req.body;
+      if (!reservationId || !action) {
+        return res.status(400).json({ error: 'reservationId and action are required' });
+      }
+      const reservation = await prisma.reservation.findUnique({
+        where: { id: reservationId },
+        include: { facility: true, user: true, workflowStages: { orderBy: { stageOrder: 'asc' } } },
+      });
+      if (!reservation) return res.status(404).json({ error: 'Reservation not found' });
+
+      let updateData = {};
+      const notifs = [];
+      const gbmAdmins = await prisma.user.findMany({ where: { role: 'admin', subtype: 'gbmo' } });
+
+      if (action === 'confirm') {
+        updateData = { adviserStatus: 'confirmed' };
+        notifs.push({
+          type: 'adviser',
+          title: 'Adviser Confirmed Attendance',
+          message: `Your adviser (${reservation.adviserName}) confirmed attendance for "${reservation.facility.name}".`,
+          userId: reservation.userId,
+          reservationId,
+        });
+      } else if (action === 'decline') {
+        if (!String(declineReason || '').trim()) {
+          return res.status(400).json({ error: 'Please provide a reason for declining' });
+        }
+        updateData = {
+          adviserStatus: endorsedAdviserEmail ? 'endorsed' : 'declined',
+          adviserDeclineReason: String(declineReason).trim(),
+          ...(endorsedAdviserName ? { endorsedAdviserName } : {}),
+          ...(endorsedAdviserEmail ? { endorsedAdviserEmail } : {}),
+        };
+        notifs.push({
+          type: 'adviser',
+          title: 'Adviser Cannot Attend',
+          message: `${reservation.adviserName} cannot attend "${reservation.facility.name}". Reason: "${String(declineReason).trim()}"${endorsedAdviserName ? ` Endorsed replacement: ${endorsedAdviserName}.` : ' GBMO will be notified to assign one.'}`,
+          userId: reservation.userId,
+          reservationId,
+        });
+        for (const g of gbmAdmins) {
+          notifs.push({
+            type: 'adviser',
+            title: 'Adviser Declined — Action May Be Needed',
+            message: `Adviser ${reservation.adviserName} declined "${reservation.facility.name}" (by ${reservation.user.name}). Reason: "${String(declineReason).trim()}"${endorsedAdviserName ? ` Endorsed: ${endorsedAdviserName}.` : ''}`,
+            userId: g.id,
+            reservationId,
+          });
+        }
+        if (endorsedAdviserEmail) {
+          const endorsed = await prisma.user.findFirst({ where: { email: endorsedAdviserEmail } });
+          if (endorsed) {
+            notifs.push({
+              type: 'adviser',
+              title: 'You Have Been Endorsed as Adviser',
+              message: `${reservation.adviserName} endorsed you as replacement adviser for "${reservation.facility.name}" (by ${reservation.user.name}).`,
+              userId: endorsed.id,
+              reservationId,
+            });
+          }
+        }
+      } else if (action === 'gbmo_override') {
+        if (!overrideAdviserName || !overrideAdviserEmail) {
+          return res.status(400).json({ error: 'New adviser name and email are required' });
+        }
+        updateData = {
+          adviserName: overrideAdviserName,
+          adviserEmail: overrideAdviserEmail,
+          adviserStatus: 'pending',
+          adviserDeclineReason: null,
+          endorsedAdviserName: null,
+          endorsedAdviserEmail: null,
+        };
+        const newAdv = await prisma.user.findFirst({ where: { email: overrideAdviserEmail } });
+        if (newAdv) {
+          notifs.push({
+            type: 'adviser',
+            title: 'Adviser Assignment',
+            message: `GBMO assigned you as adviser for "${reservation.facility.name}" (by ${reservation.user.name}).`,
+            userId: newAdv.id,
+            reservationId,
+          });
+        }
+        notifs.push({
+          type: 'adviser',
+          title: 'Adviser Reassigned by GBMO',
+          message: `GBMO assigned ${overrideAdviserName} as adviser for your reservation at "${reservation.facility.name}".`,
+          userId: reservation.userId,
+          reservationId,
+        });
+      } else if (action === 'gbmo_proceed_without_adviser') {
+        if (!String(proceedReason || '').trim()) {
+          return res.status(400).json({ error: 'A reason for allowing the event to proceed without an adviser is required.' });
+        }
+        updateData = {
+          adviserStatus: 'gbmo_approved_no_adviser',
+          adviserDeclineReason: String(proceedReason).trim(),
+        };
+        notifs.push({
+          type: 'adviser',
+          title: 'Event Cleared to Proceed Without Adviser',
+          message: `GBMO cleared your reservation at "${reservation.facility.name}" to proceed without an adviser. Reason: "${String(proceedReason).trim()}"`,
+          userId: reservation.userId,
+          reservationId,
+        });
+        if (reservation.adviserEmail) {
+          const advUser = await prisma.user.findFirst({ where: { email: reservation.adviserEmail } });
+          if (advUser) {
+            notifs.push({
+              type: 'adviser',
+              title: 'Event Proceeding Without Your Attendance',
+              message: `GBMO cleared ${reservation.user.name}'s event at "${reservation.facility.name}" to proceed without your confirmation. Reason: "${String(proceedReason).trim()}"`,
+              userId: advUser.id,
+              reservationId,
+            });
+          }
+        }
+      } else {
+        return res.status(400).json({ error: 'Unknown adviser action' });
+      }
+
+      const updated = await prisma.reservation.update({
+        where: { id: reservationId },
+        data: updateData,
+      });
+
+      // Synchronize the parallel Organization Adviser workflow stage & unlock downstream stages when confirmed/cleared
+      if (action === 'confirm' || action === 'gbmo_proceed_without_adviser') {
+        const pendingAdviserStage = reservation.workflowStages.find(
+          (s) =>
+            s.status === 'pending' &&
+            (s.roleType === 'organization-adviser' || (s.stageName || '').toLowerCase().includes('organization adviser')),
+        );
+        if (pendingAdviserStage) {
+          await prisma.workflowStage.update({
+            where: { id: pendingAdviserStage.id },
+            data: {
+              status: 'approved',
+              approvedAt: new Date(),
+              comments:
+                action === 'confirm'
+                  ? `Adviser attendance confirmed by ${reservation.adviserName || 'Adviser'}.`
+                  : `Cleared by GBMO without adviser attendance: ${String(proceedReason || '').trim()}`,
+            },
+          });
+          const refreshedStages = await prisma.workflowStage.findMany({
+            where: { reservationId },
+            orderBy: { stageOrder: 'asc' },
+          });
+          const unlockable = getUnlockableStages(refreshedStages);
+          const liveDir = await loadLiveOrgDirectory(prisma);
+          const sp = resolveSponsorRouting(reservation.requestingOrg, reservation.user?.department, liveDir);
+          const reqDept = sp.shouldSkipDeanStage ? '' : (sp.targetDepartment || '');
+          for (const nextStage of unlockable) {
+            await prisma.workflowStage.update({
+              where: { id: nextStage.id },
+              data: { status: 'pending' },
+            });
+            const nextApprovers = await findApproversByStage(nextStage, reqDept, reservation);
+            for (const approver of nextApprovers) {
+              notifs.push({
+                type: 'pending',
+                title: 'Request Ready for Your Review',
+                message: `A reservation for "${reservation.facility.name}" by ${reservation.user.name} needs your approval (Stage ${nextStage.stageOrder}: ${nextStage.stageName}).`,
+                userId: approver.id,
+                reservationId,
+              });
+            }
+          }
+        }
+      }
+
+      for (const n of notifs) {
+        await prisma.notification.create({ data: n });
+      }
+      return res.json({ success: true, reservation: updated });
+    }
+
     const { id, purpose, timeStart, timeEnd, expectedAttendees, personnelNeeded } = req.body;
     if (!id) return res.status(400).json({ error: 'Reservation ID required' });
 
@@ -1889,11 +2209,29 @@ app.post('/api/approve', async (req, res) => {
 
     const reservation = stage.reservation;
     const allStages = reservation.workflowStages;
-    const sponsorRouting = resolveSponsorRouting(reservation.requestingOrg, reservation.user?.department);
+    const liveOrgDirectory = await loadLiveOrgDirectory(prisma);
+    const sponsorRouting = resolveSponsorRouting(reservation.requestingOrg, reservation.user?.department, liveOrgDirectory);
     const requesterDept = sponsorRouting.shouldSkipDeanStage ? '' : (sponsorRouting.targetDepartment || '');
 
-    // Enforce same-department scoping for Dean / Department Head (initial-faculty) stage
+    // Enforce organization-adviser ownership when stage is Organization Adviser
     const stageNameLower = (stage.stageName || '').toLowerCase();
+    const isOrgAdviserStage =
+      stage.roleType === 'organization-adviser' || stageNameLower.includes('organization adviser');
+    if (isOrgAdviserStage && reservation.adviserEmail) {
+      const actor = await prisma.user.findUnique({ where: { email: userEmail } });
+      if (actor && actor.role !== 'admin') {
+        const actorEmailLower = String(userEmail || '').trim().toLowerCase();
+        const assignedLower = String(reservation.adviserEmail || '').trim().toLowerCase();
+        const endorsedLower = String(reservation.endorsedAdviserEmail || '').trim().toLowerCase();
+        if (actorEmailLower !== assignedLower && (!endorsedLower || actorEmailLower !== endorsedLower)) {
+          return res.status(403).json({
+            error: 'Organization Adviser approval conflict: Only the assigned organization adviser may approve or decline this stage.',
+          });
+        }
+      }
+    }
+
+    // Enforce same-department scoping for Dean / Department Head (initial-faculty) stage
     const isFacultyStage =
       stage.roleType === 'initial-faculty' ||
       stageNameLower.includes('dean') ||
@@ -1960,6 +2298,13 @@ app.post('/api/approve', async (req, res) => {
         where: { id: stageId },
         data: { status: 'approved', comments, approvedAt: new Date() },
       });
+
+      if (isOrgAdviserStage) {
+        await prisma.reservation.update({
+          where: { id: reservation.id },
+          data: { adviserStatus: 'confirmed' },
+        });
+      }
 
       // Re-read stage statuses and unlock any stage whose prerequisites are now approved
       // (GBMO waits for Safety + Venue Coordinator, client receipt waits for the invoice, etc.)
@@ -2165,7 +2510,12 @@ app.post('/api/approve', async (req, res) => {
 
       await prisma.reservation.update({
         where: { id: reservation.id },
-        data: { status: 'rejected' },
+        data: {
+          status: 'rejected',
+          ...(isOrgAdviserStage
+            ? { adviserStatus: 'declined', adviserDeclineReason: comments || null }
+            : {}),
+        },
       });
 
       await prisma.resourceRequest.updateMany({
@@ -2912,7 +3262,36 @@ app.patch('/api/users', async (req, res) => {
       userId: actorId,
     });
 
-    res.json(user);
+    let emailDelivery = null;
+    if (isVerified === true && existing?.isVerified === false) {
+      await prisma.notification.createMany({
+        data: [
+          {
+            userId: user.id,
+            type: 'approval',
+            title: 'Account Verified',
+            message:
+              'Your UNC F.R.M.S. account has been verified. You can now sign in with your registered email and password.',
+          },
+        ],
+      });
+      try {
+        const emailContent = buildAccountVerifiedEmail({
+          name: user.name,
+          email: user.email,
+          verifiedBy: actorEmail,
+        });
+        emailDelivery = await sendEmail({
+          to: user.email,
+          ...emailContent,
+        });
+      } catch (mailErr) {
+        console.error('[MAILER] Account-verified email error:', mailErr?.message || mailErr);
+        emailDelivery = { sent: false, reason: mailErr?.message || 'send_failed' };
+      }
+    }
+
+    res.json({ ...user, emailDelivery });
   } catch (error) {
     if (error?.code === 'P2002') return res.status(409).json({ error: 'Email already in use' });
     res.status(500).json({ error: 'Failed to update user' });
@@ -3171,16 +3550,21 @@ async function findApproversByStage(stage, requesterDept = '', reservation = nul
   const roleType = (stage.roleType || '').toLowerCase();
 
   if (roleType === 'organization-adviser' || name.includes('organization adviser')) {
-    const advisers = await prisma.user.findMany({ where: { role: 'faculty', subtype: 'advisor' } });
+    const advisers = await prisma.user.findMany({
+      where: { role: 'faculty', subtype: { in: ['advisor', 'sac'] } },
+    });
     const named = reservation?.adviserEmail
-      ? advisers.filter((a) => a.email === reservation.adviserEmail)
+      ? advisers.filter(
+          (a) => String(a.email || '').toLowerCase() === String(reservation.adviserEmail).toLowerCase()
+        )
       : [];
     if (named.length > 0) return named;
+    const onlyAdvisors = advisers.filter((a) => a.subtype === 'advisor');
     const org = (reservation?.requestingOrg || requesterDept || '').toLowerCase();
     const byOrg = org
-      ? advisers.filter((a) => (a.organizations || '').toLowerCase().includes(org) || isSameDepartment(a.department, requesterDept))
+      ? onlyAdvisors.filter((a) => (a.organizations || '').toLowerCase().includes(org) || isSameDepartment(a.department, requesterDept))
       : [];
-    return byOrg.length > 0 ? byOrg : advisers;
+    return byOrg.length > 0 ? byOrg : onlyAdvisors;
   }
   if (name.includes('safety') || roleType === 'safety-officer') {
     return prisma.user.findMany({ where: { role: 'staff', subtype: 'safety_officer' } });
@@ -3245,6 +3629,9 @@ registerCollaborationRoutes(app, {
 
 // Member roster ("sub-profile") management: owners edit, GBMO / VPAA / OSA view only
 registerRosterRoutes(app, { prisma, authenticateToken });
+
+// Live OSA Accredited Organizations Directory (editable by OSA Director & Global Admin)
+registerOrgDirectoryRoutes(app, { prisma, authenticateToken, logActivity });
 
 // POST /api/bookings/:id/clear - Mark a completed event as "Cleared" (GBMO, Global Admin, Security, Safety Officer)
 app.post('/api/bookings/:id/clear', authenticateToken, async (req, res) => {
@@ -3322,6 +3709,11 @@ app.get('/api/system/mail-status', (_req, res) => {
   });
 });
 
+// Healthcheck endpoint for Railway / container uptime monitors
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, status: 'up' });
+});
+
 // ============================================================
 // CATCH-ALL: Serve React frontend for any non-API route
 // ============================================================
@@ -3334,7 +3726,7 @@ app.get(/^\/(?!api).*/, (req, res) => {
 // START SERVER
 // ============================================================
 
-app.listen(PORT, () => {
+app.listen(PORT, '0.0.0.0', () => {
   console.log(`
   ╔═══════════════════════════════════════════════════╗
   ║   F.R.M.S. API Server :>                          ║

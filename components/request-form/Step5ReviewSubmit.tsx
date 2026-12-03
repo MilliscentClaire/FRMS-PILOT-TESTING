@@ -23,6 +23,7 @@ import {
   type CatalogResourceItem,
 } from "./constants";
 import { resolveResourceRecord } from "../../lib/resourceAvailabilityUtils";
+import { formatActivityType } from "../../lib/displayFormatters";
 
 interface Step5Props {
   isGuestUser: boolean;
@@ -33,6 +34,8 @@ interface Step5Props {
   timeEnd: string;
   requestingDept: string;
   requestingOrg?: string;
+  adviserName?: string;
+  adviserEmail?: string;
   contactPerson: string;
   contactPhone: string;
   contactEmail: string;
@@ -67,6 +70,9 @@ export function Step5ReviewSubmit({
   timeStart,
   timeEnd,
   requestingDept,
+  requestingOrg,
+  adviserName = "",
+  adviserEmail = "",
   contactPerson,
   contactPhone,
   contactEmail,
@@ -120,8 +126,8 @@ export function Step5ReviewSubmit({
             {!isGuestUser && (
               <>
                 <span className="text-gray-600">Activity Type:</span>
-                <span className="capitalize font-medium">
-                  {activityType} Sponsored
+                <span className="font-medium">
+                  {formatActivityType(activityType)}
                 </span>
               </>
             )}
@@ -141,12 +147,27 @@ export function Step5ReviewSubmit({
             <span className="font-medium">
               {timeStart} - {timeEnd}
             </span>
-            {requestingDept && (
+            {(requestingOrg && requestingOrg !== "none" ? requestingOrg : requestingDept) && (
               <>
                 <span className="text-gray-600">
-                  {isGuestUser ? "Organization:" : "Department:"}
+                  {isGuestUser
+                    ? "Organization:"
+                    : requestingOrg && requestingOrg !== "none"
+                      ? "Sponsoring Organization:"
+                      : "Department:"}
                 </span>
-                <span className="font-medium">{requestingDept}</span>
+                <span className="font-medium">
+                  {requestingOrg && requestingOrg !== "none" ? requestingOrg : requestingDept}
+                </span>
+              </>
+            )}
+            {!isGuestUser && adviserName && (
+              <>
+                <span className="text-gray-600">Organization Adviser:</span>
+                <span className="font-medium">
+                  {adviserName}
+                  {adviserEmail ? <span className="text-gray-500 font-normal"> ({adviserEmail})</span> : null}
+                </span>
               </>
             )}
             {isGuestUser && (

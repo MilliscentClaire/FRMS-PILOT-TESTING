@@ -246,6 +246,11 @@ function App() {
           role: payload.role as UserRole,
           subtype: payload.subtype,
           department: payload.department,
+          organizations: payload.organizations ?? null,
+          idNumber: payload.idNumber || undefined,
+          status: payload.status || undefined,
+          isSuperUser: Boolean(payload.isSuperUser),
+          createdAt: payload.createdAt || undefined,
           isEndorsed: payload.isEndorsed,
           endorsedByName: payload.endorsedByName,
           endorsedByEmail: payload.endorsedByEmail,
@@ -268,9 +273,19 @@ function App() {
                   ...prev,
                   department: data.department || prev.department,
                   phone: data.phone,
-                  idNumber: data.idNumber,
-                  organization: data.organization,
+                  idNumber: data.idNumber ?? prev.idNumber,
+                  organization: data.organization ?? prev.organization,
+                  organizations:
+                    data.organizations !== undefined
+                      ? data.organizations
+                      : prev.organizations,
                   subtype: data.subtype || prev.subtype,
+                  status: data.status || prev.status,
+                  isSuperUser:
+                    data.isSuperUser !== undefined
+                      ? Boolean(data.isSuperUser)
+                      : prev.isSuperUser,
+                  createdAt: data.createdAt || prev.createdAt,
                 } : prev);
               }
             })

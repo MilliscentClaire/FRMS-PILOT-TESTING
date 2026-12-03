@@ -86,4 +86,42 @@ describe('CalendarView', () => {
       '/approvals?reservationId=reservation-1',
     );
   }, 15000);
+
+  it('shows a header New Request button beside status pills for eligible users and hides it for staff', async () => {
+    const studentUser: User = {
+      id: 'stu-1',
+      name: 'Xyrene Jen Quinto',
+      email: 'xyrenejen.quinto@unc.edu.ph',
+      role: 'student',
+    };
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <CalendarView currentUser={studentUser} />
+        <CurrentLocation />
+      </MemoryRouter>,
+    );
+
+    const newReqBtn = await screen.findByRole('button', { name: 'New Request' });
+    await act(async () => {
+      fireEvent.click(newReqBtn);
+    });
+    expect(await screen.findByTestId('location')).toHaveTextContent('/request');
+    unmount();
+
+    const staffUser: User = {
+      id: 'staff-1',
+      name: 'Janitor Staff',
+      email: 'staff@unc.edu.ph',
+      role: 'staff',
+      subtype: 'janitorial',
+    };
+    render(
+      <MemoryRouter>
+        <CalendarView currentUser={staffUser} />
+      </MemoryRouter>,
+    );
+    await screen.findByText(/Incoming for Approval/i);
+    expect(screen.queryByRole('button', { name: 'New Request' })).toBeNull();
+  }, 15000);
 });
