@@ -81,7 +81,7 @@ export function SignIn({
   };
 
   return (
-    <div className="relative min-h-screen w-full flex items-center justify-center p-4 sm:p-8 lg:p-12 font-sans bg-[#F1F2F4] overflow-hidden">
+    <div className="relative min-h-screen w-full flex items-center justify-center p-4 sm:p-6 lg:p-8 font-sans bg-[#F1F2F4] overflow-hidden">
       {/* 1. Outer Page Background: 50/50 Vertical Split (Plain Solid Gray / Deep UNC Crimson) */}
       <div
         aria-hidden="true"
@@ -92,45 +92,45 @@ export function SignIn({
         className="hidden lg:block absolute inset-y-0 right-0 w-1/2 bg-[#8B1522]"
       />
 
-      {/* 2. Main Floating Card Container */}
-      <div className="relative z-10 w-full max-w-5xl bg-white rounded-3xl shadow-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-2">
+      {/* 2. Main Floating Card Container — compact 80%-equivalent proportions at default 100% browser zoom */}
+      <div className="relative z-10 w-full max-w-[820px] xl:max-w-[850px] bg-white rounded-2xl shadow-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-2">
         {/* 3. Left Half — White Login Form Panel */}
-        <div className="bg-[#FFFFFF] p-8 sm:p-10 lg:p-12 flex flex-col justify-between">
+        <div className="bg-[#FFFFFF] p-6 sm:p-7 lg:p-8 flex flex-col justify-between">
           <div>
             {/* Brand Header */}
-            <div className="flex items-center gap-3.5">
+            <div className="flex items-center gap-2.5">
               <img
                 alt="UNC Seal"
-                className="w-12 h-12 object-contain shrink-0"
+                className="w-10 h-10 object-contain shrink-0"
                 src={imgSealOfUniversityOfNuevaCaceres1}
               />
               <div>
-                <p className="text-xs sm:text-[13px] font-bold uppercase tracking-wider text-[#8B1522]">
+                <p className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-[#8B1522]">
                   UNIVERSITY OF NUEVA CACERES
                 </p>
-                <p className="text-xs sm:text-[13px] text-[#374151]">
+                <p className="text-[11px] sm:text-xs text-[#374151]">
                   Facility Reservation Management System
                 </p>
               </div>
             </div>
 
             {/* Heading */}
-            <div className="mt-7 mb-5">
-              <h1 className="text-3xl sm:text-[34px] font-bold text-[#18181B] tracking-tight">
+            <div className="mt-5 mb-3.5">
+              <h1 className="text-2xl sm:text-[26px] font-bold text-[#18181B] tracking-tight">
                 Login
               </h1>
-              <p className="text-sm text-[#6B7280] mt-1">
+              <p className="text-xs text-[#6B7280] mt-0.5">
                 Enter your account details
               </p>
             </div>
 
             {/* Form */}
-            <form onSubmit={handleSubmit} className="w-full flex flex-col gap-4">
+            <form onSubmit={handleSubmit} className="w-full flex flex-col gap-3">
               {/* Auth Mode Toggle (Full-Width Rounded Pill Track) */}
               <div className="flex bg-[#E5E7EB] rounded-full p-1">
                 <button
                   type="button"
-                  className={`flex-1 py-2 text-xs font-semibold rounded-full transition-all ${
+                  className={`flex-1 py-1.5 text-[11px] font-semibold rounded-full transition-all ${
                     loginMode === "email"
                       ? "bg-[#8B1522] text-white shadow-sm"
                       : "text-[#374151] hover:text-[#18181B]"
@@ -141,7 +141,7 @@ export function SignIn({
                 </button>
                 <button
                   type="button"
-                  className={`flex-1 py-2 text-xs font-semibold rounded-full transition-all ${
+                  className={`flex-1 py-1.5 text-[11px] font-semibold rounded-full transition-all ${
                     loginMode === "endorsement"
                       ? "bg-[#8B1522] text-white shadow-sm"
                       : "text-[#374151] hover:text-[#18181B]"
@@ -155,16 +155,16 @@ export function SignIn({
               {loginMode === "email" ? (
                 <>
                   {/* LOGIN AS Dropdown — visual hint only */}
-                  <div className="flex flex-col gap-1.5 mt-1">
-                    <label className="text-[11px] font-semibold text-[#6B7280] uppercase tracking-wider">
+                  <div className="flex flex-col gap-1 mt-0.5">
+                    <label className="text-[10px] font-semibold text-[#6B7280] uppercase tracking-wider">
                       LOGIN AS
                     </label>
-                    <div className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 transition-colors rounded-xl w-full">
+                    <div className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 transition-colors rounded-lg w-full">
                       <Select
                         value={selectedRole}
                         onValueChange={(value) => setSelectedRole(value as UserRole)}
                       >
-                        <SelectTrigger className="bg-transparent border-0 h-11 rounded-xl text-sm text-[#18181B] shadow-none focus:ring-2 focus:ring-[#8B1522]">
+                        <SelectTrigger className="bg-transparent border-0 h-9 rounded-lg text-xs sm:text-[13px] text-[#18181B] shadow-none focus:ring-2 focus:ring-[#8B1522]">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="bg-white border-zinc-200">
@@ -179,10 +179,10 @@ export function SignIn({
                   </div>
 
                   {/* USERNAME Input */}
-                  <div className="flex flex-col gap-1.5">
+                  <div className="flex flex-col gap-1">
                     <label
                       htmlFor="username-input"
-                      className="text-[11px] font-semibold text-[#6B7280] uppercase tracking-wider"
+                      className="text-[10px] font-semibold text-[#6B7280] uppercase tracking-wider"
                     >
                       USERNAME
                     </label>
@@ -191,7 +191,7 @@ export function SignIn({
                       type="text"
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
-                      className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 h-11 rounded-xl w-full px-3.5 outline-none text-sm text-[#18181B] focus:bg-white focus:border-[#8B1522] focus:ring-2 focus:ring-[#8B1522]/25 transition-all"
+                      className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 h-9 rounded-lg w-full px-3 outline-none text-xs sm:text-[13px] text-[#18181B] focus:bg-white focus:border-[#8B1522] focus:ring-2 focus:ring-[#8B1522]/25 transition-all"
                       placeholder={
                         selectedRole === "guest"
                           ? "guest@example.com or external email"
@@ -202,14 +202,14 @@ export function SignIn({
                   </div>
                 </>
               ) : (
-                <div className="flex flex-col gap-4 mt-1">
-                  <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-xs text-rose-900">
+                <div className="flex flex-col gap-3 mt-0.5">
+                  <div className="bg-rose-50 border border-rose-200 rounded-lg p-2.5 text-[11px] text-rose-900">
                     <strong>Temporary Approver Access:</strong> Enter the Email/Gmail address assigned to you by your Approving Head (e.g., ICT Head, Dean, Officer) and the 6-character Endorsement Code sent to your Gmail.
                   </div>
-                  <div className="flex flex-col gap-1.5">
+                  <div className="flex flex-col gap-1">
                     <label
                       htmlFor="endorsement-email-input"
-                      className="text-[11px] font-semibold text-[#6B7280] uppercase tracking-wider"
+                      className="text-[10px] font-semibold text-[#6B7280] uppercase tracking-wider"
                     >
                       ASSIGNED EMAIL / GMAIL
                     </label>
@@ -218,15 +218,15 @@ export function SignIn({
                       type="email"
                       value={endorsementEmail}
                       onChange={(e) => setEndorsementEmail(e.target.value)}
-                      className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 h-11 rounded-xl w-full px-3.5 outline-none text-sm text-[#18181B] focus:bg-white focus:border-[#8B1522] focus:ring-2 focus:ring-[#8B1522]/25 transition-all"
+                      className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 h-9 rounded-lg w-full px-3 outline-none text-xs sm:text-[13px] text-[#18181B] focus:bg-white focus:border-[#8B1522] focus:ring-2 focus:ring-[#8B1522]/25 transition-all"
                       placeholder="e.g. staff.ict@unc.edu.ph"
                       required={loginMode === "endorsement"}
                     />
                   </div>
-                  <div className="flex flex-col gap-1.5">
+                  <div className="flex flex-col gap-1">
                     <label
                       htmlFor="endorsement-input"
-                      className="text-[11px] font-semibold text-[#6B7280] uppercase tracking-wider"
+                      className="text-[10px] font-semibold text-[#6B7280] uppercase tracking-wider"
                     >
                       ENDORSEMENT CODE
                     </label>
@@ -235,7 +235,7 @@ export function SignIn({
                       type="text"
                       value={endorsementCode}
                       onChange={(e) => setEndorsementCode(e.target.value.toUpperCase())}
-                      className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 h-11 rounded-xl w-full px-3.5 outline-none font-mono text-center tracking-[0.2em] text-lg text-[#18181B] uppercase focus:bg-white focus:border-[#8B1522] focus:ring-2 focus:ring-[#8B1522]/25 transition-all"
+                      className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 h-9 rounded-lg w-full px-3 outline-none font-mono text-center tracking-[0.2em] text-base text-[#18181B] uppercase focus:bg-white focus:border-[#8B1522] focus:ring-2 focus:ring-[#8B1522]/25 transition-all"
                       placeholder="XXXXXX"
                       required={loginMode === "endorsement"}
                       maxLength={6}
@@ -245,18 +245,18 @@ export function SignIn({
               )}
 
               {loginMode === "email" && (
-                <div className="flex flex-col gap-1.5">
+                <div className="flex flex-col gap-1">
                   <div className="flex justify-between items-center w-full">
                     <label
                       htmlFor="password-input"
-                      className="text-[11px] font-semibold text-[#6B7280] uppercase tracking-wider"
+                      className="text-[10px] font-semibold text-[#6B7280] uppercase tracking-wider"
                     >
                       PASSWORD
                     </label>
                     <button
                       type="button"
                       onClick={() => setIsForgotPasswordOpen(true)}
-                      className="text-xs font-medium text-[#18181B] hover:text-[#8B1522] transition-colors"
+                      className="text-[11px] font-medium text-[#18181B] hover:text-[#8B1522] transition-colors"
                     >
                       Forgot Password?
                     </button>
@@ -267,7 +267,7 @@ export function SignIn({
                       type={showPassword ? "text" : "password"}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 h-11 rounded-xl w-full pl-3.5 pr-10 outline-none text-sm text-[#18181B] focus:bg-white focus:border-[#8B1522] focus:ring-2 focus:ring-[#8B1522]/25 transition-all"
+                      className="bg-[#F3F4F6] border border-[#D1D5DB] hover:border-gray-400 h-9 rounded-lg w-full pl-3 pr-9 outline-none text-xs sm:text-[13px] text-[#18181B] focus:bg-white focus:border-[#8B1522] focus:ring-2 focus:ring-[#8B1522]/25 transition-all"
                       placeholder="Enter your password"
                       required={loginMode === "email"}
                     />
@@ -275,12 +275,12 @@ export function SignIn({
                       type="button"
                       onClick={() => setShowPassword((prev) => !prev)}
                       aria-label={showPassword ? "Hide password" : "Show password"}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#18181B] transition-colors p-1"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#18181B] transition-colors p-1"
                     >
                       {showPassword ? (
-                        <EyeOff className="w-4 h-4" />
+                        <EyeOff className="w-3.5 h-3.5" />
                       ) : (
-                        <Eye className="w-4 h-4" />
+                        <Eye className="w-3.5 h-3.5" />
                       )}
                     </button>
                   </div>
@@ -291,7 +291,7 @@ export function SignIn({
               <button
                 type="submit"
                 disabled={isLoading}
-                className="mt-2 bg-[#8B1522] hover:bg-[#72111C] h-11 rounded-xl text-white disabled:opacity-60 disabled:cursor-not-allowed transition-colors duration-200 flex items-center justify-center shadow-sm font-bold text-sm w-full"
+                className="mt-1 bg-[#8B1522] hover:bg-[#72111C] h-9 rounded-lg text-white disabled:opacity-60 disabled:cursor-not-allowed transition-colors duration-200 flex items-center justify-center shadow-sm font-bold text-xs sm:text-[13px] w-full"
               >
                 <span>{isLoading ? "Signing in…" : "Sign In to Portal"}</span>
               </button>
@@ -299,7 +299,7 @@ export function SignIn({
           </div>
 
           {/* Bottom Footer Row */}
-          <div className="mt-7 pt-5 border-t border-gray-200 flex items-center justify-between gap-3 flex-wrap text-xs">
+          <div className="mt-5 pt-3.5 border-t border-gray-200 flex items-center justify-between gap-2.5 flex-wrap text-[11px]">
             <div>
               <span className="text-[#6B7280]">Don&apos;t have an account?</span>
               <button
@@ -322,7 +322,7 @@ export function SignIn({
         </div>
 
         {/* 4. Right Half — Deep UNC Crimson Illustration Panel */}
-        <div className="hidden lg:flex relative flex-col justify-between bg-[#8B1522] overflow-hidden p-10 xl:p-12">
+        <div className="hidden lg:flex relative flex-col justify-between bg-[#8B1522] overflow-hidden p-7 xl:p-8">
           {/* Subtle Darker Maroon Organic Curved Blobs Strictly Inside Right Half */}
           <svg
             aria-hidden="true"
@@ -351,26 +351,26 @@ export function SignIn({
 
           {/* Top Text Block */}
           <div className="relative z-10 text-left">
-            <h2 className="text-4xl xl:text-[46px] font-bold leading-[1.08] tracking-tight text-white">
+            <h2 className="text-3xl xl:text-[36px] font-bold leading-[1.08] tracking-tight text-white">
               <span className="block">Welcome to</span>
               <span className="block mt-1">UNC F.R.M.S.</span>
             </h2>
-            <p className="mt-3.5 text-sm xl:text-[15px] text-white/90 leading-relaxed max-w-sm">
+            <p className="mt-2.5 text-xs xl:text-[13px] text-white/90 leading-relaxed max-w-xs">
               Login to access the Facility Reservation Management System.
             </p>
           </div>
 
           {/* Middle-Bottom Illustration */}
-          <div className="relative z-10 flex-1 flex items-end justify-center pt-4 pb-3">
+          <div className="relative z-10 flex-1 flex items-end justify-center pt-3 pb-2">
             <img
               alt="UNC F.R.M.S. Student Portal Illustration"
               src={imgLoginIllustration}
-              className="w-full max-w-[410px] max-h-[340px] object-contain select-none"
+              className="w-full max-w-[310px] max-h-[255px] object-contain select-none"
             />
           </div>
 
           {/* Bottom Caption */}
-          <p className="relative z-10 text-center text-xs text-white/80">
+          <p className="relative z-10 text-center text-[11px] text-white/80">
             University of Nueva Caceres - Campus Venues, Approvals &amp;
             Resources
           </p>
