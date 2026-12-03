@@ -152,18 +152,26 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
           isSafetyOfficer ||
           currentUser.subtype === "venue_coordinator" ||
           currentUser.subtype === "sports_development_office" ||
+          currentUser.subtype === "mechanical_engineer" ||
+          currentUser.subtype === "ict_head" ||
+          currentUser.subtype === "ict_tech_head" ||
+          currentUser.subtype === "ict_supervisor" ||
           currentUser.subtype === "accountant" ||
           currentUser.subtype === "accounting_staff"
         ) {
-          // Determine which roleType we're looking for
-          const myRoleType =
+          // Determine which roleType(s) we're looking for
+          const myRoleTypes =
             currentUser.subtype === "safety_officer"
-              ? "safety-officer"
+              ? ["safety-officer"]
               : currentUser.subtype === "venue_coordinator"
-                ? "venue-coordinator"
+                ? ["venue-coordinator"]
                 : currentUser.subtype === "sports_development_office"
-                  ? "sports-development-office"
-                  : "accountant";
+                  ? ["sports-development-office"]
+                  : currentUser.subtype === "mechanical_engineer"
+                    ? ["mechanical-engineer"]
+                    : ["ict_head", "ict_tech_head", "ict_supervisor"].includes(currentUser.subtype || "")
+                      ? ["ict-director", "resource-ict"]
+                      : ["accountant", "accountant-revalidation"];
 
           const waiting = data.filter((b: any) => {
             if (b.status !== "pending") return false;
@@ -171,7 +179,7 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
             return stages.some(
               (s: any) =>
                 s.status === "pending" &&
-                (s.roleType === myRoleType ||
+                (myRoleTypes.includes(s.roleType) ||
                   (s.stageName || "")
                     .toLowerCase()
                     .includes(currentUser.subtype!.replace(/_/g, " "))),
@@ -347,8 +355,12 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
 
   const isVenueCoordinator = currentUser.subtype === "venue_coordinator";
   const isSportsDevOffice = currentUser.subtype === "sports_development_office";
-  const isAccountantStaff = currentUser.subtype === "accountant";
-  const isICTHead = currentUser.subtype === "ict_head";
+  const isAccountantStaff =
+    currentUser.subtype === "accountant" || currentUser.subtype === "accounting_staff";
+  const isICTHead = ["ict_head", "ict_tech_head", "ict_supervisor"].includes(
+    currentUser.subtype || "",
+  );
+  const isMechanicalEngineer = currentUser.subtype === "mechanical_engineer";
   const dashboardPageHeader = (subtitle: string) => (
     <PageHeader title={`${subtypeLabel} Overview`} subtitle={subtitle} />
   );
@@ -788,6 +800,61 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
                 </div>
               </div>
             ))}
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  // ── MECHANICAL ENGINEER (STANDBY GENERATOR SIGNATORY) DASHBOARD ───────────
+  if (isMechanicalEngineer) {
+    return (
+      <div className="space-y-6">
+        {dashboardPageHeader("Mechanical Engineer · Standby Generator Signatory")}
+        <div className="bg-gradient-to-r from-[#C41E3A] to-[#8B1538] rounded-2xl p-6 text-white">
+          <div className="flex items-center gap-4">
+            <div className="w-14 h-14 rounded-full bg-white/20 flex items-center justify-center text-2xl font-bold">
+              {currentUser.name.charAt(0)}
+            </div>
+            <div>
+              <h2 className="text-xl font-bold">{currentUser.name}</h2>
+              <p className="text-white/80 text-sm">
+                Mechanical Engineer · Standby Generator Approval &amp; Sign-off
+              </p>
+            </div>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-4">
+            <div className="bg-white/10 rounded-xl p-3 text-center">
+              <div className="text-2xl font-bold">{pendingApprovals}</div>
+              <div className="text-xs text-white/70 mt-0.5">
+                Generator Requests Pending
+              </div>
+            </div>
+            <div className="bg-white/10 rounded-xl p-3 text-center">
+              <div className="text-2xl font-bold">Stage 1</div>
+              <div className="text-xs text-white/70 mt-0.5">
+                Standby Generator Clearance
+              </div>
+            </div>
+          </div>
+        </div>
+        <Card>
+          <CardContent className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="font-semibold text-gray-900">Generator Signatory Queue</h3>
+              <p className="text-xs sm:text-sm text-gray-600 mt-0.5">
+                Review facility reservations requesting a Standby Generator before GBMO final sign-off.
+              </p>
+            </div>
+            <Button
+              onClick={() => onNavigate("approvals")}
+              className="bg-[#C41E3A] hover:bg-[#A01830] text-white shrink-0"
+            >
+              {pendingApprovals > 0
+                ? `Review Pending Requests (${pendingApprovals})`
+                : "Go to Approvals"}
+              <ChevronRight className="w-4 h-4 ml-2" />
+            </Button>
           </CardContent>
         </Card>
       </div>

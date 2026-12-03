@@ -221,15 +221,57 @@ export function registerCollaborationRoutes(app, deps) {
       if (!reservation) return res.status(404).json({ error: 'Reservation not found' });
 
       if (decision === 'grant') {
-        const rejected = reservation.workflowStages.filter((s) => s.status === 'rejected');
-        for (const s of rejected) {
+        const reopenable = reservation.workflowStages.filter(
+          (s) => s.status === 'rejected' || s.status === 'expired'
+        );
+        for (const s of reopenable) {
           await prisma.workflowStage.update({
             where: { id: s.id },
-            data: { status: 'pending', comments: `Reconsidered by ${actor.name}: ${remarks || 'special consideration granted'}`, approvedAt: null },
+            data: {
+              status: 'pending',
+              comments: `Reconsidered by ${actor.name}: ${remarks || 'special consideration granted'}`,
+              approvedAt: null,
+            },
           });
         }
-        if (['rejected', 'expired'].includes(reservation.status) && rejected.length > 0) {
-          await prisma.reservation.update({ where: { id: reservationId }, data: { status: 'pending' } });
+
+        const reopenedUpdate = {};
+        if (['rejected', 'expired'].includes(reservation.status)) {
+          reopenedUpdate.status = 'pending';
+        }
+        if (['declined', 'deadline_missed'].includes(reservation.adviserStatus)) {
+          reopenedUpdate.adviserStatus = 'pending';
+          reopenedUpdate.adviserDeclineReason = null;
+        }
+        if (Object.keys(reopenedUpdate).length > 0) {
+          await prisma.reservation.update({ where: { id: reservationId }, data: reopenedUpdate });
+        }
+
+        // Restore any rejected/expired resource allocations back to pending
+        await prisma.resourceRequest.updateMany({
+          where: { reservationId, status: { in: ['rejected', 'expired'] } },
+          data: { status: 'pending' },
+        });
+
+        // Notify approvers whose reopened stage is back in their pending queue
+        if (reopenable.length > 0) {
+          const dept = reservation.user?.department || reservation.requestingOrg || '';
+          const reopenedApproverIds = [];
+          for (const stage of reopenable) {
+            if (stage.roleType === 'client-receipt-submission') continue;
+            const approvers = await findApproversByStage(stage, dept, reservation);
+            approvers.forEach((u) => reopenedApproverIds.push(u.id));
+          }
+          await notifyMany(
+            reopenedApproverIds,
+            {
+              type: 'pending',
+              title: 'Reconsidered Request Reopened for Review',
+              message: `${actor.name} granted special consideration for "${reservation.purpose}" at ${reservation.facility?.name || 'the venue'}. Your stage is open for re-review${remarks ? ` — ${remarks}` : '.'}`,
+              reservationId,
+            },
+            actor.id
+          );
         }
       }
       await prisma.reservation.update({

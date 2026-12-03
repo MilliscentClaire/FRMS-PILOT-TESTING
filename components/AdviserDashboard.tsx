@@ -262,8 +262,7 @@ export function AdviserDashboard({ currentUser }: AdviserDashboardProps) {
               your confirmation
             </p>
             <p className="text-sm text-amber-700 mt-0.5">
-              Your confirmation is informational and runs parallel to the
-              approval chain — the event can still proceed while you decide.
+              Your confirmation satisfies Stage 1 (Organization Adviser) before GBMO approval. If you cannot attend, you can decline and endorse a replacement faculty adviser or alert GBMO.
             </p>
           </div>
         </div>
@@ -289,7 +288,11 @@ export function AdviserDashboard({ currentUser }: AdviserDashboardProps) {
             STATUS_CONFIG[r.adviserStatus as keyof typeof STATUS_CONFIG] ||
             STATUS_CONFIG.pending;
           const Icon = cfg.icon;
-          const isPending = r.adviserStatus === "pending";
+          const isEndorsedReplacementForMe =
+            r.adviserStatus === "endorsed" &&
+            Boolean(r.endorsedAdviserEmail) &&
+            r.endorsedAdviserEmail.toLowerCase() === (currentUser.email || "").toLowerCase();
+          const isPending = r.adviserStatus === "pending" || isEndorsedReplacementForMe;
 
           return (
             <Card

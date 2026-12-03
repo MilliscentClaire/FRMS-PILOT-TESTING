@@ -113,6 +113,10 @@ export function Layout({
       if (['ict_head', 'ict_tech_head', 'ict_supervisor', 'lab_custodian'].includes(sub)) {
         return ['dashboard', 'calendar', 'approvals', 'endorsements', 'equipment', 'resource-calendar', 'users', 'profile'].includes(item.id);
       }
+      // ── MECHANICAL ENGINEER (Standby Generator Signatory — Engr. Badiola) ──
+      if (sub === 'mechanical_engineer') {
+        return ['dashboard', 'calendar', 'approvals', 'endorsements', 'profile'].includes(item.id);
+      }
       // ── SUPPORT ONLY (janitorial, security, etc.) ───────────────────────
       if (canManageUsers(currentUser)) return ['dashboard', 'calendar', 'users', 'profile'].includes(item.id);
       return ['dashboard', 'calendar', 'profile'].includes(item.id);

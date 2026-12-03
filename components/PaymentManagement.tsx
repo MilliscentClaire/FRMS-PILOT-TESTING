@@ -68,6 +68,12 @@ interface PaymentEntry {
     status: string;
     user: { name: string; email: string; role: string };
     facility: { name: string };
+    workflowStages?: Array<{
+      id?: string;
+      roleType?: string;
+      status?: string;
+      stageName?: string;
+    }>;
   };
 }
 
@@ -785,35 +791,58 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
                   )}
 
                   {/* Action Buttons */}
-                  <div className="flex gap-2 flex-wrap pt-1">
-                    {/* SRS 3.1.3–3.1.4: Client uploads proof */}
+                  {(() => {
+                    const isReservationTerminal = ["cancelled", "rejected", "expired"].includes(
+                      p.reservation?.status || "",
+                    );
+                    const receiptStage = (p.reservation?.workflowStages || []).find(
+                      (s) => s.roleType === "client-receipt-submission",
+                    );
+                    const awaitingAccountantInvoice = Boolean(
+                      receiptStage && receiptStage.status === "waiting",
+                    );
+                    return (
+                  <div className="flex gap-2 flex-wrap pt-1 items-center">
+                    {isReservationTerminal && (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 bg-gray-100 border border-gray-200 rounded-md px-3 py-1.5 capitalize">
+                        Reservation Closed ({p.reservation?.status})
+                      </span>
+                    )}
+                    {/* SRS 3.1.3–3.1.4: Client uploads proof (only once Accountant invoice stage is released) */}
                     {isClient &&
-                      p.reservation?.status !== "cancelled" &&
+                      !isReservationTerminal &&
                       (p.paymentStatus === "unpaid" ||
                         p.paymentStatus === "rejected") && (
                         <>
-                          <Button
-                            size="sm"
-                            className="bg-[#C41E3A] hover:bg-[#A01830]"
-                            onClick={() => {
-                              setSelectedPayment(p);
-                              setOrNumber(p.orNumber || "");
-                              setPaymentMethod(p.paymentMethod || "university_teller");
-                              setPaymentDate(
-                                p.paymentDate ? p.paymentDate.split("T")[0] : "",
-                              );
-                              setAmountPaid(
-                                p.amountPaid ? String(p.amountPaid) : "",
-                              );
-                              setReceiptFile(null);
-                              setUploadOpen(true);
-                            }}
-                          >
-                            <Upload className="w-4 h-4 mr-2" />
-                            {p.paymentStatus === "rejected"
-                              ? "Resubmit Proof of Payment"
-                              : "Submit Proof of Payment"}
-                          </Button>
+                          {awaitingAccountantInvoice && p.paymentStatus === "unpaid" ? (
+                            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-1.5">
+                              <Clock className="w-3.5 h-3.5 shrink-0" />
+                              Awaiting Accountant Invoice Finalization
+                            </span>
+                          ) : (
+                            <Button
+                              size="sm"
+                              className="bg-[#C41E3A] hover:bg-[#A01830]"
+                              onClick={() => {
+                                setSelectedPayment(p);
+                                setOrNumber(p.orNumber || "");
+                                setPaymentMethod(p.paymentMethod || "university_teller");
+                                setPaymentDate(
+                                  p.paymentDate ? p.paymentDate.split("T")[0] : "",
+                                );
+                                setAmountPaid(
+                                  p.amountPaid ? String(p.amountPaid) : "",
+                                );
+                                setReceiptFile(null);
+                                setUploadOpen(true);
+                              }}
+                            >
+                              <Upload className="w-4 h-4 mr-2" />
+                              {p.paymentStatus === "rejected"
+                                ? "Resubmit Proof of Payment"
+                                : "Submit Proof of Payment"}
+                            </Button>
+                          )}
                           <Button
                             size="sm"
                             variant="outline"
@@ -833,7 +862,7 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
                       )}
                     {/* Accountant: Revise Invoice on non-verified invoices */}
                     {isAccountant &&
-                      p.reservation?.status !== "cancelled" &&
+                      !isReservationTerminal &&
                       p.paymentStatus !== "verified" && (
                         <Button
                           size="sm"
@@ -877,7 +906,7 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
                     )}
                     {/* SRS 3.1.5: Accountant/GBMO verify/reject */}
                     {isVerifier &&
-                      p.reservation?.status !== "cancelled" &&
+                      !isReservationTerminal &&
                       p.paymentStatus === "pending_verification" && (
                         <Button
                           size="sm"
@@ -893,6 +922,8 @@ export function PaymentManagement({ currentUser }: PaymentManagementProps) {
                         </Button>
                       )}
                   </div>
+                    );
+                  })()}
                 </CardContent>
               </Card>
             );

@@ -251,17 +251,33 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
   const isMechanicalEngineer =
     currentUser.role === "staff" && currentUser.subtype === "mechanical_engineer";
   const isIctHead =
-    currentUser.subtype === "ict_head" ||
+    ["ict_head", "ict_tech_head", "ict_supervisor"].includes(currentUser.subtype || "") ||
     (currentUser.department || "").toLowerCase().includes("information and communications technology") ||
     (currentUser.department || "").toLowerCase() === "ict" ||
-    (currentUser.department || "").toLowerCase().includes("ict services");
+    (currentUser.department || "").toLowerCase().includes("ict services") ||
+    (currentUser.department || "").toLowerCase().includes("ict tech");
 
   // Helper context checks — strictly separated by role/subtype
   const getMyStage = (request: any, requirePending = false) => {
     const stages = request.workflowStages || [];
+    const userEmailLower = (currentUser.email || "").toLowerCase();
+    const isEndorsedReplacementAdviser = Boolean(
+      currentUser.role === "faculty" &&
+      request.endorsedAdviserEmail &&
+      request.endorsedAdviserEmail.toLowerCase() === userEmailLower,
+    );
+    if (isEndorsedReplacementAdviser) {
+      const replacementStage = stages.find(
+        (s: any) =>
+          (requirePending ? s.status === "pending" : true) &&
+          (s.roleType === "organization-adviser" ||
+            (s.stageName || "").toLowerCase().includes("organization adviser")),
+      );
+      if (replacementStage) return replacementStage;
+    }
     if (isSacAdviserOfRecord && request.adviserEmail) {
       const assignedMatchesUser =
-        request.adviserEmail.toLowerCase() === (currentUser.email || "").toLowerCase();
+        request.adviserEmail.toLowerCase() === userEmailLower;
       if (assignedMatchesUser) {
         const sacOrgStage = stages.find(
           (s: any) =>
@@ -280,11 +296,11 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
             (s.stageName || "").toLowerCase().includes("organization adviser")),
       );
       if (!stage) return undefined;
-      if (request.adviserEmail) {
-        return request.adviserEmail.toLowerCase() ===
-          (currentUser.email || "").toLowerCase()
-          ? stage
-          : undefined;
+      if (request.adviserEmail || request.endorsedAdviserEmail) {
+        const matchesAssigned =
+          (request.adviserEmail || "").toLowerCase() === userEmailLower ||
+          (request.endorsedAdviserEmail || "").toLowerCase() === userEmailLower;
+        return matchesAssigned ? stage : undefined;
       }
       const adviserOrgs = parseArrayField(currentUser.organizations)
         .map((o: any) => String(o).toLowerCase().trim())
@@ -551,6 +567,7 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
       if (isSportsDevOffice) return "Sports Development Office (Sports Palace)";
       if (isVenueCoord) return "Venue Coordinator";
       if (isSafetyOfficer) return "Safety Officer";
+      if (isMechanicalEngineer) return "Mechanical Engineer — Engr. Badiola";
       if (isIctHead) return "ICT Head — Information and Communications Technology Office";
       if (currentUser.subtype === "sac") return "Student Activities Coordinator";
       if (currentUser.subtype === "dean")
@@ -611,7 +628,7 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
                   <span className="flex items-center gap-1">
                     <Building2 className="w-3 h-3" />
                     {request.requestingOrg &&
-                    request.requestingOrg.trim().toLowerCase() !==
+                      request.requestingOrg.trim().toLowerCase() !==
                       (request.user?.department || "").trim().toLowerCase()
                       ? `${request.requestingOrg}${request.user?.department ? ` · ${request.user.department}` : ""}`
                       : request.requestingOrg || request.user?.department || "N/A"}

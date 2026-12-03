@@ -71,6 +71,23 @@ export function isSameOrOverlappingVenue(
   return tokensA.some((a) => tokensB.includes(a));
 }
 
+function parseDateLocalSafe(raw: string | Date): Date {
+  if (raw instanceof Date) return raw;
+  const str = String(raw || '').trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str);
+  if (match) {
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 0, 0, 0, 0);
+  }
+  return new Date(str);
+}
+
+function formatLocalYmd(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export function extractReservationTimeSlots(reservation: {
   timeStart: string | Date;
   timeEnd: string | Date;
@@ -88,7 +105,7 @@ export function extractReservationTimeSlots(reservation: {
           : reservation.dates;
       if (Array.isArray(parsed) && parsed.length > 0) {
         datesList = parsed
-          .map((d) => new Date(d))
+          .map((d) => parseDateLocalSafe(d))
           .filter((d) => !Number.isNaN(d.getTime()));
       }
     }
@@ -126,7 +143,8 @@ export function extractReservationTimeSlots(reservation: {
   const slots: TimeSlot[] = [];
   for (const date of datesList) {
     const dateKey = date.toDateString();
-    const dt = parsedTimes[dateKey];
+    const ymdKey = formatLocalYmd(date);
+    const dt = parsedTimes[ymdKey] || parsedTimes[dateKey];
     const startStr = dt?.start || defaultStart;
     const endStr = dt?.end || defaultEnd;
     const startMinutes = parseTimeToMinutes(startStr);

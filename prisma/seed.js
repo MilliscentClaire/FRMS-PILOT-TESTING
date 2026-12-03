@@ -268,9 +268,6 @@ async function main() {
 
   console.log('✅ Users seeded (all department deans, unit heads, advisers & pending org officer placeholder)');
 
-  // Real directory data: interviewed staff names + OSA 2026-2027 organizations (adviser/president accounts + rosters)
-  await syncDirectory(prisma);
-
   // ─── FACILITIES ────────────────────────────────────────────
   const toAmenityJson = (names) =>
     JSON.stringify(names.map((name) => ({ name, available: true })));
@@ -325,6 +322,9 @@ async function main() {
     await prisma.resource.create({ data: r });
   }
   console.log(`✅ Resources seeded: ${resourcesData.length} items`);
+
+  // Real directory data: interviewed staff names, verified rental fees, labs/lobbies/grounds & OSA 2026-2027 organizations
+  await syncDirectory(prisma);
 
   console.log('\n🎉 Database seeding completed successfully!');
   console.log('\n📋 Demo Credentials:');

@@ -1,6 +1,7 @@
 import { fetchWithAuth } from '../lib/apiClient';
 import { PageHeader } from './PageHeader';
 import { useState, useEffect, useRef } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -78,7 +79,26 @@ const STEPS = [
   { id: 5, name: 'Review & Submit', description: 'Confirm your request' },
 ];
 
+const toLocalYmd = (d: Date): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+const parseLocalDateSafe = (raw: string): Date | null => {
+  const s = String(raw || '').trim();
+  const ymd = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (ymd) {
+    return new Date(parseInt(ymd[1], 10), parseInt(ymd[2], 10) - 1, parseInt(ymd[3], 10), 0, 0, 0, 0);
+  }
+  const dt = new Date(s);
+  return Number.isNaN(dt.getTime()) ? null : dt;
+};
+
 export function RequestForm({ currentUser }: RequestFormProps) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const requestToEdit = (location.state as any)?.requestToEdit || null;
+  const [editingRequestId, setEditingRequestId] = useState<string | null>(
+    requestToEdit?.id ? String(requestToEdit.id) : null,
+  );
   const [currentStep, setCurrentStep] = useState(1);
   const [highestReached, setHighestReached] = useState(1);
   const isSubmittingRef = useRef(false);
@@ -244,8 +264,112 @@ export function RequestForm({ currentUser }: RequestFormProps) {
   const [draftRestoredAt, setDraftRestoredAt] = useState<number | null>(null);
   const [draftNeedsFileReattach, setDraftNeedsFileReattach] = useState(false);
 
-  // Restore saved draft on mount (scoped per user)
+  // Restore saved draft on mount (scoped per user) OR hydrate requestToEdit when editing an existing pending request
   useEffect(() => {
+    if (requestToEdit?.id) {
+      setEditingRequestId(String(requestToEdit.id));
+      setEventName(requestToEdit.purpose || '');
+      if (requestToEdit.activityType) setActivityType(requestToEdit.activityType);
+      if (requestToEdit.expectedAttendees !== undefined) {
+        setExpectedNumber(String(requestToEdit.expectedAttendees));
+      }
+      if (requestToEdit.layoutDescription) setLayoutDescription(requestToEdit.layoutDescription);
+      if (requestToEdit.layoutFileUrl) setLayoutFileUrl(requestToEdit.layoutFileUrl);
+      if (requestToEdit.requestingOrg) {
+        setRequestingOrg(requestToEdit.requestingOrg);
+        if (!isStudentUser) setRequestingDept(requestToEdit.requestingOrg);
+      }
+
+      // Hydrate dates & per-date times
+      const parsedDates: Date[] = [];
+      try {
+        const rawDates = typeof requestToEdit.dates === 'string'
+          ? JSON.parse(requestToEdit.dates)
+          : requestToEdit.dates;
+        if (Array.isArray(rawDates)) {
+          for (const d of rawDates) {
+            const dt = parseLocalDateSafe(String(d));
+            if (dt) parsedDates.push(dt);
+          }
+        }
+      } catch {}
+      if (parsedDates.length === 0 && requestToEdit.timeStart) {
+        const d0 = new Date(requestToEdit.timeStart);
+        if (!Number.isNaN(d0.getTime())) parsedDates.push(d0);
+      }
+      if (parsedDates.length > 0) {
+        setSelectedDates(parsedDates);
+        const rawTimes: Record<string, { start: string; end: string }> = {};
+        try {
+          const parsed = typeof requestToEdit.dateTimes === 'string'
+            ? JSON.parse(requestToEdit.dateTimes)
+            : requestToEdit.dateTimes;
+          if (parsed && typeof parsed === 'object') Object.assign(rawTimes, parsed);
+        } catch {}
+        const startFallback = requestToEdit.timeStart
+          ? `${String(new Date(requestToEdit.timeStart).getHours()).padStart(2, '0')}:${String(new Date(requestToEdit.timeStart).getMinutes()).padStart(2, '0')}`
+          : '';
+        const endFallback = requestToEdit.timeEnd
+          ? `${String(new Date(requestToEdit.timeEnd).getHours()).padStart(2, '0')}:${String(new Date(requestToEdit.timeEnd).getMinutes()).padStart(2, '0')}`
+          : '';
+        const hydratedTimes: Record<string, { start: string; end: string }> = {};
+        parsedDates.forEach((d) => {
+          const slot = rawTimes[toLocalYmd(d)] || rawTimes[d.toDateString()] || { start: startFallback, end: endFallback };
+          hydratedTimes[d.toDateString()] = slot;
+        });
+        setDateTimes(hydratedTimes);
+        const firstSlot = hydratedTimes[parsedDates[0].toDateString()];
+        if (firstSlot?.start) setTimeStart(firstSlot.start);
+        if (firstSlot?.end) setTimeEnd(firstSlot.end);
+      }
+
+      // Hydrate venue
+      const facName = String(requestToEdit.facility?.name || requestToEdit.facility || '').trim();
+      if (facName) {
+        const lower = facName.toLowerCase();
+        if (lower.includes('covered court')) {
+          setVenueCategory('court');
+          const courts: string[] = [];
+          if (lower.includes('court a') || lower.includes('combined')) courts.push('Covered Court A');
+          if (lower.includes('court b') || lower.includes('combined')) courts.push('Covered Court B');
+          setSelectedCourts(courts.length > 0 ? courts : [facName]);
+        } else if (lower.includes('lobby')) {
+          setVenueCategory('lobby');
+          setLobbyBldg(facName);
+        } else if (lower.includes('ground') || lower.includes('front of')) {
+          setVenueCategory('grounds');
+          setFrontBldg(facName);
+        } else if (lower.includes('sports palace')) {
+          setVenueCategory('sports');
+          setSelectedVenue(facName);
+        } else if (lower.includes('pavilion') || lower.includes('chapel') || lower.includes('social hall')) {
+          setVenueCategory('events');
+          setSelectedVenue(facName);
+        } else {
+          setVenueCategory('academic');
+          setSelectedVenue(facName);
+        }
+      }
+
+      // Hydrate personnel
+      if (Array.isArray(requestToEdit.personnel)) {
+        const nextPers: Record<string, boolean> = {};
+        const nextCounts: Record<string, { min: number; max: number }> = {};
+        for (const p of requestToEdit.personnel) {
+          if (p?.role) {
+            nextPers[p.role] = true;
+            nextCounts[p.role] = {
+              min: Math.max(1, Number(p.minStaff || 1)),
+              max: Math.max(1, Number(p.maxStaff || p.minStaff || 1)),
+            };
+          }
+        }
+        setSelectedPersonnel(nextPers);
+        setPersonnelCounts(nextCounts);
+      }
+      setDraftRestoredAt(null);
+      return;
+    }
     const draft = loadRequestDraft(draftKey);
     if (draft && hasMeaningfulDraftContent(draft)) {
       const restoredDates = hydrateDraftDates(draft.selectedDateIsos);
@@ -408,7 +532,7 @@ export function RequestForm({ currentUser }: RequestFormProps) {
 
   // Debounced auto-save to localStorage (400ms) so typing never thrashes storage
   useEffect(() => {
-    if (!draftHydratedRef.current) return;
+    if (!draftHydratedRef.current || editingRequestId) return;
     const timer = window.setTimeout(() => {
       const snapshot: RequestFormDraft = {
         version: REQUEST_DRAFT_VERSION,
@@ -484,7 +608,7 @@ export function RequestForm({ currentUser }: RequestFormProps) {
     adviserName, adviserEmail, isFundraising, isJointSponsored, outsidePartnerName, isVipException,
     vipAuthority, vipOverrideConflict, vipOverrideReason, layoutFileUrl, layoutDescription,
     specialConsideration, supportingLetterName, supportingLetterFileName, supportingLetterDataUrl,
-    agreedToGuidelines,
+    agreedToGuidelines, editingRequestId,
   ]);
 
   const handleDiscardDraft = () => {
@@ -1028,23 +1152,40 @@ export function RequestForm({ currentUser }: RequestFormProps) {
         }
         {
           const sortedDates = [...selectedDates].sort((a, b) => a.getTime() - b.getTime());
-          const latestEndMs = Math.max(
-            ...sortedDates.map((d) => {
-              const endStr = dateTimes[d.toDateString()]?.end || timeEnd;
-              const [endHour, endMinute] = endStr.split(':').map((part) => parseInt(part || '0', 10));
-              const endDateTime = new Date(d.getTime());
-              endDateTime.setHours(
-                Number.isNaN(endHour) ? 0 : endHour,
-                Number.isNaN(endMinute) ? 0 : endMinute,
-                0,
-                0,
+          const todayMidnight = new Date();
+          todayMidnight.setHours(0, 0, 0, 0);
+          const minLeadDate = new Date(todayMidnight);
+          minLeadDate.setDate(minLeadDate.getDate() + 5);
+
+          for (const d of sortedDates) {
+            const slot = dateTimes[d.toDateString()] || { start: timeStart, end: timeEnd };
+            const sStr = (slot.start || '').trim();
+            const eStr = (slot.end || '').trim();
+            if (!sStr || !eStr) {
+              toast.error(`Please enter both Start Time and End Time for ${d.toLocaleDateString()}.`);
+              return false;
+            }
+            const [sH, sM] = sStr.split(':').map((p) => parseInt(p || '0', 10));
+            const [eH, eM] = eStr.split(':').map((p) => parseInt(p || '0', 10));
+            const startMins = (Number.isNaN(sH) ? 0 : sH) * 60 + (Number.isNaN(sM) ? 0 : sM);
+            const endMins = (Number.isNaN(eH) ? 0 : eH) * 60 + (Number.isNaN(eM) ? 0 : eM);
+            if (endMins <= startMins) {
+              toast.error(`End Time must be later than Start Time for ${d.toLocaleDateString()}.`);
+              return false;
+            }
+            const endDateTime = new Date(d.getTime());
+            endDateTime.setHours(Number.isNaN(eH) ? 0 : eH, Number.isNaN(eM) ? 0 : eM, 0, 0);
+            if (endDateTime.getTime() <= Date.now()) {
+              toast.error(`Event date/time ${d.toLocaleDateString()} has already passed.`);
+              return false;
+            }
+            const dayMidnight = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+            if (!isVipException && dayMidnight < minLeadDate) {
+              toast.error(
+                `Per General Guidelines Rule #2, ${d.toLocaleDateString()} must be at least 5 days ahead unless a VIP / Higher Authority exception is checked.`,
               );
-              return endDateTime.getTime();
-            }),
-          );
-          if (latestEndMs <= Date.now()) {
-            toast.error('Cannot submit a reservation request for an event date that has already passed.');
-            return false;
+              return false;
+            }
           }
         }
         if (!requestingDept.trim()) {
@@ -1197,11 +1338,20 @@ const confirmSubmit = async () => {
     if (success) {
       setCurrentStep(1);
       setHighestReached(1);
+      setEditingRequestId(null);
+      setActivityType('');
       setEventName('');
+      setProgramDetails('');
       setSelectedDates([]);
       setDateTimes({});
       setTimeStart('');
       setTimeEnd('');
+      setSuspendClasses(false);
+      setOffsetDetails('');
+      setHasExternalGuests(false);
+      setInvitedPersons([{ id: '1', name: '', office: '', position: '' }]);
+      setParticipants('');
+      setExpectedNumber('');
       setSelectedPersonnel({});
       setPersonnelCounts({});
       setSpecialConsideration('');
@@ -1209,10 +1359,25 @@ const confirmSubmit = async () => {
       setSelectedICT({});
       setResourceQuantities({});
       setICTQuantities({});
+      setOtherResource('');
+      setOtherICT('');
+      setSelectedVenueAmenities({});
+      setLayoutDescription('');
+      setLayoutFileUrl('');
       setVenueCategory('');
       setSelectedVenue('');
       setSelectedCourts([]);
+      setLobbyBldg('');
+      setFrontBldg('');
       setCustomActivityType('');
+      setIsFundraising(false);
+      setIsJointSponsored(false);
+      setOutsidePartnerName('');
+      setIsVipException(false);
+      setSupportingLetterName('');
+      setSupportingLetterFileName('');
+      setSupportingLetterDataUrl('');
+      setAgreedToGuidelines(false);
       setClassrooms([{id:'1',building:'',room:''}]);
       if (isStudentUser) {
         setRequestingDept(defaultStudentOrg ? defaultStudentOrg.name : initialDept);
@@ -1220,6 +1385,7 @@ const confirmSubmit = async () => {
         setAdviserName(defaultStudentOrg?.adviserName || '');
         setAdviserEmail(defaultStudentOrg?.adviserEmail || '');
       }
+      clearRequestDraft(draftKey);
     }
   };
 
@@ -1289,7 +1455,74 @@ const confirmSubmit = async () => {
       status: getInitialStageStatus(stage.roleType, workflowChain),
     }));
 
+    const normalizedDateTimes: Record<string, { start: string; end: string }> = {};
+    for (const d of selectedDates) {
+      const slot = dateTimes[d.toDateString()] || dateTimes[toLocalYmd(d)] || { start: timeStart, end: timeEnd };
+      normalizedDateTimes[d.toDateString()] = slot;
+      normalizedDateTimes[toLocalYmd(d)] = slot;
+    }
+    const serializedDates = JSON.stringify(selectedDates.map((d) => toLocalYmd(d)));
+    const serializedDateTimes = JSON.stringify(normalizedDateTimes);
+    const computedTimeStart = (() => {
+      if (!selectedDates[0]) return new Date().toISOString();
+      const d = new Date(selectedDates[0].getTime());
+      const firstKey = selectedDates[0].toDateString();
+      const startStr = dateTimes[firstKey]?.start || timeStart;
+      d.setHours(parseInt(startStr.split(':')[0] || '0'), parseInt(startStr.split(':')[1] || '0'), 0, 0);
+      return d.toISOString();
+    })();
+    const computedTimeEnd = (() => {
+      if (!selectedDates[0]) return new Date().toISOString();
+      const lastDate = selectedDates[selectedDates.length - 1];
+      const d = new Date(lastDate.getTime());
+      const lastKey = lastDate.toDateString();
+      const endStr = dateTimes[lastKey]?.end || timeEnd;
+      d.setHours(parseInt(endStr.split(':')[0] || '0'), parseInt(endStr.split(':')[1] || '0'), 0, 0);
+      return d.toISOString();
+    })();
+    const personnelPayload = Object.entries(selectedPersonnel)
+      .filter(([, checked]) => checked)
+      .map(([role]) => {
+        const counts = personnelCounts[role] || { min: 1, max: 1 };
+        const min = Math.max(1, counts.min || 1);
+        const max = Math.max(min, counts.max || min);
+        return { role, min, max };
+      });
+
     try {
+      if (editingRequestId) {
+        const editRes = await fetchWithAuth('/api/bookings', {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${localStorage.getItem('freas_token')}`,
+          },
+          body: JSON.stringify({
+            id: editingRequestId,
+            purpose: eventName,
+            facilityName: facilityValue,
+            timeStart: computedTimeStart,
+            timeEnd: computedTimeEnd,
+            dates: serializedDates,
+            dateTimes: serializedDateTimes,
+            expectedAttendees: parseInt(expectedNumber) || 0,
+            personnelNeeded: personnelPayload,
+            layoutFileUrl,
+            layoutDescription,
+          }),
+        });
+        if (!editRes.ok) {
+          const errBody = await editRes.json().catch(() => ({}));
+          toast.error(`Update failed: ${errBody.error || editRes.statusText}`);
+          return false;
+        }
+        toast.success('Request updated successfully!', {
+          description: 'Your changes were saved and pending approval stages were refreshed.',
+        });
+        navigate('/tracking');
+        return true;
+      }
+
       const response = await fetchWithAuth('/api/bookings', {
         method: 'POST',
         headers: { 
@@ -1302,36 +1535,14 @@ const confirmSubmit = async () => {
           requestingOrg: finalOrganization,
           expectedAttendees: parseInt(expectedNumber) || 0,
           suspendClasses: suspendClasses,
-          timeStart: (() => {
-            if (!selectedDates[0]) return new Date().toISOString();
-            const d = new Date(selectedDates[0].getTime());
-            const firstKey = selectedDates[0].toDateString();
-            const startStr = dateTimes[firstKey]?.start || timeStart;
-            d.setHours(parseInt(startStr.split(':')[0] || '0'), parseInt(startStr.split(':')[1] || '0'));
-            return d.toISOString();
-          })(),
-          timeEnd: (() => {
-            if (!selectedDates[0]) return new Date().toISOString();
-            const lastDate = selectedDates[selectedDates.length - 1];
-            const d = new Date(lastDate.getTime());
-            const lastKey = lastDate.toDateString();
-            const endStr = dateTimes[lastKey]?.end || timeEnd;
-            d.setHours(parseInt(endStr.split(':')[0] || '0'), parseInt(endStr.split(':')[1] || '0'));
-            return d.toISOString();
-          })(),
-          dateTimes: JSON.stringify(dateTimes),
-          dates: JSON.stringify(selectedDates.map(d => d.toISOString())),
+          timeStart: computedTimeStart,
+          timeEnd: computedTimeEnd,
+          dateTimes: serializedDateTimes,
+          dates: serializedDates,
           facilityName: facilityValue,
           userEmail: currentUser.email,
           workflowStages: approvalStages,
-          personnelNeeded: Object.entries(selectedPersonnel)
-            .filter(([, checked]) => checked)
-            .map(([role]) => {
-              const counts = personnelCounts[role] || { min: 1, max: 1 };
-              const min = Math.max(1, counts.min || 1);
-              const max = Math.max(min, counts.max || min);
-              return { role, min, max };
-            }),
+          personnelNeeded: personnelPayload,
           equipmentRequests: (() => {
             const reqs: Record<string, number> = {};
             const getInventoryName = (id: string, fallback: string) => {
@@ -1453,8 +1664,8 @@ const confirmSubmit = async () => {
           {/* Title + Guidelines */}
           <div className="flex items-center justify-between gap-2 mb-3 sm:mb-6">
             <PageHeader
-              title="New Facility Request"
-              subtitle="Submit a request to reserve a university facility"
+              title={editingRequestId ? "Edit Facility Request" : "New Facility Request"}
+              subtitle={editingRequestId ? "Update your pending facility reservation request" : "Submit a request to reserve a university facility"}
               subtitleClassName="hidden sm:block"
             />
             <Button onClick={() => setGuidelinesOpen(true)} variant="outline" className="text-[#C41E3A] border-[#C41E3A]/30 hover:bg-rose-50 hover:text-[#A01830] transition-colors rounded-full shadow-sm h-9 w-9 sm:w-auto p-0 sm:px-4 shrink-0" aria-label="View General Guidelines">
@@ -1806,7 +2017,7 @@ const confirmSubmit = async () => {
             disabled={!agreedToGuidelines}
           >
             <Check className="w-4 h-4 mr-2" />
-            Submit Request
+            {editingRequestId ? "Update Request" : "Submit Request"}
           </Button>
         )}
       </div>

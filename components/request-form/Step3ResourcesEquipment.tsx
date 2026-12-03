@@ -3,6 +3,7 @@
 // Equipment inventory table has been removed per GBM engineer direction
 
 import { useState, useEffect } from "react";
+import { toast } from "sonner";
 import { fetchWithAuth } from "../../lib/apiClient";
 import {
   isBundledItemMarkedUnavailable,
@@ -1083,9 +1084,18 @@ export function Step3ResourcesEquipment({
                   className="hidden"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
-                    if (file) {
-                      setLayoutFileUrl(file.name); // Using filename for prototype simulation
+                    if (!file) return;
+                    if (file.size > 5 * 1024 * 1024) {
+                      toast.error("Floor layout file must be 5MB or smaller.");
+                      return;
                     }
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      if (typeof reader.result === "string") {
+                        setLayoutFileUrl(reader.result);
+                      }
+                    };
+                    reader.readAsDataURL(file);
                   }}
                   accept="image/*,.pdf"
                 />
@@ -1114,7 +1124,9 @@ export function Step3ResourcesEquipment({
                   </span>
                   {layoutFileUrl && (
                     <span className="text-sm text-green-600 mt-2 font-semibold">
-                      Attached: {layoutFileUrl}
+                      {layoutFileUrl.startsWith("data:")
+                        ? "Attached: Floor layout file ready"
+                        : `Attached: ${layoutFileUrl}`}
                     </span>
                   )}
                 </Label>

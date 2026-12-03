@@ -17,6 +17,7 @@ import {
   OSA_ADVISER_FALLBACK,
 } from '../lib/accreditedOrgsData.js';
 import { parseOrganizationNames } from '../lib/rosterScopes.js';
+import { mergeAccreditedDirectory } from '../lib/sponsorRoutingUtils.js';
 
 const ICT_OFFICE = 'Information and Communications Technology Office';
 
@@ -243,46 +244,71 @@ export async function syncDirectory(prisma, log = console.log) {
     stats.staffAdded += 1;
   }
   for (const cap of VERIFIED_STAFF_CAPACITIES) {
+    // Non-destructive: insert baseline capacity only if missing so live GBMO edits survive restarts
     await prisma.staffCapacity.upsert({
       where: { role: cap.role },
-      update: { available: cap.available, note: cap.note, updatedBy: 'Engr. Christian R. Encila / Stakeholder Directory' },
+      update: {},
       create: { role: cap.role, available: cap.available, note: cap.note, updatedBy: 'Engr. Christian R. Encila / Stakeholder Directory' },
     }).catch(() => {});
   }
   for (const [facName, updates] of Object.entries(VERIFIED_FACILITY_UPDATES)) {
-    await prisma.facility.updateMany({ where: { name: facName }, data: updates }).catch(() => {});
+    // Non-destructive: apply verified defaults only to uninitialized rows so live capacity/status edits survive restarts
+    await prisma.facility.updateMany({ where: { name: facName, socialMediaUrl: null }, data: updates }).catch(() => {});
   }
   for (const lab of [...COMPUTER_LAB_FACILITIES, ...OFFICIAL_LOBBY_FACILITIES, ...OFFICIAL_GROUNDS_FACILITIES]) {
+    // Non-destructive: seed missing labs/lobbies/grounds without clobbering live amenity or capacity edits
     await prisma.facility.upsert({
       where: { name: lab.name },
-      update: {
-        type: lab.type,
-        capacity: lab.capacity,
-        socialMediaUrl: lab.socialMediaUrl,
-        amenities: lab.amenities,
-        description: lab.description,
-      },
+      update: {},
       create: lab,
     }).catch(() => {});
   }
   for (const [resName, updates] of Object.entries(VERIFIED_RESOURCE_UPDATES)) {
-    await prisma.resource.updateMany({ where: { name: resName }, data: updates }).catch(() => {});
+    // Non-destructive: populate default stock/notes only when notes haven't been initialized yet
+    await prisma.resource.updateMany({ where: { name: resName, notes: null }, data: updates }).catch(() => {});
   }
 
-  // 2. Organizations -> adviser + president accounts (grouped by email, in case one person covers several orgs)
+  // 2. Organizations -> adviser + president accounts (respect live OSA Directory overrides saved in RosterMember!)
+  let liveDirectory = ACCREDITED_ORGANIZATIONS_DATA;
+  try {
+    const overrideRows = await prisma.rosterMember.findMany({
+      where: { scopeType: 'org_directory', isActive: true },
+      orderBy: [{ updatedAt: 'asc' }],
+    });
+    const overrides = [];
+    for (const row of overrideRows) {
+      if (!row.notes) continue;
+      try {
+        const parsed = JSON.parse(row.notes);
+        if (parsed && typeof parsed === 'object' && parsed.name) {
+          overrides.push(parsed);
+        }
+      } catch {
+        // Ignore malformed legacy notes
+      }
+    }
+    if (overrides.length > 0) {
+      liveDirectory = mergeAccreditedDirectory(overrides);
+    }
+  } catch {
+    liveDirectory = ACCREDITED_ORGANIZATIONS_DATA;
+  }
+
   const advisers = new Map();
   const presidents = new Map();
-  for (const org of ACCREDITED_ORGANIZATIONS_DATA) {
-    if (org.adviserListed) {
+  for (const org of liveDirectory) {
+    if (org.adviserListed && org.adviserEmail) {
       const key = org.adviserEmail;
       const entry = advisers.get(key) || { name: org.adviserName, email: key, department: org.department, orgs: [] };
       entry.orgs.push(org.name);
       advisers.set(key, entry);
     }
-    const pkey = org.presidentEmail;
-    const pentry = presidents.get(pkey) || { name: org.presidentName, email: pkey, department: org.department, orgs: [] };
-    pentry.orgs.push(`${org.name} (${org.presidentTitle})`);
-    presidents.set(pkey, pentry);
+    if (org.presidentEmail) {
+      const pkey = org.presidentEmail;
+      const pentry = presidents.get(pkey) || { name: org.presidentName, email: pkey, department: org.department, orgs: [] };
+      pentry.orgs.push(`${org.name} (${org.presidentTitle})`);
+      presidents.set(pkey, pentry);
+    }
   }
 
   for (const a of advisers.values()) {
@@ -336,10 +362,11 @@ export async function syncDirectory(prisma, log = console.log) {
     }
   }
 
-  // 3. Seed each organization's roster with its head
-  for (const org of ACCREDITED_ORGANIZATIONS_DATA) {
-    const exists = await prisma.rosterMember.findFirst({ where: { scopeName: org.name, email: org.presidentEmail } });
-    if (exists) continue;
+  // 3. Seed each organization's initial roster head only when the org has no roster rows yet
+  for (const org of liveDirectory) {
+    if (!org.presidentEmail) continue;
+    const anyExisting = await prisma.rosterMember.findFirst({ where: { scopeType: 'org', scopeName: org.name } });
+    if (anyExisting) continue;
     await prisma.rosterMember.create({
       data: {
         scopeType: 'org', scopeName: org.name, fullName: org.presidentName, position: org.presidentTitle,

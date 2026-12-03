@@ -1170,31 +1170,31 @@ app.post('/api/bookings', async (req, res) => {
       return res.status(403).json({ error: activeCheck.error });
     }
 
-    const endMs = new Date(timeEnd || timeStart).getTime();
-    if (Number.isNaN(endMs) || endMs <= Date.now()) {
+    // Validate Jointly Sponsored outside partner requirement BEFORE any DB writes
+    const isJointSponsored = Boolean(req.body.isJointSponsored);
+    const outsidePartnerName = String(req.body.outsidePartnerName || '').trim();
+    if (isJointSponsored && !outsidePartnerName) {
       return res.status(400).json({
-        error: 'Cannot submit a reservation request for an event date that has already passed.',
+        error: 'Outside co-sponsoring group / partner name is required for jointly sponsored activities (GBMO Guideline #8).',
       });
     }
 
-    // General Guidelines Rule #2: Filing must be done at least five (5) days prior to the start of the activity,
-    // UNLESS a VIP / Higher Authority Immediate Event Exception (1-4 days ahead) with written directive is invoked.
+    // General Guidelines Rule #2 + full multi-date schedule validation (end > start, no past dates, 5-day lead time)
     const isVipException = Boolean(req.body.isVipException);
     const vipAuthority = req.body.vipAuthority ? String(req.body.vipAuthority).trim() : 'University President / VIP Authority';
     const rawSpecialConsideration = req.body.specialConsideration ? String(req.body.specialConsideration).trim() : '';
 
-    const todayOnly = new Date();
-    todayOnly.setHours(0, 0, 0, 0);
-    const startDateOnly = new Date(timeStart);
-    startDateOnly.setHours(0, 0, 0, 0);
-    const minLeadDate = new Date(todayOnly);
-    minLeadDate.setDate(minLeadDate.getDate() + 5);
-    if (!Number.isNaN(startDateOnly.getTime()) && startDateOnly < minLeadDate) {
-      if (!(isVipException && rawSpecialConsideration.length > 0 && startDateOnly >= todayOnly)) {
-        return res.status(400).json({
-          error: 'Per General Guidelines for University Activities (Rule #2), filing must be done at least five (5) days prior to the start of the activity unless submitted under a documented VIP / Higher Authority immediate-event exception.',
-        });
-      }
+    const scheduleCheck = validateBookingSchedule({
+      dates,
+      dateTimes,
+      timeStart,
+      timeEnd,
+      isVipException,
+      rawSpecialConsideration,
+      enforceLeadTime: true,
+    });
+    if (!scheduleCheck.ok) {
+      return res.status(400).json({ error: scheduleCheck.error });
     }
 
     // Find the facility, or create it if it's a dynamic venue (e.g. "Classroom 101")
@@ -1207,6 +1207,29 @@ app.post('/api/bookings', async (req, res) => {
           capacity: parseInt(expectedAttendees) || 50,
           isAvailable: true,
         }
+      });
+    }
+
+    // Enforce facility availability / maintenance status
+    if (
+      facility.isAvailable === false ||
+      (facility.facilityStatus && facility.facilityStatus !== 'available')
+    ) {
+      return res.status(409).json({
+        error: `"${facility.name}" is currently unavailable (${facility.facilityStatus || 'closed for booking'}) and cannot accept reservations.`,
+      });
+    }
+
+    // Enforce administration Blocked Dates across all requested event dates
+    const blockedConflict = await findBlockedDateConflict(prisma, facility.id, facilityName || facility.name, {
+      timeStart,
+      timeEnd,
+      dates: dates || null,
+      dateTimes: dateTimes || null,
+    });
+    if (blockedConflict) {
+      return res.status(409).json({
+        error: `"${blockedConflict.facilityName}" is blocked on ${blockedConflict.slot.dateLabel} (${blockedConflict.reason}). Please choose a different date or venue.`,
       });
     }
 
@@ -1379,7 +1402,7 @@ app.post('/api/bookings', async (req, res) => {
 
     // Ensure Mechanical Engineer (Engr. Badiola) signatory stage exists when Standby Generator is requested
     const hasStandbyGenerator = resolvedResources.items.some((it) =>
-      /standby generator|genset/i.test(String(it.resourceName || ''))
+      /standby generator|genset/i.test(String(it.resource?.name || it.resourceName || ''))
     );
     const alreadyHasMechStage = stagesData.some(
       (s) => s.roleType === 'mechanical-engineer' || (s.stageName || '').toLowerCase().includes('badiola')
@@ -1443,14 +1466,6 @@ app.post('/api/bookings', async (req, res) => {
         resourceRequests: { include: { resource: true } },
       },
     });
-
-    const isJointSponsored = Boolean(req.body.isJointSponsored);
-    const outsidePartnerName = String(req.body.outsidePartnerName || '').trim();
-    if (isJointSponsored && !outsidePartnerName) {
-      return res.status(400).json({
-        error: 'Outside co-sponsoring group / partner name is required for jointly sponsored activities (GBMO Guideline #8).',
-      });
-    }
 
     const requestedVenueAmenities = Array.isArray(req.body.requestedVenueAmenities)
       ? Array.from(
@@ -1850,6 +1865,9 @@ app.patch('/api/bookings', async (req, res) => {
         include: { facility: true, user: true, workflowStages: { orderBy: { stageOrder: 'asc' } } },
       });
       if (!reservation) return res.status(404).json({ error: 'Reservation not found' });
+      if (['cancelled', 'rejected', 'expired'].includes(reservation.status)) {
+        return res.status(400).json({ error: `Cannot perform adviser action on a ${reservation.status} reservation.` });
+      }
 
       let updateData = {};
       const notifs = [];
@@ -2019,12 +2037,24 @@ app.patch('/api/bookings', async (req, res) => {
       return res.json({ success: true, reservation: updated });
     }
 
-    const { id, purpose, timeStart, timeEnd, expectedAttendees, personnelNeeded } = req.body;
+    const {
+      id,
+      purpose,
+      facilityName,
+      timeStart,
+      timeEnd,
+      dates,
+      dateTimes,
+      expectedAttendees,
+      personnelNeeded,
+      layoutFileUrl,
+      layoutDescription,
+    } = req.body;
     if (!id) return res.status(400).json({ error: 'Reservation ID required' });
 
     const reservation = await prisma.reservation.findUnique({
       where: { id },
-      include: { workflowStages: true, facility: true }
+      include: { workflowStages: { orderBy: { stageOrder: 'asc' } }, facility: true, user: true }
     });
     if (!reservation) return res.status(404).json({ error: 'Reservation not found' });
     if (reservation.status === 'cancelled') {
@@ -2037,8 +2067,70 @@ app.patch('/api/bookings', async (req, res) => {
       return res.status(400).json({ error: 'Only pending reservations can be edited' });
     }
 
-    // If dates/times are being edited, check for schedule conflicts against approved/confirmed reservations
-    if (timeStart || timeEnd) {
+    // Resolve target facility if requester changed venue
+    let targetFacility = reservation.facility;
+    if (facilityName && String(facilityName).trim() && String(facilityName).trim() !== reservation.facility?.name) {
+      const cleanFacName = String(facilityName).trim();
+      let foundFac = await prisma.facility.findUnique({ where: { name: cleanFacName } });
+      if (!foundFac) {
+        foundFac = await prisma.facility.create({
+          data: {
+            name: cleanFacName,
+            type: 'academic',
+            capacity: parseInt(expectedAttendees) || reservation.expectedAttendees || 50,
+            isAvailable: true,
+          },
+        });
+      }
+      if (
+        foundFac.isAvailable === false ||
+        (foundFac.facilityStatus && foundFac.facilityStatus !== 'available')
+      ) {
+        return res.status(409).json({
+          error: `"${foundFac.name}" is currently unavailable (${foundFac.facilityStatus || 'closed for booking'}) and cannot accept reservations.`,
+        });
+      }
+      targetFacility = foundFac;
+    }
+
+    const effTimeStart = timeStart || reservation.timeStart;
+    const effTimeEnd = timeEnd || reservation.timeEnd;
+    const effDates = dates !== undefined ? dates : reservation.dates;
+    const effDateTimes = dateTimes !== undefined ? dateTimes : reservation.dateTimes;
+    const scheduleChanged = Boolean(timeStart || timeEnd || dates !== undefined || dateTimes !== undefined);
+
+    if (scheduleChanged || facilityName) {
+      const isExistingVip = String(reservation.specialConsideration || '').includes('[VIP / IMMEDIATE EVENT EXCEPTION');
+      const scheduleCheck = validateBookingSchedule({
+        dates: effDates,
+        dateTimes: effDateTimes,
+        timeStart: effTimeStart,
+        timeEnd: effTimeEnd,
+        isVipException: isExistingVip || Boolean(req.body.isVipException),
+        rawSpecialConsideration: req.body.specialConsideration || reservation.specialConsideration || '',
+        enforceLeadTime: scheduleChanged,
+      });
+      if (!scheduleCheck.ok) {
+        return res.status(400).json({ error: scheduleCheck.error });
+      }
+
+      const blockedConflict = await findBlockedDateConflict(
+        prisma,
+        targetFacility?.id,
+        targetFacility?.name || '',
+        {
+          timeStart: effTimeStart,
+          timeEnd: effTimeEnd,
+          dates: effDates,
+          dateTimes: effDateTimes,
+        }
+      );
+      if (blockedConflict) {
+        return res.status(409).json({
+          error: `"${blockedConflict.facilityName}" is blocked on ${blockedConflict.slot.dateLabel} (${blockedConflict.reason}). Please choose a different date or venue.`,
+        });
+      }
+
       const approvedReservations = await prisma.reservation.findMany({
         where: {
           id: { not: id },
@@ -2049,11 +2141,11 @@ app.patch('/api/bookings', async (req, res) => {
       const editConflict = findBookingConflict(
         {
           id,
-          facilityName: reservation.facility?.name || '',
-          timeStart: timeStart || reservation.timeStart,
-          timeEnd: timeEnd || reservation.timeEnd,
-          dates: req.body.dates !== undefined ? req.body.dates : reservation.dates,
-          dateTimes: req.body.dateTimes !== undefined ? req.body.dateTimes : reservation.dateTimes,
+          facilityName: targetFacility?.name || '',
+          timeStart: effTimeStart,
+          timeEnd: effTimeEnd,
+          dates: effDates,
+          dateTimes: effDateTimes,
         },
         approvedReservations
       );
@@ -2067,16 +2159,34 @@ app.patch('/api/bookings', async (req, res) => {
 
     const updateData = {};
     if (purpose) updateData.purpose = purpose;
+    if (targetFacility && targetFacility.id !== reservation.facilityId) {
+      updateData.facilityId = targetFacility.id;
+    }
     if (timeStart) updateData.timeStart = new Date(timeStart);
     if (timeEnd) updateData.timeEnd = new Date(timeEnd);
-    if (expectedAttendees !== undefined) updateData.expectedAttendees = parseInt(expectedAttendees);
+    if (dates !== undefined) updateData.dates = dates;
+    if (dateTimes !== undefined) updateData.dateTimes = dateTimes;
+    if (expectedAttendees !== undefined) updateData.expectedAttendees = parseInt(expectedAttendees) || 0;
+    if (layoutFileUrl !== undefined) updateData.layoutFileUrl = layoutFileUrl || null;
+    if (layoutDescription !== undefined) updateData.layoutDescription = layoutDescription || null;
+    if (reservation.adviserName) {
+      updateData.adviserStatus = 'pending';
+      updateData.adviserDeclineReason = null;
+      updateData.endorsedAdviserName = null;
+      updateData.endorsedAdviserEmail = null;
+    }
 
-    // Reset workflow to beginning since details changed
+    // Reset workflow stages using the shared simultaneous Track A / Track B initial-stage rules
+    const reopenedInitialStages = [];
     for (const stage of reservation.workflowStages) {
+      const nextStatus = getInitialStageStatus(stage.roleType, reservation.workflowStages);
       await prisma.workflowStage.update({
         where: { id: stage.id },
-        data: { status: stage.stageOrder === 1 ? 'pending' : 'waiting', comments: null, approvedAt: null }
+        data: { status: nextStatus, comments: null, approvedAt: null },
       });
+      if (nextStatus === 'pending') {
+        reopenedInitialStages.push(stage);
+      }
     }
 
     // Update personnel if provided
@@ -2099,6 +2209,27 @@ app.patch('/api/bookings', async (req, res) => {
       data: updateData,
       include: { facility: true, user: true, workflowStages: { orderBy: { stageOrder: 'asc' } }, personnel: true }
     });
+
+    // Notify initial-stage approvers that the edited reservation requires re-review
+    const editReqDept = updated.user?.department || updated.requestingOrg || '';
+    const notifiedIds = new Set();
+    for (const stage of reopenedInitialStages) {
+      if (stage.roleType === 'client-receipt-submission') continue;
+      const approvers = await findApproversByStage(stage, editReqDept, updated);
+      for (const approver of approvers) {
+        if (!approver?.id || approver.id === updated.userId || notifiedIds.has(approver.id)) continue;
+        notifiedIds.add(approver.id);
+        await prisma.notification.create({
+          data: {
+            type: 'pending',
+            title: 'Reservation Updated — Re-review Needed',
+            message: `${updated.user?.name || 'A requester'} edited their reservation "${updated.purpose}" at ${updated.facility?.name || 'the venue'}. Approval stages were refreshed for your review.`,
+            userId: approver.id,
+            reservationId: updated.id,
+          },
+        });
+      }
+    }
 
     res.json(updated);
   } catch (error) {
@@ -2323,6 +2454,43 @@ app.post('/api/approve', async (req, res) => {
           nextStage.status = 'pending';
 
           if (nextStage.roleType === 'client-receipt-submission') {
+            // If the client already uploaded proof before the Accountant finished invoicing,
+            // auto-advance client-receipt-submission and unlock accountant-revalidation to prevent deadlock.
+            const existingProof = await prisma.payment.findFirst({
+              where: { reservationId: reservation.id, paymentStatus: 'pending_verification' },
+            });
+            if (existingProof) {
+              await prisma.workflowStage.update({
+                where: { id: nextStage.id },
+                data: {
+                  status: 'approved',
+                  comments: 'Early payment proof already submitted by client.',
+                  approvedAt: new Date(),
+                },
+              });
+              nextStage.status = 'approved';
+              const newlyUnlocked = getUnlockableStages(refreshedStages);
+              for (const revalStage of newlyUnlocked) {
+                await prisma.workflowStage.update({
+                  where: { id: revalStage.id },
+                  data: { status: 'pending' },
+                });
+                revalStage.status = 'pending';
+                const revalApprovers = await findApproversByStage(revalStage, requesterDept, reservation);
+                for (const approver of revalApprovers) {
+                  await prisma.notification.create({
+                    data: {
+                      type: 'payment',
+                      title: 'Official Receipt Ready for Cross-Referencing',
+                      message: `The client submitted an Official Receipt for "${reservation.facility.name}". Please cross-reference it against the issued invoice.`,
+                      userId: approver.id,
+                      reservationId: reservation.id,
+                    },
+                  });
+                }
+              }
+              continue;
+            }
             await prisma.notification.create({
               data: {
                 type: 'payment',
@@ -2615,6 +2783,30 @@ app.patch('/api/notifications', async (req, res) => {
   }
 });
 
+app.delete('/api/notifications', async (req, res) => {
+  try {
+    const id = req.body?.id || req.query?.id;
+    const userEmail = req.body?.userEmail || req.query?.userEmail;
+
+    if (id) {
+      await prisma.notification.delete({ where: { id: String(id) } });
+      return res.json({ success: true, deletedCount: 1 });
+    }
+
+    if (userEmail) {
+      const user = await prisma.user.findUnique({ where: { email: String(userEmail) } });
+      if (!user) return res.status(404).json({ error: 'User not found' });
+      const result = await prisma.notification.deleteMany({ where: { userId: user.id } });
+      return res.json({ success: true, deletedCount: result.count });
+    }
+
+    res.status(400).json({ error: 'Missing id or userEmail' });
+  } catch (error) {
+    console.error('DELETE /api/notifications error:', error);
+    res.status(500).json({ error: 'Failed to clear notifications' });
+  }
+});
+
 // ============================================================
 // EQUIPMENT ROUTES
 // ============================================================
@@ -2860,8 +3052,16 @@ app.post('/api/blocked-dates', async (req, res) => {
     const { facilityId, dateStart, dateEnd, reason, blockedBy } = req.body;
     if (!facilityId || !dateStart || !dateEnd || !reason || !blockedBy)
       return res.status(400).json({ error: 'All fields required' });
+    const parsedStart = new Date(dateStart);
+    const parsedEnd = new Date(dateEnd);
+    if (Number.isNaN(parsedStart.getTime()) || Number.isNaN(parsedEnd.getTime())) {
+      return res.status(400).json({ error: 'Invalid start or end date' });
+    }
+    if (formatBlockBoundaryYmd(parsedEnd) < formatBlockBoundaryYmd(parsedStart)) {
+      return res.status(400).json({ error: 'End date cannot be earlier than start date' });
+    }
     const blocked = await prisma.blockedDate.create({
-      data: { facilityId, dateStart: new Date(dateStart), dateEnd: new Date(dateEnd), reason, blockedBy },
+      data: { facilityId, dateStart: parsedStart, dateEnd: parsedEnd, reason, blockedBy },
       include: { facility: true },
     });
     res.status(201).json(blocked);
@@ -2897,6 +3097,7 @@ app.get('/api/payments', async (req, res) => {
           include: {
             user: { select: { name: true, email: true, role: true } },
             facility: { select: { name: true } },
+            workflowStages: { orderBy: { stageOrder: 'asc' } },
           },
         },
       },
@@ -3079,23 +3280,92 @@ app.post('/api/payments/verify', async (req, res) => {
       },
     });
 
-    // SRS 3.1.6: Change reservation status from 'approved' → 'confirmed' when verified
+    let bookingConfirmed = false;
+    const allStages = await prisma.workflowStage.findMany({
+      where: { reservationId: payment.reservationId },
+      orderBy: { stageOrder: 'asc' },
+    });
+
     if (action === 'verified') {
-      await prisma.reservation.update({
-        where: { id: payment.reservationId },
-        data: { status: 'confirmed' },
-      });
+      // Advance pending Track B receipt/revalidation stages without bypassing Track A or VPAA
+      for (const st of allStages) {
+        if (
+          (st.roleType === 'client-receipt-submission' || st.roleType === 'accountant-revalidation') &&
+          st.status !== 'approved'
+        ) {
+          await prisma.workflowStage.update({
+            where: { id: st.id },
+            data: {
+              status: 'approved',
+              approvedAt: new Date(),
+              comments: `Payment verified by ${verifiedBy || 'Accountant / GBMO'}.`,
+            },
+          });
+          st.status = 'approved';
+        }
+      }
+
+      // Unlock downstream stages (e.g., VPAA) if all prerequisites are now satisfied
+      const newlyUnlocked = getUnlockableStages(allStages);
+      for (const nextStage of newlyUnlocked) {
+        await prisma.workflowStage.update({
+          where: { id: nextStage.id },
+          data: { status: 'pending' },
+        });
+        nextStage.status = 'pending';
+        const nextApprovers = await findApproversByStage(nextStage, payment.reservation.user?.department || '', payment.reservation);
+        for (const approver of nextApprovers) {
+          await prisma.notification.create({
+            data: {
+              type: 'pending',
+              title: 'Request Ready for Your Review',
+              message: `Payment was verified for "${payment.reservation.facility.name}" (${payment.reservation.user.name}). Now ready for your approval (Stage ${nextStage.stageOrder}: ${nextStage.stageName}).`,
+              userId: approver.id,
+              reservationId: payment.reservationId,
+            },
+          });
+        }
+      }
+
+      // Only mark reservation confirmed when ALL workflow stages are approved (or already approved)
+      if (allStages.length === 0 || isWorkflowComplete(allStages) || payment.reservation.status === 'approved') {
+        await prisma.reservation.update({
+          where: { id: payment.reservationId },
+          data: { status: 'confirmed' },
+        });
+        bookingConfirmed = true;
+      }
+    } else {
+      // Payment rejected: reopen client-receipt-submission so client can resubmit proof cleanly
+      const receiptSt = allStages.find((s) => s.roleType === 'client-receipt-submission');
+      const revalSt = allStages.find((s) => s.roleType === 'accountant-revalidation');
+      if (receiptSt && receiptSt.status === 'approved') {
+        await prisma.workflowStage.update({
+          where: { id: receiptSt.id },
+          data: { status: 'pending', approvedAt: null, comments: `Payment proof rejected: ${rejectionReason || 'Please resubmit.'}` },
+        });
+      }
+      if (revalSt && revalSt.status === 'pending') {
+        await prisma.workflowStage.update({
+          where: { id: revalSt.id },
+          data: { status: 'waiting', approvedAt: null },
+        });
+      }
     }
 
     // SRS 4.1.3: Notify client of verification result
     const notifMessage = action === 'verified'
-      ? `Your payment for "${payment.reservation.facility.name}" has been verified by ${verifiedBy}. Your reservation is now CONFIRMED. 🎉`
+      ? bookingConfirmed
+        ? `Your payment for "${payment.reservation.facility.name}" has been verified by ${verifiedBy}. Your reservation is now CONFIRMED.`
+        : `Your payment for "${payment.reservation.facility.name}" has been verified by ${verifiedBy}. Remaining operational/VPAA approval stages are now proceeding.`
       : `Your payment proof for "${payment.reservation.facility.name}" was rejected. Reason: ${rejectionReason}. Please resubmit.`;
 
     await prisma.notification.create({
       data: {
         type: 'payment',
-        title: action === 'verified' ? 'Payment Verified — Booking Confirmed!' : 'Payment Rejected — Action Required',
+        title: action === 'verified'
+          ? (bookingConfirmed ? 'Payment Verified — Booking Confirmed!' : 'Payment Verified — Proceeding to Final Approval')
+          : 'Payment Rejected — Action Required',
         message: notifMessage,
         userId: payment.reservation.userId,
         reservationId: payment.reservationId,
@@ -3414,6 +3684,32 @@ function isSameOrOverlappingVenue(venueA, venueB) {
   return tokensA.some((a) => tokensB.includes(a));
 }
 
+function parseDateLocalSafe(raw) {
+  if (raw instanceof Date) return raw;
+  const str = String(raw || '').trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str);
+  if (match) {
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 0, 0, 0, 0);
+  }
+  return new Date(str);
+}
+
+function formatLocalYmd(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatBlockBoundaryYmd(rawDate) {
+  const d = new Date(rawDate);
+  if (Number.isNaN(d.getTime())) return '';
+  if (d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0) {
+    return d.toISOString().slice(0, 10);
+  }
+  return formatLocalYmd(d);
+}
+
 function extractReservationTimeSlots(reservation) {
   let datesList = [];
   let parsedTimes = {};
@@ -3426,7 +3722,7 @@ function extractReservationTimeSlots(reservation) {
           : reservation.dates;
       if (Array.isArray(parsed) && parsed.length > 0) {
         datesList = parsed
-          .map((d) => new Date(d))
+          .map((d) => parseDateLocalSafe(d))
           .filter((d) => !Number.isNaN(d.getTime()));
       }
     }
@@ -3464,7 +3760,8 @@ function extractReservationTimeSlots(reservation) {
   const slots = [];
   for (const date of datesList) {
     const dateKey = date.toDateString();
-    const dt = parsedTimes[dateKey];
+    const ymdKey = formatLocalYmd(date);
+    const dt = parsedTimes[ymdKey] || parsedTimes[dateKey];
     const startStr = (dt && dt.start) || defaultStart;
     const endStr = (dt && dt.end) || defaultEnd;
     const startMinutes = parseTimeToMinutes(startStr);
@@ -3472,6 +3769,8 @@ function extractReservationTimeSlots(reservation) {
     if (startMinutes === null || endMinutes === null) continue;
 
     slots.push({
+      date,
+      ymdKey,
       dateKey,
       dateLabel: date.toLocaleDateString('en-US', {
         month: 'short',
@@ -3486,6 +3785,104 @@ function extractReservationTimeSlots(reservation) {
   }
 
   return slots;
+}
+
+function validateBookingSchedule({
+  dates,
+  dateTimes,
+  timeStart,
+  timeEnd,
+  isVipException = false,
+  rawSpecialConsideration = '',
+  enforceLeadTime = true,
+}) {
+  const startObj = new Date(timeStart);
+  const endObj = new Date(timeEnd);
+  if (Number.isNaN(startObj.getTime()) || Number.isNaN(endObj.getTime())) {
+    return { ok: false, error: 'Invalid event start or end time.' };
+  }
+  if (endObj.getTime() <= startObj.getTime()) {
+    return { ok: false, error: 'Event end time must be after start time.' };
+  }
+
+  const slots = extractReservationTimeSlots({ dates, dateTimes, timeStart, timeEnd });
+  if (slots.length === 0) {
+    return { ok: false, error: 'At least one valid event date and time range is required.' };
+  }
+
+  const todayOnly = new Date();
+  todayOnly.setHours(0, 0, 0, 0);
+  const minLeadDate = new Date(todayOnly);
+  minLeadDate.setDate(minLeadDate.getDate() + 5);
+  const hasVipJustification = Boolean(isVipException && String(rawSpecialConsideration || '').trim().length > 0);
+
+  for (const slot of slots) {
+    if (slot.endMinutes <= slot.startMinutes) {
+      return {
+        ok: false,
+        error: `End time must be after start time for ${slot.dateLabel}.`,
+      };
+    }
+
+    const slotEndTs = new Date(
+      slot.date.getFullYear(),
+      slot.date.getMonth(),
+      slot.date.getDate(),
+      Math.floor(slot.endMinutes / 60),
+      slot.endMinutes % 60,
+      0,
+      0
+    ).getTime();
+    if (slotEndTs <= Date.now()) {
+      return {
+        ok: false,
+        error: `Cannot submit a reservation request for an event date that has already passed (${slot.dateLabel}).`,
+      };
+    }
+
+    const slotDay = new Date(slot.date.getFullYear(), slot.date.getMonth(), slot.date.getDate(), 0, 0, 0, 0);
+    if (enforceLeadTime && slotDay < minLeadDate) {
+      if (!(hasVipJustification && slotDay >= todayOnly)) {
+        return {
+          ok: false,
+          error: 'Per General Guidelines for University Activities (Rule #2), filing must be done at least five (5) days prior to the start of the activity unless submitted under a documented VIP / Higher Authority immediate-event exception.',
+        };
+      }
+    }
+  }
+
+  return { ok: true, slots };
+}
+
+async function findBlockedDateConflict(prismaClient, facilityId, facilityName, candidate) {
+  const slots = extractReservationTimeSlots(candidate);
+  if (slots.length === 0) return null;
+
+  const blocks = await prismaClient.blockedDate.findMany({
+    include: { facility: true },
+  });
+  for (const block of blocks) {
+    const matchesFacility =
+      (facilityId && block.facilityId === facilityId) ||
+      isSameOrOverlappingVenue(facilityName, block.facility?.name);
+    if (!matchesFacility) continue;
+
+    const startYmd = formatBlockBoundaryYmd(block.dateStart);
+    const endYmd = formatBlockBoundaryYmd(block.dateEnd);
+    if (!startYmd || !endYmd) continue;
+
+    for (const slot of slots) {
+      if (slot.ymdKey >= startYmd && slot.ymdKey <= endYmd) {
+        return {
+          block,
+          slot,
+          facilityName: block.facility?.name || facilityName,
+          reason: block.reason || 'Facility blocked by administration',
+        };
+      }
+    }
+  }
+  return null;
 }
 
 function findBookingConflict(candidate, existingReservations, statusesToCheck = ['approved', 'confirmed'], turnaroundBufferMinutes = 60) {
@@ -3550,6 +3947,12 @@ async function findApproversByStage(stage, requesterDept = '', reservation = nul
   const roleType = (stage.roleType || '').toLowerCase();
 
   if (roleType === 'organization-adviser' || name.includes('organization adviser')) {
+    if (reservation?.endorsedAdviserEmail) {
+      const endorsedTarget = await prisma.user.findUnique({
+        where: { email: String(reservation.endorsedAdviserEmail).toLowerCase() },
+      });
+      if (endorsedTarget) return [endorsedTarget];
+    }
     const advisers = await prisma.user.findMany({
       where: { role: 'faculty', subtype: { in: ['advisor', 'sac'] } },
     });
@@ -3576,7 +3979,7 @@ async function findApproversByStage(stage, requesterDept = '', reservation = nul
     return prisma.user.findMany({
       where: {
         OR: [
-          { role: 'staff', subtype: 'ict_head' },
+          { role: 'staff', subtype: { in: ['ict_head', 'ict_tech_head', 'ict_supervisor'] } },
           { department: { contains: 'Information and Communications Technology' } },
           { department: { contains: 'ICT' } },
         ],

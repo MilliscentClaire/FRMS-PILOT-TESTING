@@ -920,8 +920,8 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
                     </p>
                   )}
 
-                  {/* GBMO decision panel — only for deadline_missed */}
-                  {isGBMO && request.adviserStatus === "deadline_missed" && (
+                  {/* GBMO decision panel — when adviser declined or deadline missed */}
+                  {isGBMO && (request.adviserStatus === "deadline_missed" || request.adviserStatus === "declined") && (
                     <div className="mt-3 p-3 bg-white border border-red-200 rounded-md space-y-2">
                       <p className="text-xs text-gray-700 font-medium">
                         {" "}

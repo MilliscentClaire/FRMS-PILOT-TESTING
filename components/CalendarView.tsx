@@ -118,10 +118,18 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
     if (booking?.status && !["pending", "confirmed"].includes(booking.status)) return false;
     if (stage.status !== "pending") return false;
     if (currentUser.role === "faculty") {
+      const userEmailLower = (currentUser.email || "").toLowerCase();
+      if (
+        stage.roleType === "organization-adviser" &&
+        booking?.endorsedAdviserEmail &&
+        booking.endorsedAdviserEmail.toLowerCase() === userEmailLower
+      ) {
+        return true;
+      }
       if (currentUser.subtype === "sac" && stage.roleType === "organization-adviser") {
         return Boolean(
           booking?.adviserEmail &&
-            booking.adviserEmail.toLowerCase() === (currentUser.email || "").toLowerCase(),
+            booking.adviserEmail.toLowerCase() === userEmailLower,
         );
       }
       if ((currentUser.department || "").toUpperCase().includes("NSTP")) {
@@ -129,8 +137,11 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
       }
       if (currentUser.subtype === "advisor") {
         if (stage.roleType !== "organization-adviser") return false;
-        if (booking?.adviserEmail) {
-          return booking.adviserEmail.toLowerCase() === (currentUser.email || "").toLowerCase();
+        if (booking?.adviserEmail || booking?.endorsedAdviserEmail) {
+          return (
+            (booking.adviserEmail || "").toLowerCase() === userEmailLower ||
+            (booking.endorsedAdviserEmail || "").toLowerCase() === userEmailLower
+          );
         }
         let adviserOrgs: string[] = [];
         try {
@@ -158,6 +169,8 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
         sports_development_office: ["sports-development-office"],
         mechanical_engineer: ["mechanical-engineer"],
         ict_head: ["ict-director", "resource-ict"],
+        ict_tech_head: ["ict-director", "resource-ict"],
+        ict_supervisor: ["ict-director", "resource-ict"],
         accountant: ["accountant", "accountant-revalidation"],
         accounting_staff: ["accountant", "accountant-revalidation"],
       };
