@@ -946,10 +946,24 @@ app.get('/api/bookings', async (req, res) => {
       orderBy: { createdAt: 'desc' },
     });
 
-    const amenityNotes = await prisma.reservationNote.findMany({
-      where: { kind: 'venue-amenities' },
-      orderBy: { createdAt: 'desc' },
-    });
+    const [amenityNotes, jointNotes, letterNotes, formVariantNotes] = await Promise.all([
+      prisma.reservationNote.findMany({
+        where: { kind: 'venue-amenities' },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.reservationNote.findMany({
+        where: { kind: 'joint-sponsorship' },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.reservationNote.findMany({
+        where: { kind: 'supporting-letter' },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.reservationNote.findMany({
+        where: { kind: 'form-variant' },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
     const amenitiesByResId = new Map();
     for (const note of amenityNotes) {
       if (amenitiesByResId.has(note.reservationId)) continue;
@@ -962,12 +976,65 @@ app.get('/api/bookings', async (req, res) => {
         // Ignore malformed legacy entries
       }
     }
+    const jointByResId = new Map();
+    for (const note of jointNotes) {
+      if (jointByResId.has(note.reservationId)) continue;
+      try {
+        const parsed = JSON.parse(note.message);
+        if (parsed && parsed.isJointSponsored) {
+          jointByResId.set(note.reservationId, parsed);
+        }
+      } catch {
+        // Ignore malformed entries
+      }
+    }
+    const letterByResId = new Map();
+    for (const note of letterNotes) {
+      if (letterByResId.has(note.reservationId)) continue;
+      try {
+        const parsed = JSON.parse(note.message);
+        if (parsed && typeof parsed === 'object') {
+          letterByResId.set(note.reservationId, parsed);
+          continue;
+        }
+      } catch {
+        // Legacy plain-text supporting letter note
+      }
+      if (note.message) {
+        letterByResId.set(note.reservationId, {
+          reference: String(note.message).replace(/^Supporting Event Letter \/ Proposal:\s*/i, '').trim(),
+          fileName: null,
+          fileUrl: null,
+          uploadedAt: note.createdAt,
+          uploadedBy: note.authorName,
+        });
+      }
+    }
+
+    const formVariantByResId = new Map();
+    for (const note of formVariantNotes) {
+      if (formVariantByResId.has(note.reservationId)) continue;
+      try {
+        const parsed = JSON.parse(note.message);
+        if (parsed && parsed.formVariant) {
+          formVariantByResId.set(note.reservationId, parsed);
+        }
+      } catch {
+        // Ignore malformed entries
+      }
+    }
 
     res.json(
-      reservations.map((r) => ({
-        ...r,
-        requestedAmenities: amenitiesByResId.get(r.id) || [],
-      }))
+      reservations.map((r) => {
+        const fv = formVariantByResId.get(r.id);
+        return {
+          ...r,
+          requestedAmenities: amenitiesByResId.get(r.id) || [],
+          jointSponsorship: jointByResId.get(r.id) || null,
+          supportingLetter: letterByResId.get(r.id) || null,
+          ...(fv ? { formVariant: fv.formVariant, docControlNo: fv.docControlNo || null } : {}),
+        };
+      })
     );
   } catch (error) {
     console.error('GET /api/bookings error:', error);
@@ -1246,6 +1313,14 @@ app.post('/api/bookings', async (req, res) => {
       },
     });
 
+    const isJointSponsored = Boolean(req.body.isJointSponsored);
+    const outsidePartnerName = String(req.body.outsidePartnerName || '').trim();
+    if (isJointSponsored && !outsidePartnerName) {
+      return res.status(400).json({
+        error: 'Outside co-sponsoring group / partner name is required for jointly sponsored activities (GBMO Guideline #8).',
+      });
+    }
+
     const requestedVenueAmenities = Array.isArray(req.body.requestedVenueAmenities)
       ? Array.from(
           new Set(
@@ -1268,6 +1343,44 @@ app.post('/api/bookings', async (req, res) => {
       });
     }
 
+    if (req.body.formVariant) {
+      await prisma.reservationNote.create({
+        data: {
+          reservationId: reservation.id,
+          kind: 'form-variant',
+          authorEmail: user.email,
+          authorName: user.name,
+          authorRole: user.role,
+          message: JSON.stringify({
+            formVariant: String(req.body.formVariant),
+            docControlNo: req.body.docControlNo ? String(req.body.docControlNo) : null,
+          }),
+        },
+      });
+    }
+
+    let jointSponsorshipPayload = null;
+    if (isJointSponsored) {
+      jointSponsorshipPayload = {
+        isJointSponsored: true,
+        partnerName: outsidePartnerName,
+        contractFileName: null,
+        contractUrl: null,
+        uploadedAt: null,
+        uploadedBy: null,
+      };
+      await prisma.reservationNote.create({
+        data: {
+          reservationId: reservation.id,
+          kind: 'joint-sponsorship',
+          authorEmail: user.email,
+          authorName: user.name,
+          authorRole: user.role,
+          message: JSON.stringify(jointSponsorshipPayload),
+        },
+      });
+    }
+
     await logActivity(prisma, {
       action: isVipException ? 'VIP_EXCEPTION_BOOKING' : 'BOOKING_CREATED',
       entityType: 'Reservation',
@@ -1285,11 +1398,32 @@ app.post('/api/bookings', async (req, res) => {
       userId: user.id,
     });
 
-    // Save supporting letter / activity proposal reference if attached (Interview 12 policy)
-    if (req.body.supportingLetterName || req.body.supportingLetterUrl) {
+    // Save supporting letter / activity proposal file & reference if attached (Interview 12 policy)
+    if (req.body.supportingLetterName || req.body.supportingLetterUrl || req.body.supportingLetterFileName || req.body.supportingLetterDataUrl) {
       try {
-        const refLabel = String(req.body.supportingLetterName || 'Supporting Event Letter').trim();
-        const refUrl = req.body.supportingLetterUrl ? ` (${String(req.body.supportingLetterUrl).slice(0, 120)})` : '';
+        const refLabel = String(req.body.supportingLetterName || '').trim();
+        const rawFileName = String(req.body.supportingLetterFileName || '').trim();
+        let savedLetterUrl = req.body.supportingLetterUrl ? String(req.body.supportingLetterUrl).trim() : null;
+        if (typeof req.body.supportingLetterDataUrl === 'string' && req.body.supportingLetterDataUrl.startsWith('data:')) {
+          const m = req.body.supportingLetterDataUrl.match(/^data:([^;]+);base64,(.+)$/);
+          if (m) {
+            const safeBase = (rawFileName || refLabel || 'supporting_letter.pdf')
+              .replace(/[^a-zA-Z0-9._-]/g, '_')
+              .slice(0, 80);
+            const filename = `${Date.now()}_${safeBase}`;
+            const uploadDir = path.join(__dirname, '..', 'public', 'uploads', 'letters');
+            await mkdir(uploadDir, { recursive: true });
+            await writeFile(path.join(uploadDir, filename), Buffer.from(m[2], 'base64'));
+            savedLetterUrl = `/uploads/letters/${filename}`;
+          }
+        }
+        const letterMeta = {
+          reference: refLabel || rawFileName || 'Supporting Event Letter',
+          fileName: rawFileName || null,
+          fileUrl: savedLetterUrl,
+          uploadedAt: new Date().toISOString(),
+          uploadedBy: user.name || user.email,
+        };
         await prisma.reservationNote.create({
           data: {
             reservationId: reservation.id,
@@ -1297,7 +1431,7 @@ app.post('/api/bookings', async (req, res) => {
             authorEmail: user.email,
             authorName: user.name,
             authorRole: user.subtype || user.role,
-            message: `Attached supporting document: ${refLabel}${refUrl ? ' [Uploaded]' : ''}`,
+            message: JSON.stringify(letterMeta),
           },
         });
       } catch (noteErr) {
@@ -1443,11 +1577,121 @@ app.post('/api/bookings', async (req, res) => {
 
     res.status(201).json({
       ...reservation,
+      ...(jointSponsorshipPayload ? { jointSponsorship: jointSponsorshipPayload } : {}),
       ...(preemptedEvents.length > 0 ? { preemptedEvents } : {}),
     });
   } catch (error) {
     console.error('POST /api/bookings error:', error);
     res.status(500).json({ error: 'Failed to create booking', details: String(error) });
+  }
+});
+
+// POST /api/joint-contract - Upload/attach a signed Facility Usage Contract (GBMO Guideline #8)
+app.post('/api/joint-contract', async (req, res) => {
+  try {
+    const { reservationId, userEmail, contractFileName, contractDataUrl } = req.body || {};
+    if (!reservationId || !userEmail || !contractFileName) {
+      return res.status(400).json({ error: 'reservationId, userEmail, and contractFileName are required' });
+    }
+    const actor = await prisma.user.findUnique({ where: { email: userEmail } });
+    if (!actor) return res.status(404).json({ error: 'User not found' });
+
+    const reservation = await prisma.reservation.findUnique({
+      where: { id: String(reservationId) },
+      include: { facility: true, user: true },
+    });
+    if (!reservation) return res.status(404).json({ error: 'Reservation not found' });
+
+    const isOwner = reservation.userId === actor.id;
+    const isAdminOrAccountant =
+      actor.role === 'admin' ||
+      (actor.role === 'staff' && ['accountant', 'accounting_staff'].includes(String(actor.subtype || '').toLowerCase()));
+    if (!isOwner && !isAdminOrAccountant) {
+      return res.status(403).json({ error: 'Not authorized to upload a contract for this reservation' });
+    }
+
+    const latestNote = await prisma.reservationNote.findFirst({
+      where: { reservationId: reservation.id, kind: 'joint-sponsorship' },
+      orderBy: { createdAt: 'desc' },
+    });
+    let currentMeta = { isJointSponsored: true, partnerName: 'Outside Co-Sponsor' };
+    if (latestNote) {
+      try {
+        currentMeta = { ...currentMeta, ...JSON.parse(latestNote.message) };
+      } catch {
+        // fallback
+      }
+    }
+
+    let savedUrl = null;
+    if (typeof contractDataUrl === 'string' && contractDataUrl.startsWith('data:')) {
+      const m = contractDataUrl.match(/^data:([^;]+);base64,(.+)$/);
+      if (m) {
+        const safeBase = String(contractFileName).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+        const filename = `${Date.now()}_${safeBase}`;
+        const uploadDir = path.join(__dirname, '..', 'public', 'uploads', 'contracts');
+        await mkdir(uploadDir, { recursive: true });
+        await writeFile(path.join(uploadDir, filename), Buffer.from(m[2], 'base64'));
+        savedUrl = `/uploads/contracts/${filename}`;
+      }
+    }
+
+    const updatedMeta = {
+      ...currentMeta,
+      isJointSponsored: true,
+      contractFileName: String(contractFileName).trim(),
+      contractUrl: savedUrl || currentMeta.contractUrl || null,
+      uploadedAt: new Date().toISOString(),
+      uploadedBy: actor.name || actor.email,
+    };
+
+    await prisma.reservationNote.create({
+      data: {
+        reservationId: reservation.id,
+        kind: 'joint-sponsorship',
+        authorEmail: actor.email,
+        authorName: actor.name,
+        authorRole: actor.subtype || actor.role,
+        message: JSON.stringify(updatedMeta),
+      },
+    });
+
+    // Notify Accountant / CFO and GBMO that the signed contract is attached
+    const reviewers = await prisma.user.findMany({
+      where: {
+        status: 'active',
+        OR: [
+          { role: 'admin', subtype: 'gbmo' },
+          { role: 'staff', subtype: { in: ['accountant', 'accounting_staff'] } },
+        ],
+      },
+    });
+    for (const reviewer of reviewers) {
+      if (reviewer.id === actor.id) continue;
+      await prisma.notification.create({
+        data: {
+          type: 'pending',
+          title: 'Signed Joint-Sponsorship Contract Uploaded',
+          message: `${actor.name} uploaded the signed Facility Usage Contract (${updatedMeta.contractFileName}) for "${reservation.purpose}" (Co-sponsor: ${updatedMeta.partnerName}) at ${reservation.facility?.name || 'the venue'}.`,
+          userId: reviewer.id,
+          reservationId: reservation.id,
+        },
+      });
+    }
+
+    await logActivity(prisma, {
+      action: 'JOINT_CONTRACT_UPLOADED',
+      entityType: 'Reservation',
+      entityId: reservation.id,
+      newValue: updatedMeta,
+      performedBy: actor.email,
+      userId: actor.id,
+    });
+
+    res.json({ jointSponsorship: updatedMeta });
+  } catch (error) {
+    console.error('POST /api/joint-contract error:', error);
+    res.status(500).json({ error: 'Failed to upload signed contract' });
   }
 });
 

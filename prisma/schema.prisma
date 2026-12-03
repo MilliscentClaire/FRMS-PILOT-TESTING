@@ -60,7 +60,7 @@ model Facility {
   amenities   String?       @db.Text
   bundledResources String?  @db.Text
   rentalFee   Float         @default(0)
-  imageUrl    String?
+  imageUrl    String?       @db.Text
   socialMediaUrl String?
   createdAt   DateTime      @default(now())
 

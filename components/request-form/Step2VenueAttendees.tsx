@@ -10,6 +10,7 @@ import { Plus, Trash2, AlertTriangle, ChevronDown, Check, Search, Sparkles, Cale
 import { venueCategories, VENUE_MAX_PAX, CLASSROOM_BUILDINGS, CLASSROOM_ROOMS } from './constants';
 import { formatConflictMessage, type ConflictDetail } from '../../lib/conflictUtils';
 import { parseFacilityAmenities } from '../../lib/amenityUtils';
+import { FacilityImageGallery } from '../FacilityImageGallery';
 
 interface ClassroomEntry { id: string; building: string; room: string; }
 
@@ -435,13 +436,12 @@ export function Step2VenueAttendees({
           {selectedVenue && facilities.find(f => f.name === selectedVenue) && (
             <div className="mt-4 border rounded-lg overflow-hidden bg-white shadow-sm flex flex-col sm:flex-row">
               {facilities.find(f => f.name === selectedVenue)?.imageUrl && (
-                <div className="sm:w-1/3 bg-gray-100">
-                  <img 
-                    src={facilities.find(f => f.name === selectedVenue)?.imageUrl} 
-                    alt={selectedVenue}
-                    className="w-full h-full object-cover min-h-[120px]"
-                  />
-                </div>
+                <FacilityImageGallery
+                  imageUrl={facilities.find(f => f.name === selectedVenue)?.imageUrl}
+                  alt={selectedVenue}
+                  className="sm:w-1/3 bg-gray-100"
+                  imgClassName="w-full h-full object-cover min-h-[120px]"
+                />
               )}
               <div className="p-4 sm:w-2/3">
                 <h4 className="font-semibold text-gray-900 mb-1">{selectedVenue}</h4>

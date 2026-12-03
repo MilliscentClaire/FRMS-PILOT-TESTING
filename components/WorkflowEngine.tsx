@@ -36,6 +36,7 @@ export interface RequestData {
   suspendClasses?: boolean;
   isGuest?: boolean;
   isFundraising?: boolean; // student-sponsored fundraising triggers CFO payment stage
+  isJointSponsored?: boolean; // GBMO Rule #8: jointly sponsored with outside group -> CFO billing + contract track
   formVariant?: "internal-academic" | "internal-non-academic" | "external";
 }
 
@@ -67,9 +68,62 @@ export class WorkflowEngine {
         ? this.generateStudentFundraisingChain(requestData.facility, requestData.formVariant)
         : this.generateInternalApprovalChain(requestData.facility, requestData.formVariant);
     // University-wide organizations (under OSA, not tied to a college) skip the college Dean stage
-    const chain = sponsorRouting.shouldSkipDeanStage
+    let chain = sponsorRouting.shouldSkipDeanStage
       ? rawChain.filter((stage) => stage.roleType !== "initial-faculty")
       : rawChain;
+    // GBMO Rule #8: Activities sponsored jointly with outside groups require a contract with
+    // facilities, date, time, and official rental amount -> add parallel Accounting & Contract track before VPAA.
+    if (requestData.isJointSponsored) {
+      const hasAccountingTrack = chain.some((s) => s.roleType === "accountant-revalidation");
+      if (!hasAccountingTrack) {
+        const withoutOldAccountant = chain.filter((s) => s.roleType !== "accountant");
+        const vpIdx = withoutOldAccountant.findIndex((s) => s.roleType === "vp-admin");
+        const accountingContractStages: ApprovalStageDefinition[] = [
+          {
+            roleType: "accountant",
+            stageName: "Chief Financial Officer - Issue Rental Billing (Joint-Sponsorship Contract)",
+            approver: {
+              id: "accountant",
+              name: "Sheryl M. Bascuña",
+              role: "Chief Financial Officer",
+              email: "accountant@unc.edu.ph",
+            },
+            priority: 1,
+          },
+          {
+            roleType: "client-receipt-submission",
+            stageName: "Signed Contract & Proof of Payment (OR) Submission",
+            approver: {
+              id: "client",
+              name: "Requester",
+              role: "Requester",
+              email: "requester@unc.edu.ph",
+            },
+            priority: 2,
+          },
+          {
+            roleType: "accountant-revalidation",
+            stageName: "Chief Financial Officer - Verify Signed Contract & Official Receipt",
+            approver: {
+              id: "accountant",
+              name: "Sheryl M. Bascuña",
+              role: "Chief Financial Officer",
+              email: "accountant@unc.edu.ph",
+            },
+            priority: 3,
+          },
+        ];
+        if (vpIdx >= 0) {
+          chain = [
+            ...withoutOldAccountant.slice(0, vpIdx),
+            ...accountingContractStages,
+            ...withoutOldAccountant.slice(vpIdx),
+          ];
+        } else {
+          chain = [...withoutOldAccountant, ...accountingContractStages];
+        }
+      }
+    }
     // Students (organization requests) must be endorsed by their Organization Adviser first.
     return isStudent ? [this.organizationAdviserStage(), ...chain] : chain;
   }

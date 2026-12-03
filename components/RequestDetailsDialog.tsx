@@ -1,4 +1,6 @@
 import React from "react";
+import { JointContractBanner } from "./JointContractBanner";
+import { getFormClassificationBadgeMeta } from "../lib/formTypeRules";
 import {
   Dialog,
   DialogContent,
@@ -328,9 +330,19 @@ export function RequestDetailsDialog({
         </DialogHeader>
 
         <div className="flex-1 overflow-y-auto p-6 pt-2">
-          <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
             <span className="text-sm font-medium text-gray-700">Status</span>
-            {getStatusBadge(request.status)}
+            <div className="flex items-center gap-2 flex-wrap">
+              {(() => {
+                const formBadge = getFormClassificationBadgeMeta(request);
+                return (
+                  <Badge variant="outline" className={`text-xs font-medium ${formBadge.badgeClass}`}>
+                    {formBadge.shortLabel}
+                  </Badge>
+                );
+              })()}
+              {getStatusBadge(request.status)}
+            </div>
           </div>
 
           {request.workflowStages && request.workflowStages.length > 0 && (
@@ -348,6 +360,10 @@ export function RequestDetailsDialog({
           {/* ① Activity Details */}
           <SectionTitle num={1} title="Activity Details" />
           <div className="bg-gray-50 rounded-lg p-4">
+            <InfoRow
+              label="Form Classification"
+              value={getFormClassificationBadgeMeta(request).shortLabel}
+            />
             <InfoRow label="Event Type" value={activityTypeLabel} />
             <InfoRow label="Event Name" value={request.purpose} />
             <InfoRow label="Date(s)" value={dateDisplay} />
@@ -476,6 +492,8 @@ export function RequestDetailsDialog({
               </div>
             )}
           </div>
+
+          <JointContractBanner reservation={request} />
 
           {/* ③ Resources & Equipment */}
           <SectionTitle num={3} title="Resources & Equipment" />

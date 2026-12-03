@@ -4,6 +4,7 @@ import { fetchWithAuth } from "../lib/apiClient";
 import { estimateExternalCost, EXTERNAL_RATE_DISCLAIMER } from "../lib/paymentBillingUtils";
 import { formatAmenitiesSummary, parseFacilityAmenities } from "../lib/amenityUtils";
 import { PageHeader } from "./PageHeader";
+import { FacilityImageGallery } from "./FacilityImageGallery";
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
 import { Badge } from "./ui/badge";
@@ -250,9 +251,12 @@ export function ExternalServicesCatalog({ currentUser }: { currentUser: User }) 
                 <Card key={f.id} className="overflow-hidden border-gray-200 flex flex-col justify-between">
                   <div>
                     {f.imageUrl && (
-                      <div className="h-36 bg-gray-100 overflow-hidden">
-                        <img src={f.imageUrl} alt={f.name} className="w-full h-full object-cover" />
-                      </div>
+                      <FacilityImageGallery
+                        imageUrl={f.imageUrl}
+                        alt={f.name}
+                        className="h-36 bg-gray-100 overflow-hidden"
+                        imgClassName="w-full h-full object-cover"
+                      />
                     )}
                     <CardHeader className="pb-2">
                       <div className="flex items-start justify-between gap-2">

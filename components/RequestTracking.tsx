@@ -1,5 +1,7 @@
 import { fetchWithAuth } from "../lib/apiClient";
 import { PageHeader } from "./PageHeader";
+import { JointContractBanner } from "./JointContractBanner";
+import { getFormClassificationBadgeMeta } from "../lib/formTypeRules";
 import { useState, useEffect } from "react";
 import {
   Card,
@@ -477,6 +479,14 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
             <CardTitle className="flex items-center gap-2 flex-wrap">
               <span>{request.facility}</span>
               {getStatusBadge(request.status)}
+              {(() => {
+                const formBadge = getFormClassificationBadgeMeta(request);
+                return (
+                  <Badge variant="outline" className={`text-xs font-medium ${formBadge.badgeClass}`}>
+                    {formBadge.shortLabel}
+                  </Badge>
+                );
+              })()}
               {getReconsiderationBadge((request as any).reconsiderationStatus)}
             </CardTitle>
             <CardDescription className="mt-1">
@@ -742,6 +752,13 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
             </p>
           </div>
         )}
+
+        {/* Joint-Sponsorship Contract (GBMO Guideline #8) */}
+        <JointContractBanner
+          reservation={request}
+          currentUserEmail={currentUser?.email}
+          allowUpload={request.status !== "cancelled" && request.status !== "expired"}
+        />
 
         {/* Heads-Up Notes & Advisories */}
         <ReservationAdvisories

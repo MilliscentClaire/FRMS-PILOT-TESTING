@@ -55,6 +55,8 @@ interface Step5Props {
   agreedToGuidelines?: boolean;
   setAgreedToGuidelines?: (val: boolean) => void;
   formVariant?: FacilityFormVariant;
+  isJointSponsored?: boolean;
+  outsidePartnerName?: string;
 }
 
 export function Step5ReviewSubmit({
@@ -87,6 +89,8 @@ export function Step5ReviewSubmit({
   agreedToGuidelines,
   setAgreedToGuidelines,
   formVariant,
+  isJointSponsored = false,
+  outsidePartnerName = "",
 }: Step5Props) {
   const effectiveFormVariant: FacilityFormVariant =
     formVariant ?? (isGuestUser ? "external" : "internal-academic");
@@ -109,6 +113,10 @@ export function Step5ReviewSubmit({
         </h4>
         <div className="ml-8 p-4 bg-gray-50 rounded-lg space-y-2 text-sm">
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-2">
+            <span className="text-gray-600">Form Classification:</span>
+            <span className="font-medium">
+              {activeFormMeta.title} ({activeFormMeta.docControlNo})
+            </span>
             {!isGuestUser && (
               <>
                 <span className="text-gray-600">Activity Type:</span>
@@ -166,6 +174,25 @@ export function Step5ReviewSubmit({
           )}
         </div>
       </div>
+
+      {!isGuestUser && isJointSponsored && (
+        <div className="space-y-3">
+          <h4 className="font-medium flex items-center gap-2">
+            <DollarSign className="w-6 h-6 rounded-full bg-indigo-600 text-white p-1" />
+            Joint Sponsorship &amp; Contract Requirement (Rule #8)
+          </h4>
+          <div className="ml-8 p-4 bg-indigo-50 border border-indigo-200 rounded-lg space-y-2 text-sm text-indigo-900">
+            <p>
+              <span className="text-indigo-700">Outside Co-Sponsor:</span>{" "}
+              <span className="font-semibold">{outsidePartnerName || "Specified outside group"}</span>
+            </p>
+            <p className="text-xs text-indigo-800">
+              The Chief Financial Officer / Accountant will issue the official rental billing in parallel with operational approvals.
+              Once billed, print the Facility Usage Contract from <strong>My Requests</strong>, have it signed, and upload the signed contract and proof of payment before VPAA final approval.
+            </p>
+          </div>
+        </div>
+      )}
 
       {isGuestUser && (
         <div className="space-y-3">
@@ -410,28 +437,6 @@ export function Step5ReviewSubmit({
           )}
         </div>
       </div>
-
-      {setSpecialConsideration && (
-        <div className="p-4 rounded-lg border border-rose-200 bg-rose-50/50 text-xs space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-semibold text-[#C41E3A]">
-              Official Routing Sheet: {activeFormMeta.title} ({activeFormMeta.docControlNo})
-            </span>
-            <Badge className="bg-[#C41E3A] text-white font-mono text-[10px]">
-              {activeFormMeta.docControlNo}
-            </Badge>
-          </div>
-          <p className="text-gray-700">
-            <strong>Recommending Approval:</strong> {activeFormMeta.recommendingApprovers.join(" · ")}
-          </p>
-          <p className="text-gray-700">
-            <strong>Final Signatory:</strong> {activeFormMeta.finalApprovers.join(" & ")}
-          </p>
-          <p className="text-gray-600">
-            <strong>Approved Copy Distribution:</strong> {activeFormMeta.distributionCopies.join(", ")}
-          </p>
-        </div>
-      )}
 
       {setSpecialConsideration && (
         <div className="space-y-2 pt-2">

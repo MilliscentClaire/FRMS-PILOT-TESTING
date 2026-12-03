@@ -1,6 +1,12 @@
 import { fetchWithAuth } from "../lib/apiClient";
 import { PageHeader } from "./PageHeader";
+import { JointContractBanner } from "./JointContractBanner";
 import { isSameDepartment, getRequesterDepartment } from "../lib/departmentUtils";
+import {
+  getFormClassificationBadgeMeta,
+  resolveReservationFormVariant,
+  type FacilityFormVariant,
+} from "../lib/formTypeRules";
 import { useState, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -364,9 +370,17 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
     return stage && stage.status === "pending";
   };
 
-  const scopedRequests = focusedReservationId
-    ? requests.filter((r) => r.id === focusedReservationId)
-    : requests;
+  const [formTypeFilter, setFormTypeFilter] = useState<"all" | FacilityFormVariant>("all");
+
+  const scopedRequests = (
+    focusedReservationId
+      ? requests.filter((r) => r.id === focusedReservationId)
+      : requests
+  ).filter(
+    (r) =>
+      formTypeFilter === "all" ||
+      resolveReservationFormVariant(r) === formTypeFilter,
+  );
   const myPendingRequests = scopedRequests.filter(
     (r) => r.status === "pending" && isMyTurn(r),
   );
@@ -552,6 +566,14 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
               <CardTitle className="flex items-center gap-2 flex-wrap">
                 <span>{request.user?.name || "Unknown User"}</span>
                 {getOverallStatusBadge(request.status)}
+                {(() => {
+                  const formBadge = getFormClassificationBadgeMeta(request);
+                  return (
+                    <Badge variant="outline" className={`text-xs font-medium ${formBadge.badgeClass}`}>
+                      {formBadge.shortLabel}
+                    </Badge>
+                  );
+                })()}
                 {isMyTurnRightNow && (
                   <Badge className="bg-green-100 text-green-800 border-green-300">
                     Your Turn
@@ -746,6 +768,8 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
               <p>{request.specialConsideration}</p>
             </div>
           )}
+
+          <JointContractBanner reservation={request} />
 
           {Array.isArray(request.requestedAmenities) && request.requestedAmenities.length > 0 && (
             <div>
@@ -991,6 +1015,36 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
             </div>
           </CardContent>
         </Card>
+      </div>
+
+      {/* Form Classification Filter */}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 mr-1">
+          Form Type:
+        </span>
+        {(
+          [
+            { value: "all", label: "All Forms" },
+            { value: "internal-academic", label: "Academic (GB-24)" },
+            { value: "internal-non-academic", label: "Non-Academic (GB-25)" },
+            { value: "external", label: "External (GB-26)" },
+          ] as const
+        ).map((opt) => (
+          <Button
+            key={opt.value}
+            type="button"
+            size="sm"
+            variant={formTypeFilter === opt.value ? "default" : "outline"}
+            onClick={() => setFormTypeFilter(opt.value)}
+            className={
+              formTypeFilter === opt.value
+                ? "h-8 text-xs bg-[#C41E3A] hover:bg-[#A01830] text-white"
+                : "h-8 text-xs"
+            }
+          >
+            {opt.label}
+          </Button>
+        ))}
       </div>
 
       {/* Requests Tabs */}

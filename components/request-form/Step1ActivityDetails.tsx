@@ -94,6 +94,10 @@ interface Step1Props {
   setAdviserEmail?: (val: string) => void;
   isFundraising?: boolean;
   setIsFundraising?: (val: boolean) => void;
+  isJointSponsored?: boolean;
+  setIsJointSponsored?: (val: boolean) => void;
+  outsidePartnerName?: string;
+  setOutsidePartnerName?: (val: string) => void;
   isVipException?: boolean;
   setIsVipException?: (val: boolean) => void;
   vipAuthority?: string;
@@ -102,6 +106,10 @@ interface Step1Props {
   setSpecialConsideration?: (val: string) => void;
   supportingLetterName?: string;
   setSupportingLetterName?: (val: string) => void;
+  supportingLetterFileName?: string;
+  setSupportingLetterFileName?: (val: string) => void;
+  supportingLetterDataUrl?: string;
+  setSupportingLetterDataUrl?: (val: string) => void;
   formVariant?: FacilityFormVariant;
   setFormVariant?: (val: FacilityFormVariant) => void;
 }
@@ -160,6 +168,10 @@ export function Step1ActivityDetails({
   setAdviserEmail,
   isFundraising = false,
   setIsFundraising,
+  isJointSponsored = false,
+  setIsJointSponsored,
+  outsidePartnerName = "",
+  setOutsidePartnerName,
   isVipException = false,
   setIsVipException,
   vipAuthority = "University President",
@@ -168,6 +180,10 @@ export function Step1ActivityDetails({
   setSpecialConsideration,
   supportingLetterName = "",
   setSupportingLetterName,
+  supportingLetterFileName = "",
+  setSupportingLetterFileName,
+  supportingLetterDataUrl = "",
+  setSupportingLetterDataUrl,
   formVariant,
   setFormVariant,
 }: Step1Props) {
@@ -995,6 +1011,53 @@ export function Step1ActivityDetails({
         )}
       </div>
 
+      {!isGuestUser && setIsJointSponsored && setOutsidePartnerName && (
+        <div className="p-4 bg-gray-50/80 border border-gray-200 rounded-lg space-y-3">
+          <div className="flex items-start space-x-2.5">
+            <Checkbox
+              id="joint-sponsored"
+              checked={isJointSponsored}
+              onCheckedChange={(checked) => {
+                const next = checked === true;
+                setIsJointSponsored(next);
+                if (!next) setOutsidePartnerName("");
+              }}
+            />
+            <div className="space-y-1">
+              <Label
+                htmlFor="joint-sponsored"
+                className="text-sm font-semibold text-gray-800 cursor-pointer"
+              >
+                Jointly sponsored with an outside / external group (GBMO Guideline #8)
+              </Label>
+              <p className="text-xs text-gray-600">
+                Per General Guidelines Rule #8, activities sponsored jointly with outside groups must execute a
+                Facility Usage Contract indicating the facilities, date, time, and official rental amount.
+              </p>
+            </div>
+          </div>
+          {isJointSponsored && (
+            <div className="space-y-2 pt-2 border-t border-gray-200">
+              <Label htmlFor="outsidePartnerName" className="text-xs font-semibold text-gray-800">
+                Outside Co-Sponsoring Group / Partner Name <span className="text-red-600">*</span>
+              </Label>
+              <Input
+                id="outsidePartnerName"
+                value={outsidePartnerName}
+                onChange={(e) => setOutsidePartnerName(e.target.value)}
+                placeholder="e.g., Naga City Youth Council, ABC Foundation, External Organization"
+                className="bg-white"
+              />
+              <p className="text-[11px] text-gray-600">
+                Workflow note: The Chief Financial Officer / Accountant will be automatically included in parallel
+                to set the official rental amount. Once billed, you can print the pre-filled Facility Usage Contract
+                from <strong>My Requests</strong> and upload the signed copy with your Official Receipt before VPAA final approval.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
       <Separator />
 
       <div className="grid grid-cols-1 2xl:grid-cols-2 gap-6">
@@ -1265,26 +1328,89 @@ export function Step1ActivityDetails({
         </div>
 
         {setSupportingLetterName && (
-          <div className="space-y-2 sm:col-span-2">
-            <Label htmlFor="supportingLetterName">
-              Supporting Event Letter / Proposal Reference{" "}
-              <span className="text-xs font-normal text-gray-500">(Optional reference or filename)</span>
-            </Label>
-            <Input
-              id="supportingLetterName"
-              value={supportingLetterName}
-              onChange={(e) => setSupportingLetterName(e.target.value)}
-              placeholder={
-                isGuestUser
-                  ? "e.g., Formal Letter of Intent / Email Approval to VPAES (Intent_Letter.pdf)"
-                  : "e.g., Signed Department / Adviser / OSA Activity Proposal Letter"
-              }
-            />
-            <p className="text-xs text-gray-500">
-              {isGuestUser
-                ? "External requests should attach or reference a formal Letter of Intent / email request alongside the accomplished facility sheet."
-                : "Internal student/academic requests require an approved OSA Activity Proposal or supporting letter signed by the Dean, Org, or Adviser."}
-            </p>
+          <div className="space-y-3 sm:col-span-2 p-4 bg-gray-50/80 border border-gray-200 rounded-lg">
+            <div>
+              <Label htmlFor="supportingLetterName" className="font-semibold text-gray-800">
+                Supporting Event Letter / Activity Proposal{" "}
+                <span className="text-xs font-normal text-gray-500">(Upload document and/or enter reference)</span>
+              </Label>
+              <p className="text-xs text-gray-500 mt-0.5">
+                {isGuestUser
+                  ? "External requests should attach a formal Letter of Intent / email approval to VPAES alongside the accomplished facility sheet."
+                  : "Internal student/academic requests should attach an approved OSA Activity Proposal or supporting letter signed by the Dean, Org, or Adviser."}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {setSupportingLetterFileName && setSupportingLetterDataUrl && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="supportingLetterFile" className="text-xs font-medium text-gray-700">
+                    Upload Document (PDF, JPG, PNG — Max 8MB)
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id="supportingLetterFile"
+                      type="file"
+                      accept=".pdf,image/*"
+                      className="bg-white text-xs cursor-pointer"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        if (file.size > 8 * 1024 * 1024) {
+                          return;
+                        }
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          setSupportingLetterFileName(file.name);
+                          setSupportingLetterDataUrl(String(reader.result || ""));
+                          if (!supportingLetterName.trim()) {
+                            setSupportingLetterName(file.name);
+                          }
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                    {supportingLetterFileName && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setSupportingLetterFileName("");
+                          setSupportingLetterDataUrl("");
+                        }}
+                        className="shrink-0 h-9 px-2.5 text-xs text-red-600 border-red-200 hover:bg-red-50"
+                      >
+                        Remove
+                      </Button>
+                    )}
+                  </div>
+                  {supportingLetterFileName && (
+                    <p className="text-xs text-emerald-700 font-medium truncate">
+                      Attached: {supportingLetterFileName}
+                      {supportingLetterDataUrl ? " (Ready for approver review)" : ""}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <Label htmlFor="supportingLetterName" className="text-xs font-medium text-gray-700">
+                  Reference / Memo # / Document Title
+                </Label>
+                <Input
+                  id="supportingLetterName"
+                  value={supportingLetterName}
+                  onChange={(e) => setSupportingLetterName(e.target.value)}
+                  className="bg-white"
+                  placeholder={
+                    isGuestUser
+                      ? "e.g., Letter of Intent / Email Approval to VPAES"
+                      : "e.g., OSA Activity Proposal #2026-041 or Signed Dean Letter"
+                  }
+                />
+              </div>
+            </div>
           </div>
         )}
       </div>

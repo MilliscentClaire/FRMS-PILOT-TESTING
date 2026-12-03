@@ -4,6 +4,11 @@ import {
   serializeFacilityAmenities,
   type FacilityAmenity,
 } from '../lib/amenityUtils';
+import {
+  MAX_FACILITY_IMAGES,
+  parseFacilityImages,
+  serializeFacilityImages,
+} from '../lib/facilityImageUtils';
 import { PageHeader } from './PageHeader';
 import { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
@@ -124,42 +129,147 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
   const [formData, setFormData] = useState({ name: '', type: 'sports', capacity: 0, rentalFee: 0, facilityStatus: 'available', description: '', amenities: '', imageUrl: '', socialMediaUrl: '' });
   const [amenityItems, setAmenityItems] = useState<FacilityAmenity[]>([]);
   const [newAmenityInput, setNewAmenityInput] = useState('');
-  const [selectedImage, setSelectedImage] = useState<File | null>(null);
-  const [imagePreviewUrl, setImagePreviewUrl] = useState('');
+  const [existingImages, setExistingImages] = useState<string[]>([]);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [pendingPreviews, setPendingPreviews] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (!selectedImage) {
-      setImagePreviewUrl('');
+    if (pendingFiles.length === 0) {
+      setPendingPreviews([]);
       return;
     }
-    const previewUrl = URL.createObjectURL(selectedImage);
-    setImagePreviewUrl(previewUrl);
-    return () => URL.revokeObjectURL(previewUrl);
-  }, [selectedImage]);
+    const urls = pendingFiles.map((file) => URL.createObjectURL(file));
+    setPendingPreviews(urls);
+    return () => urls.forEach((u) => URL.revokeObjectURL(u));
+  }, [pendingFiles]);
+
+  const handleSelectImageFiles = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const incoming = Array.from(files);
+    const remainingSlots = MAX_FACILITY_IMAGES - existingImages.length - pendingFiles.length;
+    if (remainingSlots <= 0) {
+      toast.info(`Maximum of ${MAX_FACILITY_IMAGES} images per facility reached.`);
+      return;
+    }
+    const valid: File[] = [];
+    for (const file of incoming.slice(0, remainingSlots)) {
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+        toast.error(`"${file.name}" skipped: choose JPG, PNG, or WebP`);
+        continue;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        toast.error(`"${file.name}" skipped: must be 5 MB or smaller`);
+        continue;
+      }
+      valid.push(file);
+    }
+    if (incoming.length > remainingSlots) {
+      toast.info(`Only ${remainingSlots} more image(s) can be added (max ${MAX_FACILITY_IMAGES}).`);
+    }
+    if (valid.length > 0) {
+      setPendingFiles((prev) => [...prev, ...valid]);
+    }
+  };
 
   const uploadFacilityImage = async () => {
-    if (!selectedImage) return formData.imageUrl;
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(selectedImage.type)) {
-      throw new Error('Choose a JPG, PNG, or WebP image');
+    const uploadedUrls: string[] = [];
+    for (const file of pendingFiles) {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Could not read image'));
+        reader.onerror = () => reject(new Error('Could not read image'));
+        reader.readAsDataURL(file);
+      });
+      const response = await apiFetch('/api/facility-images', {
+        method: 'POST',
+        body: { dataUrl },
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Image upload failed');
+      uploadedUrls.push(result.imageUrl as string);
     }
-    if (selectedImage.size > 5 * 1024 * 1024) {
-      throw new Error('Image must be 5 MB or smaller');
-    }
+    return serializeFacilityImages([...existingImages, ...uploadedUrls]);
+  };
 
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Could not read image'));
-      reader.onerror = () => reject(new Error('Could not read image'));
-      reader.readAsDataURL(selectedImage);
-    });
-    const response = await apiFetch('/api/facility-images', {
-      method: 'POST',
-      body: { dataUrl },
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || 'Image upload failed');
-    return result.imageUrl as string;
+  const renderImagesEditor = (inputId: string, isEditMode: boolean) => {
+    const totalCount = existingImages.length + pendingFiles.length;
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor={inputId}>Facility Images</Label>
+          <span className="text-[11px] text-gray-500">
+            {totalCount} / {MAX_FACILITY_IMAGES} photos
+          </span>
+        </div>
+        <Input
+          id={inputId}
+          type="file"
+          multiple
+          accept="image/png,image/jpeg,image/webp"
+          disabled={totalCount >= MAX_FACILITY_IMAGES}
+          onChange={(e) => {
+            handleSelectImageFiles(e.target.files);
+            e.target.value = '';
+          }}
+        />
+        <p className="text-xs text-gray-500">
+          JPG, PNG, or WebP; max 5 MB each (up to {MAX_FACILITY_IMAGES} photos).
+          {isEditMode ? ' Leave empty to keep current images.' : ''}
+        </p>
+        {totalCount > 0 && (
+          <div className="grid grid-cols-3 gap-2 pt-1">
+            {existingImages.map((url, idx) => (
+              <div key={`existing-${idx}-${url}`} className="relative group rounded-md overflow-hidden border bg-gray-50 h-20">
+                <img src={url} alt={`Facility photo ${idx + 1}`} className="w-full h-full object-cover" />
+                {idx === 0 ? (
+                  <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-medium">
+                    Cover
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExistingImages((prev) => [
+                        prev[idx],
+                        ...prev.filter((_, i) => i !== idx),
+                      ])
+                    }
+                    className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/70 hover:bg-black/90 text-white text-[10px] font-medium cursor-pointer"
+                  >
+                    Set Cover
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setExistingImages((prev) => prev.filter((_, i) => i !== idx))}
+                  aria-label="Remove image"
+                  className="absolute top-1 right-1 w-5 h-5 rounded-full bg-red-600/90 hover:bg-red-700 text-white text-xs flex items-center justify-center cursor-pointer"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+            {pendingPreviews.map((url, idx) => (
+              <div key={`pending-${idx}`} className="relative group rounded-md overflow-hidden border border-blue-300 bg-blue-50 h-20">
+                <img src={url} alt={`New photo ${idx + 1}`} className="w-full h-full object-cover" />
+                <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-medium">
+                  {existingImages.length === 0 && idx === 0 ? 'Cover • New' : 'New'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
+                  aria-label="Remove pending image"
+                  className="absolute top-1 right-1 w-5 h-5 rounded-full bg-red-600/90 hover:bg-red-700 text-white text-xs flex items-center justify-center cursor-pointer"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
   };
 
   // ── Data Loading ─────────────────────────────────────────────────────
@@ -234,7 +344,8 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
         setFormData({ name: '', type: 'sports', capacity: 0, rentalFee: 0, facilityStatus: 'available', description: '', amenities: '', imageUrl: '', socialMediaUrl: '' });
         setAmenityItems([]);
         setNewAmenityInput('');
-        setSelectedImage(null);
+        setExistingImages([]);
+        setPendingFiles([]);
         await fetchFacilities();
         await fetchAnalytics();
       } else {
@@ -278,7 +389,8 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
         setSelectedFacility(null);
         setAmenityItems([]);
         setNewAmenityInput('');
-        setSelectedImage(null);
+        setExistingImages([]);
+        setPendingFiles([]);
         await fetchFacilities();
         await fetchAnalytics();
       } else {
@@ -360,7 +472,8 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
     });
     setAmenityItems(parseFacilityAmenities(facility.amenities));
     setNewAmenityInput('');
-    setSelectedImage(null);
+    setExistingImages(parseFacilityImages(facility.imageUrl));
+    setPendingFiles([]);
     setIsEditOpen(true);
   };
 
@@ -497,7 +610,8 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
             setFormData({ name: '', type: 'sports', capacity: 0, rentalFee: 0, facilityStatus: 'available', description: '', amenities: '', imageUrl: '', socialMediaUrl: '' });
             setAmenityItems([]);
             setNewAmenityInput('');
-            setSelectedImage(null);
+            setExistingImages([]);
+            setPendingFiles([]);
             setIsAddOpen(true);
           }}
           className="bg-rose-600 hover:bg-rose-700 text-white shadow-md"
@@ -1010,23 +1124,7 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
                 onChange={e => setFormData(prev => ({ ...prev, socialMediaUrl: e.target.value }))}
               />
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="add-image">Facility Image</Label>
-              <Input
-                id="add-image"
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                onChange={e => setSelectedImage(e.target.files?.[0] || null)}
-              />
-              <p className="text-xs text-gray-500">JPG, PNG, or WebP; max 5 MB.</p>
-              {(imagePreviewUrl || formData.imageUrl) && (
-                <img
-                  src={imagePreviewUrl || formData.imageUrl}
-                  alt="Facility preview"
-                  className="mt-2 h-32 w-full rounded-md border object-cover"
-                />
-              )}
-            </div>
+            {renderImagesEditor('add-image', false)}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsAddOpen(false)} disabled={saving}>Cancel</Button>
@@ -1123,23 +1221,7 @@ export function FacilityManagement({ currentUser }: FacilityManagementProps) {
                 onChange={e => setFormData(prev => ({ ...prev, socialMediaUrl: e.target.value }))}
               />
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-image">Facility Image</Label>
-              <Input
-                id="edit-image"
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                onChange={e => setSelectedImage(e.target.files?.[0] || null)}
-              />
-              <p className="text-xs text-gray-500">JPG, PNG, or WebP; max 5 MB. Leave empty to keep the current image.</p>
-              {(imagePreviewUrl || formData.imageUrl) && (
-                <img
-                  src={imagePreviewUrl || formData.imageUrl}
-                  alt="Facility preview"
-                  className="mt-2 h-32 w-full rounded-md border object-cover"
-                />
-              )}
-            </div>
+            {renderImagesEditor('edit-image', true)}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsEditOpen(false)} disabled={saving}>Cancel</Button>

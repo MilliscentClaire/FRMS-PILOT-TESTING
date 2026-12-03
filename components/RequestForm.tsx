@@ -43,6 +43,16 @@ import {
   getDefaultFormVariant,
   type FacilityFormVariant,
 } from '../lib/formTypeRules';
+import {
+  REQUEST_DRAFT_VERSION,
+  clearRequestDraft,
+  getRequestDraftKey,
+  hasMeaningfulDraftContent,
+  hydrateDraftDates,
+  loadRequestDraft,
+  saveRequestDraft,
+  type RequestFormDraft,
+} from '../lib/requestDraftUtils';
 
 interface RequestFormProps {
   currentUser: User;
@@ -172,9 +182,14 @@ export function RequestForm({ currentUser }: RequestFormProps) {
   const [otherICT, setOtherICT] = useState('');
   const [selectedVenueAmenities, setSelectedVenueAmenities] = useState<Record<string, boolean>>({});
 
-  // Reset selected built-in venue amenities whenever the user switches venues
+  // Reset selected built-in venue amenities whenever the user switches venues (after initial draft hydration)
+  const prevVenueKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    setSelectedVenueAmenities({});
+    const nextKey = `${venueCategory}::${selectedVenue}`;
+    if (prevVenueKeyRef.current !== null && prevVenueKeyRef.current !== nextKey) {
+      setSelectedVenueAmenities({});
+    }
+    prevVenueKeyRef.current = nextKey;
   }, [selectedVenue, venueCategory]);
 
   // Step 4: Personnel Services
@@ -185,6 +200,8 @@ export function RequestForm({ currentUser }: RequestFormProps) {
   const [adviserName, setAdviserName] = useState('');
   const [adviserEmail, setAdviserEmail] = useState('');
   const [isFundraising, setIsFundraising] = useState(false); // student-sponsored fundraising
+  const [isJointSponsored, setIsJointSponsored] = useState(false); // GBMO Rule #8: jointly sponsored with outside group
+  const [outsidePartnerName, setOutsidePartnerName] = useState('');
   const [isVipException, setIsVipException] = useState(false); // VIP / Higher Authority 1-4 day immediate event bypass
   const [vipAuthority, setVipAuthority] = useState('University President');
   const [vipOverrideConflict, setVipOverrideConflict] = useState(false);
@@ -194,7 +211,230 @@ export function RequestForm({ currentUser }: RequestFormProps) {
   const [layoutDescription, setLayoutDescription] = useState('');
   const [specialConsideration, setSpecialConsideration] = useState('');
   const [supportingLetterName, setSupportingLetterName] = useState('');
+  const [supportingLetterFileName, setSupportingLetterFileName] = useState('');
+  const [supportingLetterDataUrl, setSupportingLetterDataUrl] = useState('');
   const [agreedToGuidelines, setAgreedToGuidelines] = useState(false);
+
+  // Per-user auto-saved draft state
+  const draftKey = getRequestDraftKey(currentUser);
+  const draftHydratedRef = useRef(false);
+  const [draftRestoredAt, setDraftRestoredAt] = useState<number | null>(null);
+  const [draftNeedsFileReattach, setDraftNeedsFileReattach] = useState(false);
+
+  // Restore saved draft on mount (scoped per user)
+  useEffect(() => {
+    const draft = loadRequestDraft(draftKey);
+    if (draft && hasMeaningfulDraftContent(draft)) {
+      const restoredDates = hydrateDraftDates(draft.selectedDateIsos);
+      const safeStep = Math.min(5, Math.max(1, Number(draft.currentStep) || 1));
+      setCurrentStep(safeStep);
+      setHighestReached(safeStep);
+      if (draft.formVariant) setFormVariant(draft.formVariant);
+      setActivityType(draft.activityType || '');
+      setCustomActivityType(draft.customActivityType || '');
+      setEventName(draft.eventName || '');
+      setProgramDetails(draft.programDetails || '');
+      setSelectedDates(restoredDates);
+      setTimeStart(draft.timeStart || '');
+      setTimeEnd(draft.timeEnd || '');
+      setDateTimes(draft.dateTimes || {});
+      setSuspendClasses(Boolean(draft.suspendClasses));
+      setOffsetDetails(draft.offsetDetails || '');
+      setHasExternalGuests(Boolean(draft.hasExternalGuests));
+      if (Array.isArray(draft.invitedPersons) && draft.invitedPersons.length > 0) {
+        setInvitedPersons(draft.invitedPersons);
+      }
+      if (draft.requestingDept) setRequestingDept(draft.requestingDept);
+      setRequestingOrg(draft.requestingOrg || '');
+      setCustomOrganization(draft.customOrganization || '');
+      setParticipants(draft.participants || '');
+      if (draft.contactPerson) setContactPerson(draft.contactPerson);
+      if (draft.contactPhone) setContactPhone(draft.contactPhone);
+      if (draft.contactEmail) setContactEmail(draft.contactEmail);
+      setPaymentAmount(draft.paymentAmount || '');
+      prevVenueKeyRef.current = `${draft.venueCategory || ''}::${draft.selectedVenue || ''}`;
+      setVenueCategory(draft.venueCategory || '');
+      setSelectedVenue(draft.selectedVenue || '');
+      setSelectedCourts(Array.isArray(draft.selectedCourts) ? draft.selectedCourts : []);
+      if (Array.isArray(draft.classrooms) && draft.classrooms.length > 0) {
+        setClassrooms(draft.classrooms);
+      }
+      setLobbyBldg(draft.lobbyBldg || '');
+      setFrontBldg(draft.frontBldg || '');
+      setExpectedNumber(draft.expectedNumber || '');
+      setSelectedResources(draft.selectedResources || {});
+      setResourceQuantities(draft.resourceQuantities || {});
+      setOtherResource(draft.otherResource || '');
+      setSelectedICT(draft.selectedICT || {});
+      setICTQuantities(draft.ictQuantities || {});
+      setOtherICT(draft.otherICT || '');
+      setSelectedVenueAmenities(draft.selectedVenueAmenities || {});
+      setSelectedPersonnel(draft.selectedPersonnel || {});
+      setPersonnelCounts(draft.personnelCounts || {});
+      setAdviserName(draft.adviserName || '');
+      setAdviserEmail(draft.adviserEmail || '');
+      setIsFundraising(Boolean(draft.isFundraising));
+      setIsJointSponsored(Boolean(draft.isJointSponsored));
+      setOutsidePartnerName(draft.outsidePartnerName || '');
+      setIsVipException(Boolean(draft.isVipException));
+      if (draft.vipAuthority) setVipAuthority(draft.vipAuthority);
+      setVipOverrideConflict(Boolean(draft.vipOverrideConflict));
+      setVipOverrideReason(draft.vipOverrideReason || '');
+      setLayoutFileUrl(draft.layoutFileUrl || '');
+      setLayoutDescription(draft.layoutDescription || '');
+      setSpecialConsideration(draft.specialConsideration || '');
+      setSupportingLetterName(draft.supportingLetterName || '');
+      setAgreedToGuidelines(Boolean(draft.agreedToGuidelines));
+      setDraftRestoredAt(draft.savedAt || Date.now());
+      setDraftNeedsFileReattach(Boolean(draft.hadSupportingLetterFile));
+    }
+    draftHydratedRef.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey]);
+
+  // Debounced auto-save to localStorage (400ms) so typing never thrashes storage
+  useEffect(() => {
+    if (!draftHydratedRef.current) return;
+    const timer = window.setTimeout(() => {
+      const snapshot: RequestFormDraft = {
+        version: REQUEST_DRAFT_VERSION,
+        savedAt: Date.now(),
+        currentStep,
+        formVariant,
+        activityType,
+        customActivityType,
+        eventName,
+        programDetails,
+        selectedDateIsos: selectedDates.map((d) => d.toISOString()),
+        timeStart,
+        timeEnd,
+        dateTimes,
+        suspendClasses,
+        offsetDetails,
+        hasExternalGuests,
+        invitedPersons,
+        requestingDept,
+        requestingOrg,
+        customOrganization,
+        participants,
+        contactPerson,
+        contactPhone,
+        contactEmail,
+        paymentAmount,
+        venueCategory,
+        selectedVenue,
+        selectedCourts,
+        classrooms,
+        lobbyBldg,
+        frontBldg,
+        expectedNumber,
+        selectedResources,
+        resourceQuantities,
+        otherResource,
+        selectedICT,
+        ictQuantities,
+        otherICT,
+        selectedVenueAmenities,
+        selectedPersonnel,
+        personnelCounts,
+        adviserName,
+        adviserEmail,
+        isFundraising,
+        isJointSponsored,
+        outsidePartnerName,
+        isVipException,
+        vipAuthority,
+        vipOverrideConflict,
+        vipOverrideReason,
+        layoutFileUrl,
+        layoutDescription,
+        specialConsideration,
+        supportingLetterName,
+        hadSupportingLetterFile: Boolean(supportingLetterFileName || supportingLetterDataUrl),
+        agreedToGuidelines,
+      };
+      if (hasMeaningfulDraftContent(snapshot)) {
+        saveRequestDraft(draftKey, snapshot);
+      } else {
+        clearRequestDraft(draftKey);
+      }
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [
+    draftKey, currentStep, formVariant, activityType, customActivityType, eventName, programDetails,
+    selectedDates, timeStart, timeEnd, dateTimes, suspendClasses, offsetDetails, hasExternalGuests,
+    invitedPersons, requestingDept, requestingOrg, customOrganization, participants, contactPerson,
+    contactPhone, contactEmail, paymentAmount, venueCategory, selectedVenue, selectedCourts, classrooms,
+    lobbyBldg, frontBldg, expectedNumber, selectedResources, resourceQuantities, otherResource,
+    selectedICT, ictQuantities, otherICT, selectedVenueAmenities, selectedPersonnel, personnelCounts,
+    adviserName, adviserEmail, isFundraising, isJointSponsored, outsidePartnerName, isVipException,
+    vipAuthority, vipOverrideConflict, vipOverrideReason, layoutFileUrl, layoutDescription,
+    specialConsideration, supportingLetterName, supportingLetterFileName, supportingLetterDataUrl,
+    agreedToGuidelines,
+  ]);
+
+  const handleDiscardDraft = () => {
+    clearRequestDraft(draftKey);
+    setDraftRestoredAt(null);
+    setDraftNeedsFileReattach(false);
+    setCurrentStep(1);
+    setHighestReached(1);
+    setFormVariant(getDefaultFormVariant(currentUser.role));
+    setActivityType('');
+    setCustomActivityType('');
+    setEventName('');
+    setProgramDetails('');
+    setSelectedDates([]);
+    setTimeStart('');
+    setTimeEnd('');
+    setDateTimes({});
+    setSuspendClasses(false);
+    setOffsetDetails('');
+    setHasExternalGuests(false);
+    setInvitedPersons([{ id: '1', name: '', office: '', position: '' }]);
+    setRequestingDept(initialDept);
+    setRequestingOrg('');
+    setCustomOrganization('');
+    setParticipants('');
+    setContactPerson(currentUser.name || '');
+    setContactPhone(currentUser.phone || '');
+    setContactEmail(currentUser.email || '');
+    setPaymentAmount('');
+    prevVenueKeyRef.current = '::';
+    setVenueCategory('');
+    setSelectedVenue('');
+    setSelectedCourts([]);
+    setClassrooms([{ id: '1', building: '', room: '' }]);
+    setLobbyBldg('');
+    setFrontBldg('');
+    setExpectedNumber('');
+    setSelectedResources({});
+    setResourceQuantities({});
+    setOtherResource('');
+    setSelectedICT({});
+    setICTQuantities({});
+    setOtherICT('');
+    setSelectedVenueAmenities({});
+    setSelectedPersonnel({});
+    setPersonnelCounts({});
+    setAdviserName('');
+    setAdviserEmail('');
+    setIsFundraising(false);
+    setIsJointSponsored(false);
+    setOutsidePartnerName('');
+    setIsVipException(false);
+    setVipAuthority('University President');
+    setVipOverrideConflict(false);
+    setVipOverrideReason('');
+    setLayoutFileUrl('');
+    setLayoutDescription('');
+    setSpecialConsideration('');
+    setSupportingLetterName('');
+    setSupportingLetterFileName('');
+    setSupportingLetterDataUrl('');
+    setAgreedToGuidelines(false);
+    toast.info('Draft discarded — starting a fresh request.');
+  };
 
   // Availability State
   const [availableQuantities, setAvailableQuantities] = useState<Record<string, number>>({});
@@ -705,6 +945,10 @@ export function RequestForm({ currentUser }: RequestFormProps) {
           toast.error('Please provide the VIP / Executive Directive reason for the 1–4 day immediate-event exception.');
           return false;
         }
+        if (!isGuestUser && isJointSponsored && !outsidePartnerName.trim()) {
+          toast.error('Please enter the outside co-sponsoring group / partner name (GBMO Guideline #8).');
+          return false;
+        }
         return true;
       case 2:
         if (!venueCategory) {
@@ -895,6 +1139,7 @@ const confirmSubmit = async () => {
       suspendClasses: formVariant === 'internal-academic' ? suspendClasses : false,
       isGuest: isGuestUser,
       isFundraising: !isGuestUser && activityType === 'student' && isFundraising,
+      isJointSponsored: !isGuestUser && isJointSponsored,
       formVariant,
     });
     
@@ -1003,7 +1248,11 @@ const confirmSubmit = async () => {
           vipOverrideReason: hasAuthorizedVipOverride ? effectiveOverrideReason : null,
           agreedToGuidelines,
           isFundraising: !isGuestUser && activityType === 'student' && isFundraising,
+          isJointSponsored: !isGuestUser && isJointSponsored,
+          outsidePartnerName: !isGuestUser && isJointSponsored ? outsidePartnerName.trim() : null,
           supportingLetterName: supportingLetterName.trim() || null,
+          supportingLetterFileName: supportingLetterFileName.trim() || null,
+          supportingLetterDataUrl: supportingLetterDataUrl || null,
           formVariant,
           docControlNo: FACILITY_FORM_CONFIGS[formVariant].docControlNo,
         })
@@ -1019,6 +1268,9 @@ const confirmSubmit = async () => {
 
       const createdBody = await response.json().catch(() => ({}));
       const displacedCount = Array.isArray(createdBody?.preemptedEvents) ? createdBody.preemptedEvents.length : 0;
+      clearRequestDraft(draftKey);
+      setDraftRestoredAt(null);
+      setDraftNeedsFileReattach(false);
 
       toast.success('Request submitted successfully!', {
         description: displacedCount > 0
@@ -1181,6 +1433,31 @@ const confirmSubmit = async () => {
         </DialogContent>
       </Dialog>
 
+      {/* Restored Draft Banner */}
+      {draftRestoredAt && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50/85 px-4 py-2.5 text-xs text-blue-900">
+          <div className="space-y-0.5">
+            <p className="font-semibold">
+              Unsaved draft restored (last saved {new Date(draftRestoredAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})
+            </p>
+            {draftNeedsFileReattach && (
+              <p className="text-blue-800">
+                Note: Please re-attach your Supporting Event Letter file in Step 1 before submitting.
+              </p>
+            )}
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleDiscardDraft}
+            className="h-7 px-2.5 text-xs bg-white border-blue-300 text-blue-800 hover:bg-blue-100"
+          >
+            Discard Draft
+          </Button>
+        </div>
+      )}
+
       {/* Step Content */}
       <div className="pt-4 sm:pt-8">
         <Card className="shadow-sm">
@@ -1205,10 +1482,14 @@ const confirmSubmit = async () => {
               adviserName={adviserName} setAdviserName={setAdviserName}
               adviserEmail={adviserEmail} setAdviserEmail={setAdviserEmail}
               isFundraising={isFundraising} setIsFundraising={setIsFundraising}
+              isJointSponsored={isJointSponsored} setIsJointSponsored={setIsJointSponsored}
+              outsidePartnerName={outsidePartnerName} setOutsidePartnerName={setOutsidePartnerName}
               isVipException={isVipException} setIsVipException={setIsVipException}
               vipAuthority={vipAuthority} setVipAuthority={setVipAuthority}
               specialConsideration={specialConsideration} setSpecialConsideration={setSpecialConsideration}
               supportingLetterName={supportingLetterName} setSupportingLetterName={setSupportingLetterName}
+              supportingLetterFileName={supportingLetterFileName} setSupportingLetterFileName={setSupportingLetterFileName}
+              supportingLetterDataUrl={supportingLetterDataUrl} setSupportingLetterDataUrl={setSupportingLetterDataUrl}
               formVariant={formVariant} setFormVariant={setFormVariant}
             />
           )}
@@ -1298,6 +1579,8 @@ const confirmSubmit = async () => {
               setSpecialConsideration={setSpecialConsideration}
               agreedToGuidelines={agreedToGuidelines} setAgreedToGuidelines={setAgreedToGuidelines}
               formVariant={formVariant}
+              isJointSponsored={!isGuestUser && isJointSponsored}
+              outsidePartnerName={outsidePartnerName}
             />
           )}
         </CardContent>

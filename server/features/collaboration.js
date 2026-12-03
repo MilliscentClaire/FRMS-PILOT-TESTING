@@ -84,7 +84,7 @@ export function registerCollaborationRoutes(app, deps) {
       const notes = await prisma.reservationNote.findMany({
         where: {
           reservationId: String(reservationId),
-          kind: { not: 'venue-amenities' },
+          kind: { notIn: ['venue-amenities', 'joint-sponsorship', 'supporting-letter', 'form-variant'] },
         },
         orderBy: { createdAt: 'desc' },
       });

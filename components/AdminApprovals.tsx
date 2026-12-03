@@ -43,6 +43,11 @@ import {
 import { toast } from "sonner";
 import { ProgressTracker } from "./ProgressTracker";
 import { RequestDetailsDialog } from "./RequestDetailsDialog";
+import {
+  getFormClassificationBadgeMeta,
+  resolveReservationFormVariant,
+  type FacilityFormVariant,
+} from "../lib/formTypeRules";
 import type { User as UserType, FacilityRequest } from "../App";
 
 const parseArrayField = (field: any) => {
@@ -68,6 +73,7 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
   const [showApproveDialog, setShowApproveDialog] = useState(false);
   const [showRejectDialog, setShowRejectDialog] = useState(false);
   const [showDetailsDialog, setShowDetailsDialog] = useState(false);
+  const [formTypeFilter, setFormTypeFilter] = useState<"all" | FacilityFormVariant>("all");
   const [approvalComments, setApprovalComments] = useState("");
   const [rejectionReason, setRejectionReason] = useState("");
   const [alternativeFacility, setAlternativeFacility] = useState("");
@@ -138,7 +144,11 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
       );
     }
     return true;
-  });
+  }).filter(
+    (r) =>
+      formTypeFilter === "all" ||
+      resolveReservationFormVariant(r) === formTypeFilter,
+  );
 
   const pendingRequests = filteredRequests.filter(
     (r) => r.status === "pending" || r.status === "confirmed",
@@ -670,6 +680,14 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
               <CardTitle className="flex items-center gap-2 flex-wrap">
                 <span>{request.user?.name || "Unknown"}</span>
                 {getOverallStatusBadge(request.status)}
+                {(() => {
+                  const formBadge = getFormClassificationBadgeMeta(request);
+                  return (
+                    <Badge variant="outline" className={`text-xs font-medium ${formBadge.badgeClass}`}>
+                      {formBadge.shortLabel}
+                    </Badge>
+                  );
+                })()}
                 <Badge variant="outline" className="gap-1">
                   <Layers className="w-3 h-3" />
                   {request.workflowStages.length} stages
@@ -1355,6 +1373,36 @@ export function AdminApprovals({ currentUser }: AdminApprovalsProps) {
             </div>
           </CardContent>
         </Card>
+      </div>
+
+      {/* Form Classification Filter */}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 mr-1">
+          Form Type:
+        </span>
+        {(
+          [
+            { value: "all", label: "All Forms" },
+            { value: "internal-academic", label: "Academic (GB-24)" },
+            { value: "internal-non-academic", label: "Non-Academic (GB-25)" },
+            { value: "external", label: "External (GB-26)" },
+          ] as const
+        ).map((opt) => (
+          <Button
+            key={opt.value}
+            type="button"
+            size="sm"
+            variant={formTypeFilter === opt.value ? "default" : "outline"}
+            onClick={() => setFormTypeFilter(opt.value)}
+            className={
+              formTypeFilter === opt.value
+                ? "h-8 text-xs bg-[#C41E3A] hover:bg-[#A01830] text-white"
+                : "h-8 text-xs"
+            }
+          >
+            {opt.label}
+          </Button>
+        ))}
       </div>
 
       {/* Requests Tabs */}

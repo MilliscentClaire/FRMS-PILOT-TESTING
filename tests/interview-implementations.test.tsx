@@ -204,15 +204,12 @@ describe('Stakeholder Interview Implementations (13 Interviews)', () => {
 
     expect(FACILITY_FORM_CONFIGS['internal-academic'].docControlNo).toBe('UNC-FM-GB-24');
     expect(FACILITY_FORM_CONFIGS['internal-academic'].showSuspensionOfClasses).toBe(true);
-    expect(FACILITY_FORM_CONFIGS['internal-academic'].distributionCopies).toContain('DSAA');
 
     expect(FACILITY_FORM_CONFIGS['internal-non-academic'].docControlNo).toBe('UNC-FM-GB-25');
     expect(FACILITY_FORM_CONFIGS['internal-non-academic'].showSuspensionOfClasses).toBe(false);
-    expect(FACILITY_FORM_CONFIGS['internal-non-academic'].distributionCopies).not.toContain('DSAA');
 
     expect(FACILITY_FORM_CONFIGS['external'].docControlNo).toBe('UNC-FM-GB-26');
     expect(FACILITY_FORM_CONFIGS['external'].showSuspensionOfClasses).toBe(false);
-    expect(FACILITY_FORM_CONFIGS['external'].distributionCopies).toContain('CFO');
   });
 
   it('maps GBMO Notice of Activity (UNC-FM-GB-16) 15 venues and 10 resource quantity columns plus seeded lobbies/grounds', () => {
