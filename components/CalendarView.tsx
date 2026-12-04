@@ -1,4 +1,5 @@
 import { fetchWithAuth } from "../lib/apiClient";
+import { formatBlockedEventTypesLabel } from "../lib/blockedDateUtils";
 import { PageHeader } from "./PageHeader";
 import { isSameDepartment, getRequesterDepartment } from "../lib/departmentUtils";
 import { canManageOrgDirectory } from "../lib/accreditedOrgs";
@@ -98,6 +99,17 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [hoveredEventId, setHoveredEventId] = useState<string | null>(null);
   const [events, setEvents] = useState<EventDetails[]>([]);
+  const [blockedDates, setBlockedDates] = useState<
+    Array<{
+      id: string;
+      facilityId: string;
+      facility?: { id: string; name: string };
+      dateStart: string;
+      dateEnd: string;
+      reason: string;
+      blockedEventTypes?: string;
+    }>
+  >([]);
   const [facilities, setFacilities] = useState<FacilityAvailability[]>([]);
   const [departmentFilter, setDepartmentFilter] = useState("all");
   const [facilityTypeFilter, setFacilityTypeFilter] = useState("all");
@@ -186,6 +198,15 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
     }
     return false;
   };
+
+  useEffect(() => {
+    fetchWithAuth("/api/blocked-dates")
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (Array.isArray(data)) setBlockedDates(data);
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     fetchWithAuth("/api/bookings")
@@ -485,6 +506,35 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
     return visibleEvents.filter(
       (event) => event.date.toDateString() === date.toDateString(),
     );
+  };
+
+  // Get grouped blocked-date notices for a specific date
+  const getBlockedGroupsForDate = (date: Date) => {
+    const toYmd = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const dayYmd = toYmd(date);
+    const matches = blockedDates.filter((b) => {
+      const start = new Date(b.dateStart);
+      const end = new Date(b.dateEnd);
+      if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return false;
+      return dayYmd >= toYmd(start) && dayYmd <= toYmd(end);
+    });
+    const grouped = new Map<
+      string,
+      { reason: string; blockedEventTypes: string; facilities: string[] }
+    >();
+    for (const b of matches) {
+      const types = b.blockedEventTypes || "all";
+      const key = `${b.reason}|${types}`;
+      const existing = grouped.get(key);
+      const facName = b.facility?.name || "Facility";
+      if (existing) {
+        if (!existing.facilities.includes(facName)) existing.facilities.push(facName);
+      } else {
+        grouped.set(key, { reason: b.reason, blockedEventTypes: types, facilities: [facName] });
+      }
+    }
+    return Array.from(grouped.values());
   };
 
   // Get events for a specific date and time slot (HH:MM string comparison)
@@ -957,6 +1007,7 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                     day.toDateString() === new Date().toDateString();
                   const dayHasEvents = hasEvents(day);
                   const dayEvents = getEventsForDate(day);
+                  const dayBlockedGroups = getBlockedGroupsForDate(day);
 
                   const staffNeededToday = staffNeededDates.filter(
                     (sn) =>
@@ -1006,6 +1057,25 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
 
                       {/* Events Container */}
                       <div className="flex-1 flex flex-col gap-0.5 px-0.5 pb-1">
+                        {dayBlockedGroups.slice(0, 2).map((bg, bgIdx) => {
+                          const scopeLabel =
+                            bg.facilities.length >= 10
+                              ? `All Facilities (${bg.facilities.length})`
+                              : bg.facilities.length === 1
+                                ? bg.facilities[0]
+                                : `${bg.facilities.length} Facilities`;
+                          const typesLabel = formatBlockedEventTypesLabel(bg.blockedEventTypes);
+                          return (
+                            <div
+                              key={`blk-${bgIdx}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="bg-red-100 text-red-800 border border-red-200 text-[10px] font-medium px-1.5 py-0.5 rounded-sm truncate w-full"
+                              title={`Blocked: ${bg.reason} • ${scopeLabel} • ${typesLabel}`}
+                            >
+                              Blocked: {bg.reason} ({scopeLabel})
+                            </div>
+                          );
+                        })}
                         {dayHasEvents &&
                           dayEvents.slice(0, 3).map((event, eventIndex) => {
                             const isThisEventNeeded =
@@ -1080,6 +1150,10 @@ export function CalendarView({ currentUser }: CalendarViewProps) {
                     </span>
                   </div>
                 )}
+                <div className="flex items-center gap-2">
+                  <div className="w-5 h-5 bg-red-100 border border-red-300 rounded"></div>
+                  <span className="text-sm text-gray-600">Blocked Date</span>
+                </div>
                 <div className="flex items-center gap-2">
                   <div className="w-5 h-5 bg-white border border-gray-300 rounded"></div>
                   <span className="text-sm text-gray-600">Available</span>

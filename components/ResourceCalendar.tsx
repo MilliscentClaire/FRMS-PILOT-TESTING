@@ -414,21 +414,21 @@ export function ResourceCalendar({ currentUser }: ResourceCalendarProps) {
                             <p className="text-[10px] text-gray-400 font-medium uppercase tracking-wide">
                               Mark as:
                             </p>
-                            <div className="flex gap-1.5">
+                            <div className="flex flex-wrap gap-1.5">
                               <Button
                                 size="sm"
-                                className="flex-1 h-7 text-[11px] bg-green-600 hover:bg-green-700 px-2"
+                                className="flex-1 min-w-[84px] h-7 text-[11px] bg-green-600 hover:bg-green-700 px-2 gap-1"
                                 onClick={() =>
                                   handleReturnResource(req.id, "returned_good")
                                 }
                               >
-                                <CheckCircle className="w-3 h-3 mr-1" />{" "}
+                                <CheckCircle className="w-3 h-3 shrink-0" />
                                 Returned
                               </Button>
                               <Button
                                 size="sm"
                                 variant="outline"
-                                className="flex-1 h-7 text-[11px] border-red-300 text-red-600 hover:bg-red-50 px-2"
+                                className="flex-1 min-w-[84px] h-7 text-[11px] border-red-300 text-red-600 hover:bg-red-50 px-2 gap-1"
                                 onClick={() =>
                                   handleReturnResource(
                                     req.id,
@@ -436,13 +436,13 @@ export function ResourceCalendar({ currentUser }: ResourceCalendarProps) {
                                   )
                                 }
                               >
-                                <AlertTriangle className="w-3 h-3 mr-1" />{" "}
+                                <AlertTriangle className="w-3 h-3 shrink-0" />
                                 Damaged
                               </Button>
                               <Button
                                 size="sm"
                                 variant="outline"
-                                className="flex-1 h-7 text-[11px] border-gray-300 text-gray-500 hover:bg-gray-100 px-2"
+                                className="flex-1 min-w-[72px] h-7 text-[11px] border-gray-300 text-gray-600 hover:bg-gray-100 px-2"
                                 onClick={() =>
                                   handleReturnResource(req.id, "missing")
                                 }

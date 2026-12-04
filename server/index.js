@@ -46,6 +46,24 @@ import {
   normalizeLocationAllocations,
   rollupResourceFromAllocations,
 } from '../lib/resourceAllocationUtils.js';
+import {
+  SAFE_USER_SELECT,
+  canCreatePrivilegedUser,
+  canManageBlockedDates,
+  canManagePaymentsAsStaff,
+  canManageResourceRecord,
+  canManageResources,
+  canUserActOnWorkflowStage,
+  isAccountingStaffUser,
+  isGbmoAdminUser,
+  isGlobalAdminUser,
+} from '../lib/rbacUtils.js';
+import {
+  doesBlockApplyToEventCategory,
+  formatBlockedEventTypesLabel,
+  normalizeBlockedEventTypes,
+  resolveBookingEventCategory,
+} from '../lib/blockedDateUtils.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -73,17 +91,63 @@ app.use(express.static(path.join(__dirname, '..', 'dist')));
 // AUTH MIDDLEWARE
 // ============================================================
 
-function authenticateToken(req, res, next) {
+async function authenticateToken(req, res, next) {
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1];
 
   if (!token) return res.status(401).json({ error: 'Access token required' });
 
-  jwt.verify(token, JWT_SECRET, (err, user) => {
-    if (err) return res.status(403).json({ error: 'Invalid token' });
-    req.user = user;
+  let decoded;
+  try {
+    decoded = jwt.verify(token, JWT_SECRET);
+  } catch {
+    return res.status(403).json({ error: 'Invalid or expired token' });
+  }
+
+  try {
+    const dbUser = decoded?.id
+      ? await prisma.user.findUnique({ where: { id: String(decoded.id) }, select: SAFE_USER_SELECT })
+      : decoded?.email
+        ? await prisma.user.findUnique({ where: { email: String(decoded.email).trim().toLowerCase() }, select: SAFE_USER_SELECT })
+        : null;
+
+    if (!dbUser) {
+      return res.status(401).json({ error: 'Account no longer exists' });
+    }
+    const status = String(dbUser.status || 'active').toLowerCase();
+    if (status !== 'active') {
+      return res.status(403).json({
+        error: `Account (${dbUser.email}) is currently "${status.replace(/_/g, ' ')}". Only active users are allowed.`,
+      });
+    }
+
+    req.user = {
+      ...dbUser,
+      isEndorsed: Boolean(decoded.isEndorsed),
+    };
     next();
-  });
+  } catch (err) {
+    console.error('Auth middleware DB check error:', err);
+    return res.status(500).json({ error: 'Authentication check failed' });
+  }
+}
+
+async function resolveOptionalActor(req) {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+  if (!token) return null;
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const dbUser = decoded?.id
+      ? await prisma.user.findUnique({ where: { id: String(decoded.id) }, select: SAFE_USER_SELECT })
+      : decoded?.email
+        ? await prisma.user.findUnique({ where: { email: String(decoded.email).trim().toLowerCase() }, select: SAFE_USER_SELECT })
+        : null;
+    if (!dbUser || String(dbUser.status || 'active').toLowerCase() !== 'active') return null;
+    return { ...dbUser, isEndorsed: Boolean(decoded.isEndorsed) };
+  } catch {
+    return null;
+  }
 }
 
 // Helper: Safely write a row to AuditLog (Activity Logs)
@@ -369,6 +433,17 @@ app.post('/api/users', async (req, res) => {
     const passwordHash = await bcrypt.hash(password, saltRounds);
 
     const normalizedRole = (role || 'student').trim().toLowerCase();
+    const actor = await resolveOptionalActor(req);
+    const isPrivilegedCreator = canCreatePrivilegedUser(actor);
+
+    // Public self-registration is strictly limited to student or external guest accounts
+    if (!isPrivilegedCreator) {
+      if (!['student', 'guest'].includes(normalizedRole)) {
+        return res.status(403).json({
+          error: 'Public registration is restricted to Student and External Guest accounts. Staff/Admin accounts must be created by an authorized administrator.',
+        });
+      }
+    }
 
     // Default subtype mapping for new users when not explicitly provided
     let subtype = requestedSubtype || undefined;
@@ -378,14 +453,26 @@ app.post('/api/users', async (req, res) => {
       if (normalizedRole === 'staff') subtype = 'technical';
     }
 
-    // Student/internal self-signups start unverified until verified by their Dean / Org Adviser / Unit Head
-    const effectiveVerified =
-      typeof isVerified === 'boolean'
+    // Only Global Admin may create a global_admin / super-user account
+    const requestedGlobalSuper = Boolean(req.body.isSuperUser || (normalizedRole === 'admin' && String(subtype || '').toLowerCase() === 'global_admin'));
+    if (requestedGlobalSuper && !isGlobalAdminUser(actor)) {
+      return res.status(403).json({
+        error: 'Only a Global Administrator can assign global_admin or super-user privileges.',
+      });
+    }
+
+    // Student self-signups ALWAYS start unverified until verified by their Dean / Org Adviser / Unit Head
+    const effectiveVerified = isPrivilegedCreator
+      ? typeof isVerified === 'boolean'
         ? isVerified
-        : normalizedRole === 'guest';
+        : normalizedRole === 'guest'
+      : normalizedRole === 'guest';
+
+    const effectiveStatus = isPrivilegedCreator ? (req.body.status || 'active') : 'active';
+    const isGlobalSuper = isGlobalAdminUser(actor) ? requestedGlobalSuper : false;
+    const effectivePerformedBy = actor ? actor.email : normalizedEmail;
 
     // Create the user
-    const isGlobalSuper = Boolean(req.body.isSuperUser || (normalizedRole === 'admin' && subtype === 'global_admin'));
     const newUser = await prisma.user.create({
       data: {
         name,
@@ -397,7 +484,7 @@ app.post('/api/users', async (req, res) => {
         ...(idNumber !== undefined && { idNumber: idNumber || null }),
         ...(organizations !== undefined && { organizations: organizations || null }),
         isVerified: effectiveVerified,
-        status: req.body.status || 'active',
+        status: effectiveStatus,
         isSuperUser: isGlobalSuper,
       }
     });
@@ -407,13 +494,15 @@ app.post('/api/users', async (req, res) => {
       entityType: 'User',
       entityId: newUser.id,
       newValue: { email: newUser.email, name: newUser.name, role: newUser.role, subtype: newUser.subtype, status: newUser.status, isSuperUser: newUser.isSuperUser },
-      performedBy: req.body.performedBy || normalizedEmail,
-      userId: newUser.id,
+      performedBy: effectivePerformedBy,
+      userId: actor ? actor.id : newUser.id,
     });
 
     const isAdminCreated = Boolean(
-      req.body.sendCredentialsEmail === true ||
-      (req.body.performedBy && normalizeEmail(req.body.performedBy) !== normalizedEmail),
+      isPrivilegedCreator && (
+        req.body.sendCredentialsEmail === true ||
+        (actor && normalizeEmail(actor.email) !== normalizedEmail)
+      ),
     );
 
     let emailDelivery = null;
@@ -676,7 +765,8 @@ app.post('/api/endorsements', authenticateToken, async (req, res) => {
 
     // Compose email payload and dispatch via Gmail SMTP if configured in .env
     const emailSubject = `[UNC F.R.M.S.] Temporary Approval Endorsement Code from ${delegator.name}`;
-    const emailBody = `Hello ${assignedUser.name},\n\nYou have been officially assigned and endorsed by ${delegator.name} (${delegator.department || delegator.role}) to review and approve facility/resource reservation requests on their behalf in the UNC Facility Reservation Management System (F.R.M.S.).\n\n=== YOUR TEMPORARY APPROVAL CREDENTIALS ===\nAssigned Email: ${assignedUser.endorsedTargetEmail || assignedUser.email}\nEndorsement Code: ${temporaryCode}\nDelegating Official: ${delegator.name}\nExpires At: ${codeExpiresAt.toLocaleString()}\n\nHow to Access Your Temporary Dashboard:\n1. Go to the F.R.M.S. Sign In portal (http://localhost:5173)\n2. Select the "Endorsement Code" tab\n3. Enter your assigned email (${assignedUser.endorsedTargetEmail || assignedUser.email}) and Endorsement Code: ${temporaryCode}\n4. You will be logged directly into the Temporary Approval Dashboard for ${delegator.name}.\n\nThank you,\nUNC Facility Reservation Management System`;
+    const portalUrl = process.env.APP_BASE_URL || 'http://localhost:5173';
+    const emailBody = `Hello ${assignedUser.name},\n\nYou have been officially assigned and endorsed by ${delegator.name} (${delegator.department || delegator.role}) to review and approve facility/resource reservation requests on their behalf in the UNC Facility Reservation Management System (F.R.M.S.).\n\n=== YOUR TEMPORARY APPROVAL CREDENTIALS ===\nAssigned Email: ${assignedUser.endorsedTargetEmail || assignedUser.email}\nEndorsement Code: ${temporaryCode}\nDelegating Official: ${delegator.name}\nExpires At: ${codeExpiresAt.toLocaleString()}\n\nHow to Access Your Temporary Dashboard:\n1. Go to the F.R.M.S. Sign In portal (${portalUrl})\n2. Select the "Endorsement Code" tab\n3. Enter your assigned email (${assignedUser.endorsedTargetEmail || assignedUser.email}) and Endorsement Code: ${temporaryCode}\n4. You will be logged directly into the Temporary Approval Dashboard for ${delegator.name}.\n\nThank you,\nUNC Facility Reservation Management System`;
 
     const recipientAddr = assignedUser.endorsedTargetEmail || assignedUser.email;
     const mailResult = await sendEmail({ to: recipientAddr, subject: emailSubject, text: emailBody });
@@ -1020,14 +1110,14 @@ app.get('/api/facilities/analytics', authenticateToken, async (req, res) => {
 // ============================================================
 
 // GET /api/bookings - List all reservations with relations (or filter by ?type=adviser&email=...)
-app.get('/api/bookings', async (req, res) => {
+app.get('/api/bookings', authenticateToken, async (req, res) => {
   try {
     await expireOverduePendingReservations(prisma);
     const isAdviserQuery = req.query.type === 'adviser' && req.query.email;
     const adviserQueryEmail = isAdviserQuery ? String(req.query.email).trim().toLowerCase() : '';
     const reservations = await prisma.reservation.findMany({
       include: {
-        user: true,
+        user: { select: SAFE_USER_SELECT },
         facility: true,
         workflowStages: { orderBy: { stageOrder: 'asc' } },
         personnel: true,
@@ -1147,7 +1237,7 @@ app.get('/api/bookings', async (req, res) => {
 });
 
 // POST /api/bookings - Create a new reservation
-app.post('/api/bookings', async (req, res) => {
+app.post('/api/bookings', authenticateToken, async (req, res) => {
   try {
     const {
       purpose,
@@ -1156,12 +1246,13 @@ app.post('/api/bookings', async (req, res) => {
       suspendClasses,
       timeStart,
       timeEnd,
-      userEmail,
       facilityName,
       workflowStages,
       dates,
       dateTimes,
     } = req.body;
+    // Always derive booking owner identity from verified JWT (never trust req.body.userEmail)
+    const userEmail = req.user.email;
 
     // Validate required fields
     if (!purpose || !facilityName || !userEmail || !timeStart || !timeEnd) {
@@ -1224,16 +1315,22 @@ app.post('/api/bookings', async (req, res) => {
       });
     }
 
-    // Enforce administration Blocked Dates across all requested event dates
+    // Enforce administration Blocked Dates across all requested event dates (scoped by event type)
+    const bookingEventCategory = resolveBookingEventCategory({
+      userRole: req.user?.role,
+      formVariant: req.body.formVariant,
+      activityType,
+    });
     const blockedConflict = await findBlockedDateConflict(prisma, facility.id, facilityName || facility.name, {
       timeStart,
       timeEnd,
       dates: dates || null,
       dateTimes: dateTimes || null,
+      eventCategory: bookingEventCategory,
     });
     if (blockedConflict) {
       return res.status(409).json({
-        error: `"${blockedConflict.facilityName}" is blocked on ${blockedConflict.slot.dateLabel} (${blockedConflict.reason}). Please choose a different date or venue.`,
+        error: `"${blockedConflict.facilityName}" is blocked on ${blockedConflict.slot.dateLabel} for ${formatBlockedEventTypesLabel(blockedConflict.blockedEventTypes)} (${blockedConflict.reason}). Please choose a different date or venue.`,
       });
     }
 
@@ -1249,7 +1346,7 @@ app.post('/api/bookings', async (req, res) => {
     const vipOverrideReason = String(req.body.vipOverrideReason || rawSpecialConsideration || '').trim();
     const approvedReservations = await prisma.reservation.findMany({
       where: { status: { in: ['approved', 'confirmed'] } },
-      include: { facility: true, user: true },
+      include: { facility: true, user: { select: SAFE_USER_SELECT } },
     });
     const conflictingEntries = findAllBookingConflicts(
       {
@@ -1469,7 +1566,7 @@ app.post('/api/bookings', async (req, res) => {
       },
       include: {
         facility: true,
-        user: true,
+        user: { select: SAFE_USER_SELECT },
         workflowStages: { orderBy: { stageOrder: 'asc' } },
         personnel: true,
         resourceRequests: { include: { resource: true } },
@@ -1742,18 +1839,17 @@ app.post('/api/bookings', async (req, res) => {
 });
 
 // POST /api/joint-contract - Upload/attach a signed Facility Usage Contract (GBMO Guideline #8)
-app.post('/api/joint-contract', async (req, res) => {
+app.post('/api/joint-contract', authenticateToken, async (req, res) => {
   try {
-    const { reservationId, userEmail, contractFileName, contractDataUrl } = req.body || {};
-    if (!reservationId || !userEmail || !contractFileName) {
-      return res.status(400).json({ error: 'reservationId, userEmail, and contractFileName are required' });
+    const { reservationId, contractFileName, contractDataUrl } = req.body || {};
+    if (!reservationId || !contractFileName) {
+      return res.status(400).json({ error: 'reservationId and contractFileName are required' });
     }
-    const actor = await prisma.user.findUnique({ where: { email: userEmail } });
-    if (!actor) return res.status(404).json({ error: 'User not found' });
+    const actor = req.user;
 
     const reservation = await prisma.reservation.findUnique({
       where: { id: String(reservationId) },
-      include: { facility: true, user: true },
+      include: { facility: true, user: { select: SAFE_USER_SELECT } },
     });
     if (!reservation) return res.status(404).json({ error: 'Reservation not found' });
 
@@ -1851,7 +1947,7 @@ app.post('/api/joint-contract', async (req, res) => {
 });
 
 // PATCH /api/bookings - Edit a pending reservation OR handle ?type=adviser confirmation actions
-app.patch('/api/bookings', async (req, res) => {
+app.patch('/api/bookings', authenticateToken, async (req, res) => {
   try {
     await expireOverduePendingReservations(prisma);
 
@@ -1871,9 +1967,21 @@ app.patch('/api/bookings', async (req, res) => {
       }
       const reservation = await prisma.reservation.findUnique({
         where: { id: reservationId },
-        include: { facility: true, user: true, workflowStages: { orderBy: { stageOrder: 'asc' } } },
+        include: { facility: true, user: { select: SAFE_USER_SELECT }, workflowStages: { orderBy: { stageOrder: 'asc' } } },
       });
       if (!reservation) return res.status(404).json({ error: 'Reservation not found' });
+      const actorEmailLower = String(req.user.email || '').trim().toLowerCase();
+      const isGbmoActor = isGbmoAdminUser(req.user);
+      const isAssignedAdviser =
+        (reservation.adviserEmail && reservation.adviserEmail.toLowerCase() === actorEmailLower) ||
+        (reservation.endorsedAdviserEmail && reservation.endorsedAdviserEmail.toLowerCase() === actorEmailLower);
+      if (['gbmo_override', 'gbmo_proceed_without_adviser'].includes(action)) {
+        if (!isGbmoActor) {
+          return res.status(403).json({ error: 'Only GBMO / Global Admin can perform adviser overrides.' });
+        }
+      } else if (!isGbmoActor && !isAssignedAdviser) {
+        return res.status(403).json({ error: 'Only the assigned Organization Adviser or GBMO Admin can perform this action.' });
+      }
       if (['cancelled', 'rejected', 'expired'].includes(reservation.status)) {
         return res.status(400).json({ error: `Cannot perform adviser action on a ${reservation.status} reservation.` });
       }
@@ -2063,9 +2171,12 @@ app.patch('/api/bookings', async (req, res) => {
 
     const reservation = await prisma.reservation.findUnique({
       where: { id },
-      include: { workflowStages: { orderBy: { stageOrder: 'asc' } }, facility: true, user: true }
+      include: { workflowStages: { orderBy: { stageOrder: 'asc' } }, facility: true, user: { select: SAFE_USER_SELECT } }
     });
     if (!reservation) return res.status(404).json({ error: 'Reservation not found' });
+    if (reservation.userId !== req.user.id && !isGbmoAdminUser(req.user)) {
+      return res.status(403).json({ error: 'Only the reservation owner or GBMO Admin can edit this reservation.' });
+    }
     if (reservation.status === 'cancelled') {
       return res.status(400).json({ error: 'Cancelled reservations cannot be edited' });
     }
@@ -2216,7 +2327,7 @@ app.patch('/api/bookings', async (req, res) => {
     const updated = await prisma.reservation.update({
       where: { id },
       data: updateData,
-      include: { facility: true, user: true, workflowStages: { orderBy: { stageOrder: 'asc' } }, personnel: true }
+      include: { facility: true, user: { select: SAFE_USER_SELECT }, workflowStages: { orderBy: { stageOrder: 'asc' } }, personnel: true }
     });
 
     // Notify initial-stage approvers that the edited reservation requires re-review
@@ -2248,23 +2359,14 @@ app.patch('/api/bookings', async (req, res) => {
 });
 
 // DELETE /api/bookings - Cancel a pending reservation while preserving audit history and notifying approvers
-app.delete('/api/bookings', async (req, res) => {
+app.delete('/api/bookings', authenticateToken, async (req, res) => {
   try {
     await expireOverduePendingReservations(prisma);
     const id = req.body?.id || req.query?.id;
     const reason = req.body?.reason || '';
     if (!id) return res.status(400).json({ error: 'Reservation ID required' });
 
-    let actorUser = null;
-    const authHeader = req.headers['authorization'];
-    const token = authHeader && authHeader.split(' ')[1];
-    if (token) {
-      try {
-        actorUser = jwt.verify(token, JWT_SECRET);
-      } catch {
-        return res.status(403).json({ error: 'Invalid token' });
-      }
-    }
+    const actorUser = req.user;
 
     const result = await cancelReservation({
       prisma,
@@ -2294,9 +2396,11 @@ app.delete('/api/bookings', async (req, res) => {
 // ============================================================
 
 // POST /api/approve - Approve or reject a stage
-app.post('/api/approve', async (req, res) => {
+app.post('/api/approve', authenticateToken, async (req, res) => {
   try {
-    const { stageId, action, comments, userEmail } = req.body;
+    const { stageId, action, comments } = req.body;
+    // Always derive approver identity from verified JWT (never trust req.body.userEmail)
+    const userEmail = req.user.email;
 
     if (!stageId || !action || !userEmail) {
       return res.status(400).json({ error: 'Missing required fields' });
@@ -2314,7 +2418,7 @@ app.post('/api/approve', async (req, res) => {
       include: {
         reservation: {
           include: {
-            user: true,
+            user: { select: SAFE_USER_SELECT },
             facility: true,
             workflowStages: { orderBy: { stageOrder: 'asc' } },
             resourceRequests: { include: { resource: true } },
@@ -2349,6 +2453,15 @@ app.post('/api/approve', async (req, res) => {
 
     const reservation = stage.reservation;
     const allStages = reservation.workflowStages;
+
+    // Strict Stage-Role Authorization Matrix (supports both direct and endorsed approvers)
+    const stageAuth = canUserActOnWorkflowStage(req.user, stage, reservation);
+    if (!stageAuth.allowed) {
+      return res.status(403).json({
+        error: stageAuth.reason || 'You are not authorized to act on this workflow stage.',
+      });
+    }
+
     const liveOrgDirectory = await loadLiveOrgDirectory(prisma);
     const sponsorRouting = resolveSponsorRouting(reservation.requestingOrg, reservation.user?.department, liveOrgDirectory);
     const requesterDept = sponsorRouting.shouldSkipDeanStage ? '' : (sponsorRouting.targetDepartment || '');
@@ -2717,7 +2830,7 @@ app.post('/api/approve', async (req, res) => {
     const updated = await prisma.reservation.findUnique({
       where: { id: reservation.id },
       include: {
-        user: true,
+        user: { select: SAFE_USER_SELECT },
         facility: true,
         workflowStages: { orderBy: { stageOrder: 'asc' } },
       },
@@ -2743,18 +2856,12 @@ app.post('/api/approve', async (req, res) => {
 // NOTIFICATION ROUTES
 // ============================================================
 
-app.get('/api/notifications', async (req, res) => {
+app.get('/api/notifications', authenticateToken, async (req, res) => {
   try {
-    const { userEmail } = req.query;
-    if (!userEmail) return res.status(400).json({ error: 'userEmail required' });
-
-    const user = await prisma.user.findUnique({ where: { email: userEmail } });
-    if (!user) return res.status(404).json({ error: 'User not found' });
-
     await expireOverduePendingReservations(prisma);
 
     const notifications = await prisma.notification.findMany({
-      where: { userId: user.id },
+      where: { userId: req.user.id },
       orderBy: { createdAt: 'desc' },
       take: 50,
     });
@@ -2764,52 +2871,53 @@ app.get('/api/notifications', async (req, res) => {
   }
 });
 
-app.patch('/api/notifications', async (req, res) => {
+app.patch('/api/notifications', authenticateToken, async (req, res) => {
   try {
-    const { id, markAll, userEmail } = req.body;
+    const { id, markAll } = req.body;
 
-    if (markAll && userEmail) {
-      const user = await prisma.user.findUnique({ where: { email: userEmail } });
-      if (!user) return res.status(404).json({ error: 'User not found' });
+    if (markAll) {
       await prisma.notification.updateMany({
-        where: { userId: user.id, read: false },
+        where: { userId: req.user.id, read: false },
         data: { read: true },
       });
       return res.json({ success: true });
     }
 
     if (id) {
+      const existing = await prisma.notification.findUnique({ where: { id: String(id) } });
+      if (!existing) return res.status(404).json({ error: 'Notification not found' });
+      if (existing.userId !== req.user.id) {
+        return res.status(403).json({ error: 'Not authorized to modify this notification' });
+      }
       const notification = await prisma.notification.update({
-        where: { id },
+        where: { id: String(id) },
         data: { read: true },
       });
       return res.json(notification);
     }
 
-    res.status(400).json({ error: 'Missing id or markAll+userEmail' });
+    res.status(400).json({ error: 'Missing id or markAll' });
   } catch (error) {
     res.status(500).json({ error: 'Failed to update notification' });
   }
 });
 
-app.delete('/api/notifications', async (req, res) => {
+app.delete('/api/notifications', authenticateToken, async (req, res) => {
   try {
     const id = req.body?.id || req.query?.id;
-    const userEmail = req.body?.userEmail || req.query?.userEmail;
 
     if (id) {
+      const existing = await prisma.notification.findUnique({ where: { id: String(id) } });
+      if (!existing) return res.status(404).json({ error: 'Notification not found' });
+      if (existing.userId !== req.user.id) {
+        return res.status(403).json({ error: 'Not authorized to delete this notification' });
+      }
       await prisma.notification.delete({ where: { id: String(id) } });
       return res.json({ success: true, deletedCount: 1 });
     }
 
-    if (userEmail) {
-      const user = await prisma.user.findUnique({ where: { email: String(userEmail) } });
-      if (!user) return res.status(404).json({ error: 'User not found' });
-      const result = await prisma.notification.deleteMany({ where: { userId: user.id } });
-      return res.json({ success: true, deletedCount: result.count });
-    }
-
-    res.status(400).json({ error: 'Missing id or userEmail' });
+    const result = await prisma.notification.deleteMany({ where: { userId: req.user.id } });
+    return res.json({ success: true, deletedCount: result.count });
   } catch (error) {
     console.error('DELETE /api/notifications error:', error);
     res.status(500).json({ error: 'Failed to clear notifications' });
@@ -2901,7 +3009,7 @@ app.get('/api/resources', async (req, res) => {
   } catch (error) { res.status(500).json({ error: 'Failed to fetch resources' }); }
 });
 
-app.get('/api/equipment-requests', async (req, res) => {
+app.get('/api/equipment-requests', authenticateToken, async (req, res) => {
   try {
     await expireOverduePendingReservations(prisma);
     const { category, status, reservationId } = req.query;
@@ -2916,7 +3024,7 @@ app.get('/api/equipment-requests', async (req, res) => {
       include: {
         resource: true,
         reservation: {
-          include: { user: true, facility: true }
+          include: { user: { select: SAFE_USER_SELECT }, facility: true }
         }
       },
       orderBy: { id: 'desc' },
@@ -2926,8 +3034,11 @@ app.get('/api/equipment-requests', async (req, res) => {
   } catch (error) { res.status(500).json({ error: 'Failed to fetch resource requests' }); }
 });
 
-app.patch('/api/equipment-requests', async (req, res) => {
+app.patch('/api/equipment-requests', authenticateToken, async (req, res) => {
   try {
+    if (!canManageResources(req.user)) {
+      return res.status(403).json({ error: 'Only authorized inventory managers (GBMO, ICT, or Property Office) can update equipment requests.' });
+    }
     const { id, status } = req.body;
     const result = await applyEquipmentRequestUpdate(prisma, {
       id,
@@ -2966,8 +3077,11 @@ app.get('/api/inventory/availability', async (req, res) => {
   } catch (error) { res.status(500).json({ error: 'Failed to fetch availability' }); }
 });
 
-app.post('/api/resources', async (req, res) => {
+app.post('/api/resources', authenticateToken, async (req, res) => {
   try {
+    if (!canManageResources(req.user)) {
+      return res.status(403).json({ error: 'Only Admin, ICT Office, or Property Office can add inventory resources.' });
+    }
     const {
       name, category, quantity, condition, location, notes, managedBy, rentalFee, isShareable,
       goodQuantity, fairQuantity, underRepairQuantity, damagedQuantity, unrepairableQuantity,
@@ -2976,6 +3090,9 @@ app.post('/api/resources', async (req, res) => {
     if (!name || !category) return res.status(400).json({ error: 'Name and category required' });
 
     const normalizedCategory = category === 'quantity' ? 'physical' : category;
+    if (!canManageResourceRecord(req.user, { category: normalizedCategory, managedBy })) {
+      return res.status(403).json({ error: 'You are not authorized to create resources for this office category.' });
+    }
     let createData;
 
     if (Array.isArray(locationAllocations) && locationAllocations.length > 0) {
@@ -3041,8 +3158,11 @@ app.post('/api/resources', async (req, res) => {
   }
 });
 
-app.patch('/api/resources', async (req, res) => {
+app.patch('/api/resources', authenticateToken, async (req, res) => {
   try {
+    if (!canManageResources(req.user)) {
+      return res.status(403).json({ error: 'Only Admin, ICT Office, or Property Office can update inventory resources.' });
+    }
     const {
       id, name, category, quantity, condition, location, notes, rentalFee, isShareable,
       goodQuantity, fairQuantity, underRepairQuantity, damagedQuantity, unrepairableQuantity,
@@ -3051,6 +3171,9 @@ app.patch('/api/resources', async (req, res) => {
     if (!id) return res.status(400).json({ error: 'Resource ID required' });
     const current = await prisma.resource.findUnique({ where: { id } });
     if (!current) return res.status(404).json({ error: 'Resource not found' });
+    if (!canManageResourceRecord(req.user, current)) {
+      return res.status(403).json({ error: 'You are not authorized to modify resources managed by another office.' });
+    }
     let nextName;
     if (name !== undefined) {
       const trimmed = String(name).trim();
@@ -3136,10 +3259,18 @@ app.patch('/api/resources', async (req, res) => {
   } catch (error) { res.status(500).json({ error: 'Failed to update resource' }); }
 });
 
-app.delete('/api/resources', async (req, res) => {
+app.delete('/api/resources', authenticateToken, async (req, res) => {
   try {
+    if (!canManageResources(req.user)) {
+      return res.status(403).json({ error: 'Only Admin, ICT Office, or Property Office can delete inventory resources.' });
+    }
     const { id } = req.body;
     if (!id) return res.status(400).json({ error: 'Resource ID required' });
+    const current = await prisma.resource.findUnique({ where: { id } });
+    if (!current) return res.status(404).json({ error: 'Resource not found' });
+    if (!canManageResourceRecord(req.user, current)) {
+      return res.status(403).json({ error: 'You are not authorized to delete resources managed by another office.' });
+    }
     await prisma.resource.delete({ where: { id } });
     res.json({ success: true });
   } catch (error) { res.status(500).json({ error: 'Failed to delete resource' }); }
@@ -3159,10 +3290,15 @@ app.get('/api/blocked-dates', async (req, res) => {
   } catch (error) { res.status(500).json({ error: 'Failed to fetch blocked dates' }); }
 });
 
-app.post('/api/blocked-dates', async (req, res) => {
+app.post('/api/blocked-dates', authenticateToken, async (req, res) => {
   try {
-    const { facilityId, dateStart, dateEnd, reason, blockedBy } = req.body;
-    if (!facilityId || !dateStart || !dateEnd || !reason || !blockedBy)
+    if (!canManageBlockedDates(req.user)) {
+      return res.status(403).json({ error: 'Only Administrators can block facility dates.' });
+    }
+    const { facilityId, dateStart, dateEnd, reason, blockedEventTypes } = req.body;
+    const blockedBy = req.user.name || req.user.email;
+    const normalizedEventTypes = normalizeBlockedEventTypes(blockedEventTypes);
+    if (!facilityId || !dateStart || !dateEnd || !reason)
       return res.status(400).json({ error: 'All fields required' });
     const parsedStart = new Date(dateStart);
     const parsedEnd = new Date(dateEnd);
@@ -3173,19 +3309,92 @@ app.post('/api/blocked-dates', async (req, res) => {
       return res.status(400).json({ error: 'End date cannot be earlier than start date' });
     }
     const blocked = await prisma.blockedDate.create({
-      data: { facilityId, dateStart: parsedStart, dateEnd: parsedEnd, reason, blockedBy },
+      data: {
+        facilityId,
+        dateStart: parsedStart,
+        dateEnd: parsedEnd,
+        reason,
+        blockedEventTypes: normalizedEventTypes,
+        blockedBy,
+      },
       include: { facility: true },
     });
     res.status(201).json(blocked);
   } catch (error) { res.status(500).json({ error: 'Failed to block dates' }); }
 });
 
-app.delete('/api/blocked-dates', async (req, res) => {
+app.patch('/api/blocked-dates', authenticateToken, async (req, res) => {
   try {
-    const { id } = req.body;
-    if (!id) return res.status(400).json({ error: 'Block ID required' });
-    await prisma.blockedDate.delete({ where: { id } });
-    res.json({ success: true });
+    if (!canManageBlockedDates(req.user)) {
+      return res.status(403).json({ error: 'Only Administrators can edit blocked dates.' });
+    }
+    const { ids, id, facilityIds, dateStart, dateEnd, reason, blockedEventTypes } = req.body;
+    const targetIds = Array.isArray(ids) ? ids.filter(Boolean) : id ? [id] : [];
+    if (!dateStart || !dateEnd || !reason) {
+      return res.status(400).json({ error: 'Start date, end date, and reason are required' });
+    }
+    const parsedStart = new Date(dateStart);
+    const parsedEnd = new Date(dateEnd);
+    if (Number.isNaN(parsedStart.getTime()) || Number.isNaN(parsedEnd.getTime())) {
+      return res.status(400).json({ error: 'Invalid start or end date' });
+    }
+    if (formatBlockBoundaryYmd(parsedEnd) < formatBlockBoundaryYmd(parsedStart)) {
+      return res.status(400).json({ error: 'End date cannot be earlier than start date' });
+    }
+    const normalizedEventTypes = normalizeBlockedEventTypes(blockedEventTypes);
+    const blockedBy = req.user.name || req.user.email;
+
+    if (Array.isArray(facilityIds) && facilityIds.length > 0) {
+      // Replace the group atomically with the updated facility list, dates, event types, and reason
+      await prisma.$transaction(async (tx) => {
+        if (targetIds.length > 0) {
+          await tx.blockedDate.deleteMany({ where: { id: { in: targetIds } } });
+        }
+        await tx.blockedDate.createMany({
+          data: facilityIds.map((facilityId) => ({
+            facilityId: String(facilityId),
+            dateStart: parsedStart,
+            dateEnd: parsedEnd,
+            reason: String(reason).trim(),
+            blockedEventTypes: normalizedEventTypes,
+            blockedBy,
+          })),
+        });
+      });
+      return res.json({ success: true, count: facilityIds.length });
+    }
+
+    if (targetIds.length === 0) {
+      return res.status(400).json({ error: 'Block ID(s) required' });
+    }
+
+    await prisma.blockedDate.updateMany({
+      where: { id: { in: targetIds } },
+      data: {
+        dateStart: parsedStart,
+        dateEnd: parsedEnd,
+        reason: String(reason).trim(),
+        blockedEventTypes: normalizedEventTypes,
+        blockedBy,
+      },
+    });
+    res.json({ success: true, count: targetIds.length });
+  } catch (error) {
+    console.error('PATCH /api/blocked-dates error:', error);
+    res.status(500).json({ error: 'Failed to update blocked dates' });
+  }
+});
+
+app.delete('/api/blocked-dates', authenticateToken, async (req, res) => {
+  try {
+    if (!canManageBlockedDates(req.user)) {
+      return res.status(403).json({ error: 'Only Administrators can remove blocked dates.' });
+    }
+    const { id, ids } = req.body;
+    const targetIds = Array.isArray(ids) ? ids.filter(Boolean) : id ? [id] : [];
+    if (targetIds.length === 0) return res.status(400).json({ error: 'Block ID required' });
+    await prisma.blockedDate.deleteMany({ where: { id: { in: targetIds } } });
+    res.json({ success: true, deletedCount: targetIds.length });
   } catch (error) { res.status(500).json({ error: 'Failed to remove block' }); }
 });
 
@@ -3193,13 +3402,14 @@ app.delete('/api/blocked-dates', async (req, res) => {
 // PAYMENT ROUTES (SRS Key Feature 3 — External Clients Only)
 // ============================================================
 
-// GET /api/payments — GBMO sees all; external client sees only their own
-app.get('/api/payments', async (req, res) => {
+// GET /api/payments — GBMO/Accounting sees all; external client sees only their own
+app.get('/api/payments', authenticateToken, async (req, res) => {
   try {
-    const { userEmail } = req.query;
     const where = {};
-    if (userEmail) {
-      const user = await prisma.user.findUnique({ where: { email: userEmail } });
+    if (!canManagePaymentsAsStaff(req.user)) {
+      where.reservation = { userId: req.user.id };
+    } else if (req.query.userEmail) {
+      const user = await prisma.user.findUnique({ where: { email: String(req.query.userEmail) } });
       if (user) where.reservation = { userId: user.id };
     }
     const payments = await prisma.payment.findMany({
@@ -3219,9 +3429,12 @@ app.get('/api/payments', async (req, res) => {
   } catch (error) { res.status(500).json({ error: 'Failed to fetch payments' }); }
 });
 
-// POST /api/payments — Create payment record (GBMO triggers for approved guest reservations)
-app.post('/api/payments', async (req, res) => {
+// POST /api/payments — Create payment record (GBMO/Accounting triggers for approved guest reservations)
+app.post('/api/payments', authenticateToken, async (req, res) => {
   try {
+    if (!canManagePaymentsAsStaff(req.user)) {
+      return res.status(403).json({ error: 'Only Admin or Accounting staff can create payment invoices.' });
+    }
     const { reservationId, amountDue, notes, paymentDeadlineHours = 48 } = req.body;
     if (!reservationId || amountDue === undefined)
       return res.status(400).json({ error: 'reservationId and amountDue required' });
@@ -3250,7 +3463,7 @@ app.post('/api/payments', async (req, res) => {
     // SRS 4.1.1: Notify client that payment is required
     const reservation = await prisma.reservation.findUnique({
       where: { id: reservationId },
-      include: { user: true, facility: true }
+      include: { user: { select: SAFE_USER_SELECT }, facility: true }
     });
     if (reservation) {
       await prisma.notification.create({
@@ -3268,10 +3481,27 @@ app.post('/api/payments', async (req, res) => {
 });
 
 // PATCH /api/payments — External client submits proof (SRS 3.1.3–3.1.4)
-app.patch('/api/payments', async (req, res) => {
+app.patch('/api/payments', authenticateToken, async (req, res) => {
   try {
-    const { id, orNumber, amountPaid, paymentDate, paymentMethod, receiptPhotoUrl, paymentStatus, performedBy } = req.body;
+    const { id, orNumber, amountPaid, paymentDate, paymentMethod, receiptPhotoUrl, paymentStatus } = req.body;
     if (!id) return res.status(400).json({ error: 'Payment ID required' });
+
+    const existingPayment = await prisma.payment.findUnique({
+      where: { id },
+      include: { reservation: { select: { userId: true } } },
+    });
+    if (!existingPayment) return res.status(404).json({ error: 'Payment not found' });
+
+    const isOwner = existingPayment.reservation?.userId === req.user.id;
+    const isFinanceStaff = canManagePaymentsAsStaff(req.user);
+    if (!isOwner && !isFinanceStaff) {
+      return res.status(403).json({ error: 'Not authorized to update this payment record.' });
+    }
+    // Non-finance owners may only submit proof (pending_verification), never self-verify
+    if (!isFinanceStaff && paymentStatus && paymentStatus !== 'pending_verification') {
+      return res.status(403).json({ error: 'Only Accounting or Admin can change payment verification status.' });
+    }
+    const performedBy = req.user.email;
     const data = {};
     if (orNumber !== undefined) data.orNumber = orNumber;
     if (amountPaid !== undefined) data.amountPaid = parseFloat(amountPaid);
@@ -3365,17 +3595,22 @@ app.patch('/api/payments', async (req, res) => {
   } catch (error) { res.status(500).json({ error: 'Failed to update payment' }); }
 });
 
-// POST /api/payments/verify — GBMO verifies or rejects (SRS 3.1.5–3.1.6)
-app.post('/api/payments/verify', async (req, res) => {
+// POST /api/payments/verify — GBMO/Accounting verifies or rejects (SRS 3.1.5–3.1.6)
+app.post('/api/payments/verify', authenticateToken, async (req, res) => {
   try {
-    const { id, action, rejectionReason, verifiedBy, performedBy } = req.body;
+    if (!canManagePaymentsAsStaff(req.user)) {
+      return res.status(403).json({ error: 'Only Admin or Accounting staff can verify or reject payments.' });
+    }
+    const { id, action, rejectionReason } = req.body;
+    const verifiedBy = req.user.name || req.user.email;
+    const performedBy = req.user.email;
     if (!id || !action) return res.status(400).json({ error: 'id and action required' });
 
     const payment = await prisma.payment.findUnique({
       where: { id },
       include: {
         reservation: {
-          include: { user: true, facility: true }
+          include: { user: { select: SAFE_USER_SELECT }, facility: true }
         }
       }
     });
@@ -3532,9 +3767,14 @@ app.get('/api/audit-logs', authenticateToken, async (req, res) => {
 // USER MANAGEMENT ROUTES (Full CRUD, Admin & Scoped Heads)
 // ============================================================
 
-app.get('/api/users', async (req, res) => {
+app.get('/api/users', authenticateToken, async (req, res) => {
   try {
     const { email } = req.query;
+    const reqEmailLower = email ? String(email).trim().toLowerCase() : '';
+    const isSelfQuery = Boolean(reqEmailLower && reqEmailLower === String(req.user.email || '').trim().toLowerCase());
+    if (!isSelfQuery && !['admin', 'faculty', 'staff'].includes(String(req.user.role || '').toLowerCase())) {
+      return res.status(403).json({ error: 'You are not authorized to list user directory records.' });
+    }
     const users = await prisma.user.findMany({
       where: email ? { email: String(email) } : undefined,
       select: {
@@ -3584,38 +3824,42 @@ function checkAdminSubProfileGuard(req, targetUser) {
   return null;
 }
 
-app.patch('/api/users', async (req, res) => {
+app.patch('/api/users', authenticateToken, async (req, res) => {
   try {
     const { id, name, email, role, subtype, department, idNumber, organizations, isVerified, status, isSuperUser, password } = req.body;
     if (!id) return res.status(400).json({ error: 'User ID required' });
     const existing = await prisma.user.findUnique({ where: { id }, select: { email: true, name: true, role: true, subtype: true, status: true, isSuperUser: true, isVerified: true } });
-    const guardError = checkAdminSubProfileGuard(req, existing);
+    if (!existing) return res.status(404).json({ error: 'User not found' });
+
+    const isSelfEdit = String(req.user.id) === String(id);
+    const isManager = canCreatePrivilegedUser(req.user);
+    if (!isSelfEdit && !isManager) {
+      return res.status(403).json({ error: 'You are not authorized to modify other user accounts.' });
+    }
+    const guardError = isSelfEdit ? null : checkAdminSubProfileGuard(req, existing);
     if (guardError) return res.status(403).json({ error: guardError });
 
-    let actorEmail = 'admin@unc.edu.ph';
-    let actorId = id;
-    let isActorGlobal = false;
-    try {
-      const authHeader = req.headers['authorization'];
-      const token = authHeader && authHeader.split(' ')[1];
-      if (token) {
-        const dec = jwt.verify(token, JWT_SECRET);
-        actorEmail = dec?.email || actorEmail;
-        actorId = dec?.id || actorId;
-        isActorGlobal = String(dec?.subtype || '').toLowerCase() === 'global_admin' || dec?.isSuperUser === true;
+    const actorEmail = req.user.email;
+    const actorId = req.user.id;
+    const isActorGlobal = isGlobalAdminUser(req.user);
+
+    // Prevent non-managers editing their own profile from escalating role/verification/status/super-user
+    if (isSelfEdit && !isManager) {
+      if (role !== undefined || subtype !== undefined || isVerified !== undefined || status !== undefined || isSuperUser !== undefined) {
+        return res.status(403).json({ error: 'You cannot change your own role, verification, or status.' });
       }
-    } catch { /* ignore */ }
+    }
 
     const updateData = {};
     if (name) updateData.name = name;
-    if (email) updateData.email = email;
-    if (role) updateData.role = role.toLowerCase();
-    if (subtype !== undefined) updateData.subtype = subtype || null;
+    if (email && isManager) updateData.email = email;
+    if (role && isManager) updateData.role = role.toLowerCase();
+    if (subtype !== undefined && isManager) updateData.subtype = subtype || null;
     if (department !== undefined) updateData.department = department;
     if (idNumber !== undefined) updateData.idNumber = idNumber;
     if (organizations !== undefined) updateData.organizations = organizations;
-    if (isVerified !== undefined) updateData.isVerified = isVerified;
-    if (status !== undefined) {
+    if (isVerified !== undefined && isManager) updateData.isVerified = isVerified;
+    if (status !== undefined && isManager) {
       const normStatus = String(status).trim().toLowerCase();
       updateData.status = normStatus;
       updateData.deactivatedAt = normStatus === 'active' ? null : new Date();
@@ -3626,7 +3870,7 @@ app.patch('/api/users', async (req, res) => {
       }
       updateData.isSuperUser = Boolean(isSuperUser);
     }
-    if (password) updateData.passwordHash = await bcrypt.hash(password, 10);
+    if (password && (isManager || isSelfEdit)) updateData.passwordHash = await bcrypt.hash(password, 10);
 
     const user = await prisma.user.update({
       where: { id },
@@ -3680,25 +3924,23 @@ app.patch('/api/users', async (req, res) => {
   }
 });
 
-app.delete('/api/users', async (req, res) => {
+app.delete('/api/users', authenticateToken, async (req, res) => {
   try {
+    if (!canCreatePrivilegedUser(req.user)) {
+      return res.status(403).json({ error: 'You are not authorized to delete user accounts.' });
+    }
     const { id } = req.body;
     if (!id) return res.status(400).json({ error: 'User ID required' });
-    const existing = await prisma.user.findUnique({ where: { id }, select: { email: true, name: true, role: true, subtype: true } });
+    const existing = await prisma.user.findUnique({ where: { id }, select: { email: true, name: true, role: true, subtype: true, isSuperUser: true } });
+    if (!existing) return res.status(404).json({ error: 'User not found' });
+    if (existing.isSuperUser && !isGlobalAdminUser(req.user)) {
+      return res.status(403).json({ error: 'Only a Global Administrator can delete a super-user account.' });
+    }
     const guardError = checkAdminSubProfileGuard(req, existing);
     if (guardError) return res.status(403).json({ error: guardError });
 
-    let actorEmail = 'admin@unc.edu.ph';
-    let actorId = null;
-    try {
-      const authHeader = req.headers['authorization'];
-      const token = authHeader && authHeader.split(' ')[1];
-      if (token) {
-        const dec = jwt.verify(token, JWT_SECRET);
-        actorEmail = dec?.email || actorEmail;
-        actorId = dec?.id || null;
-      }
-    } catch { /* ignore */ }
+    const actorEmail = req.user.email;
+    const actorId = req.user.id;
 
     await prisma.notification.deleteMany({ where: { userId: id } });
     await prisma.auditLog.deleteMany({ where: { userId: id } });
@@ -3979,6 +4221,10 @@ async function findBlockedDateConflict(prismaClient, facilityId, facilityName, c
       isSameOrOverlappingVenue(facilityName, block.facility?.name);
     if (!matchesFacility) continue;
 
+    if (candidate?.eventCategory && !doesBlockApplyToEventCategory(block.blockedEventTypes, candidate.eventCategory)) {
+      continue;
+    }
+
     const startYmd = formatBlockBoundaryYmd(block.dateStart);
     const endYmd = formatBlockBoundaryYmd(block.dateEnd);
     if (!startYmd || !endYmd) continue;
@@ -3990,6 +4236,7 @@ async function findBlockedDateConflict(prismaClient, facilityId, facilityName, c
           slot,
           facilityName: block.facility?.name || facilityName,
           reason: block.reason || 'Facility blocked by administration',
+          blockedEventTypes: block.blockedEventTypes || 'all',
         };
       }
     }
@@ -4144,6 +4391,7 @@ async function findApproversByStage(stage, requesterDept = '', reservation = nul
 // Post-defense feature routes (notes / follow-up / invoice / staff capacity / suggestions)
 registerCollaborationRoutes(app, {
   prisma,
+  authenticateToken,
   findApproversByStage,
   findBookingConflict,
   cancelReservation,
@@ -4216,8 +4464,11 @@ app.post('/api/bookings/:id/clear', authenticateToken, async (req, res) => {
   }
 });
 
-// Mailer & SMS status check (tells UI/devs whether Gmail SMTP and SMS webhook are active in .env)
-app.get('/api/system/mail-status', (_req, res) => {
+// Mailer & SMS status check (admin only)
+app.get('/api/system/mail-status', authenticateToken, (req, res) => {
+  if (String(req.user.role || '').toLowerCase() !== 'admin') {
+    return res.status(403).json({ error: 'Admin access required' });
+  }
   const cfg = getSmtpConfig();
   const smsCfg = getSmsConfig();
   res.json({

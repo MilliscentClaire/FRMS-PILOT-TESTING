@@ -12,6 +12,7 @@ import {
   isCoreProtectedPersonnelRole,
   slugifyPersonnelRole,
 } from '../../lib/personnelServiceUtils.js';
+import { SAFE_USER_SELECT, isGbmoAdminUser } from '../../lib/rbacUtils.js';
 
 const FOLLOW_UP_COOLDOWN_HOURS = 12;
 
@@ -37,15 +38,11 @@ function normalizeInvoiceItems(items) {
 }
 
 export function registerCollaborationRoutes(app, deps) {
-  const { prisma, findApproversByStage, findBookingConflict, cancelReservation } = deps;
-
-  async function getActor(email) {
-    if (!email) return null;
-    return prisma.user.findUnique({ where: { email } });
-  }
+  const { prisma, authenticateToken, findApproversByStage, findBookingConflict, cancelReservation } = deps;
+  const requireAuth = authenticateToken || ((_req, _res, next) => next());
 
   const isAccountant = (u) => u && u.role === 'staff' && ['accountant', 'accounting_staff'].includes(u.subtype);
-  const isGbmo = (u) => u && u.role === 'admin' && (u.subtype === 'gbmo' || !u.subtype);
+  const isGbmo = (u) => isGbmoAdminUser(u);
   const isApproverRole = (u) =>
     u && ['admin', 'staff', 'faculty'].includes(u.role);
 
@@ -53,7 +50,7 @@ export function registerCollaborationRoutes(app, deps) {
     return prisma.reservation.findUnique({
       where: { id },
       include: {
-        user: true,
+        user: { select: SAFE_USER_SELECT },
         facility: true,
         workflowStages: { orderBy: { stageOrder: 'asc' } },
         payments: true,
@@ -84,7 +81,7 @@ export function registerCollaborationRoutes(app, deps) {
   // ----------------------------------------------------------------
   // NOTES (heads-up / follow-up / VIP reconsideration / approver note)
   // ----------------------------------------------------------------
-  app.get('/api/reservation-notes', async (req, res) => {
+  app.get('/api/reservation-notes', requireAuth, async (req, res) => {
     try {
       const { reservationId } = req.query;
       if (!reservationId) return res.status(400).json({ error: 'reservationId required' });
@@ -102,15 +99,15 @@ export function registerCollaborationRoutes(app, deps) {
     }
   });
 
-  app.post('/api/reservation-notes', async (req, res) => {
+  app.post('/api/reservation-notes', requireAuth, async (req, res) => {
     try {
-      const { reservationId, kind, message, userEmail } = req.body;
+      const { reservationId, kind, message } = req.body;
       const allowedKinds = ['heads-up', 'follow-up', 'reconsideration', 'approver-note', 'damage', 'supporting-letter'];
-      if (!reservationId || !allowedKinds.includes(kind) || !String(message || '').trim() || !userEmail) {
-        return res.status(400).json({ error: 'reservationId, kind, message and userEmail are required' });
+      if (!reservationId || !allowedKinds.includes(kind) || !String(message || '').trim()) {
+        return res.status(400).json({ error: 'reservationId, kind, and message are required' });
       }
-      const actor = await getActor(userEmail);
-      if (!actor) return res.status(404).json({ error: 'User not found' });
+      const actor = req.user;
+      if (!actor) return res.status(401).json({ error: 'Authentication required' });
       const reservation = await loadReservation(reservationId);
       if (!reservation) return res.status(404).json({ error: 'Reservation not found' });
 
@@ -214,13 +211,13 @@ export function registerCollaborationRoutes(app, deps) {
   });
 
   // Approver decision on a reconsideration / VIP request
-  app.post('/api/reservations/reconsideration', async (req, res) => {
+  app.post('/api/reservations/reconsideration', requireAuth, async (req, res) => {
     try {
-      const { reservationId, decision, remarks, userEmail } = req.body;
-      if (!reservationId || !['grant', 'decline'].includes(decision) || !userEmail) {
-        return res.status(400).json({ error: 'reservationId, decision (grant|decline) and userEmail required' });
+      const { reservationId, decision, remarks } = req.body;
+      if (!reservationId || !['grant', 'decline'].includes(decision)) {
+        return res.status(400).json({ error: 'reservationId and decision (grant|decline) required' });
       }
-      const actor = await getActor(userEmail);
+      const actor = req.user;
       if (!actor || !(actor.role === 'admin')) {
         return res.status(403).json({ error: 'Only GBMO / VPAA can decide on reconsideration requests.' });
       }
@@ -314,10 +311,10 @@ export function registerCollaborationRoutes(app, deps) {
   // ----------------------------------------------------------------
   // INVOICE (Accountant) + AFFORDABILITY HEADS-UP (Client)
   // ----------------------------------------------------------------
-  app.post('/api/payments/invoice', async (req, res) => {
+  app.post('/api/payments/invoice', requireAuth, async (req, res) => {
     try {
-      const { reservationId, items, note, userEmail } = req.body;
-      const actor = await getActor(userEmail);
+      const { reservationId, items, note } = req.body;
+      const actor = req.user;
       if (!isAccountant(actor) && !isGbmo(actor)) {
         return res.status(403).json({ error: 'Only the Accountant can issue or revise an invoice.' });
       }
@@ -385,13 +382,13 @@ export function registerCollaborationRoutes(app, deps) {
   });
 
   // Client: "I can't pay that much" - request cost reduction (drop optional items / shorten) or cancel
-  app.post('/api/payments/heads-up', async (req, res) => {
+  app.post('/api/payments/heads-up', requireAuth, async (req, res) => {
     try {
-      const { paymentId, action, message, dropItems, userEmail } = req.body;
-      if (!paymentId || !['reduce', 'cancel'].includes(action) || !userEmail) {
-        return res.status(400).json({ error: 'paymentId, action (reduce|cancel) and userEmail are required' });
+      const { paymentId, action, message, dropItems } = req.body;
+      if (!paymentId || !['reduce', 'cancel'].includes(action)) {
+        return res.status(400).json({ error: 'paymentId and action (reduce|cancel) are required' });
       }
-      const actor = await getActor(userEmail);
+      const actor = req.user;
       const payment = await prisma.payment.findUnique({ where: { id: paymentId } });
       if (!actor || !payment) return res.status(404).json({ error: 'Payment or user not found' });
       const reservation = await loadReservation(payment.reservationId);
@@ -442,7 +439,7 @@ export function registerCollaborationRoutes(app, deps) {
   // ----------------------------------------------------------------
   // STAFF CAPACITY (GBMO) + ASSIGNED STAFF NAMES (unit heads)
   // ----------------------------------------------------------------
-  app.get('/api/staff-capacity', async (req, res) => {
+  app.get('/api/staff-capacity', requireAuth, async (req, res) => {
     try {
       const activeOnly = String(req.query?.activeOnly || '').toLowerCase() === 'true';
       const rows = await prisma.staffCapacity.findMany({ orderBy: { role: 'asc' } });
@@ -453,10 +450,10 @@ export function registerCollaborationRoutes(app, deps) {
     }
   });
 
-  app.post('/api/staff-capacity', async (req, res) => {
+  app.post('/api/staff-capacity', requireAuth, async (req, res) => {
     try {
-      const { label, role: rawRole, available, note, userEmail } = req.body;
-      const actor = await getActor(userEmail);
+      const { label, role: rawRole, available, note } = req.body;
+      const actor = req.user;
       if (!isGbmo(actor)) return res.status(403).json({ error: 'Only GBMO can add personnel services.' });
 
       const cleanLabel = String(label || '').trim();
@@ -513,10 +510,10 @@ export function registerCollaborationRoutes(app, deps) {
     }
   });
 
-  app.put('/api/staff-capacity', async (req, res) => {
+  app.put('/api/staff-capacity', requireAuth, async (req, res) => {
     try {
-      const { role, label, available, note, isArchived, userEmail } = req.body;
-      const actor = await getActor(userEmail);
+      const { role, label, available, note, isArchived } = req.body;
+      const actor = req.user;
       if (!isGbmo(actor)) return res.status(403).json({ error: 'Only GBMO can set staff capacity.' });
       if (!role) return res.status(400).json({ error: 'role required' });
 
@@ -550,10 +547,10 @@ export function registerCollaborationRoutes(app, deps) {
     }
   });
 
-  app.delete('/api/staff-capacity', async (req, res) => {
+  app.delete('/api/staff-capacity', requireAuth, async (req, res) => {
     try {
-      const { role, mode, userEmail } = req.body;
-      const actor = await getActor(userEmail);
+      const { role, mode } = req.body;
+      const actor = req.user;
       if (!isGbmo(actor)) return res.status(403).json({ error: 'Only GBMO can manage personnel services.' });
       if (!role) return res.status(400).json({ error: 'role required' });
 
@@ -605,10 +602,10 @@ export function registerCollaborationRoutes(app, deps) {
   });
 
   // Unit head records the real names of the personnel assigned to a reservation (liability)
-  app.patch('/api/reservation-personnel', async (req, res) => {
+  app.patch('/api/reservation-personnel', requireAuth, async (req, res) => {
     try {
-      const { id, names, userEmail } = req.body;
-      const actor = await getActor(userEmail);
+      const { id, names } = req.body;
+      const actor = req.user;
       if (!actor || !['staff', 'admin'].includes(actor.role)) {
         return res.status(403).json({ error: 'Only unit heads / GBMO can assign staff.' });
       }
@@ -639,7 +636,7 @@ export function registerCollaborationRoutes(app, deps) {
   // ----------------------------------------------------------------
   // SMART SUGGESTIONS - alternative venues and dates for a taken slot
   // ----------------------------------------------------------------
-  app.get('/api/suggestions', async (req, res) => {
+  app.get('/api/suggestions', requireAuth, async (req, res) => {
     try {
       const { facilityName, dates, dateTimes, timeStart, timeEnd, attendees } = req.query;
       if (!facilityName) return res.status(400).json({ error: 'facilityName required' });

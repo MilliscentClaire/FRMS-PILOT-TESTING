@@ -200,14 +200,15 @@ model ResourceRequest {
 }
 
 model BlockedDate {
-  id          String   @id @default(uuid())
-  facilityId  String
-  facility    Facility @relation(fields: [facilityId], references: [id])
-  dateStart   DateTime
-  dateEnd     DateTime
-  reason      String
-  blockedBy   String
-  createdAt   DateTime @default(now())
+  id                String   @id @default(uuid())
+  facilityId        String
+  facility          Facility @relation(fields: [facilityId], references: [id])
+  dateStart         DateTime
+  dateEnd           DateTime
+  reason            String
+  blockedEventTypes String   @default("all") // 'all' or comma-separated: 'internal_academic', 'internal_non_academic', 'external'
+  blockedBy         String
+  createdAt         DateTime @default(now())
 }
 
 // Payment Management for External/Guest Clients only

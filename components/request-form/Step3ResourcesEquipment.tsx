@@ -226,9 +226,6 @@ function ResourceRow({
   const showChecked = bundled ? !optedOut : discontinued ? false : checked;
   const detailParts = [
     location?.trim() || "",
-    condition && condition.toLowerCase() !== "good"
-      ? `Condition: ${condition.replace(/_/g, " ")}`
-      : "",
     notes?.trim() || "",
   ].filter(Boolean);
   return (

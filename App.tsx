@@ -456,17 +456,21 @@ function App() {
         onClearAllNotifications={handleClearAllNotifications}
       >
         <Routes>
-          <Route path="/" element={<Navigate to="/calendar" replace />} />
+          <Route path="/" element={<Navigate to={currentUser.isEndorsed ? "/approvals" : "/calendar"} replace />} />
           <Route path="/dashboard" element={
-            currentUser.role?.toLowerCase() === 'staff'
-              ? <StaffDashboard currentUser={currentUser} />
-              : <Dashboard currentUser={currentUser} onNavigate={(p) => navigate(`/${p}`)} />
+            currentUser.isEndorsed
+              ? <Navigate to="/approvals" replace />
+              : currentUser.role?.toLowerCase() === 'staff'
+                ? <StaffDashboard currentUser={currentUser} />
+                : <Dashboard currentUser={currentUser} onNavigate={(p) => navigate(`/${p}`)} />
           } />
           <Route path="/request" element={
-            // Internal users + guests can submit; accountant staff cannot
-            currentUser.subtype === 'accountant'
-              ? <Navigate to="/dashboard" replace />
-              : <RequestForm currentUser={currentUser} />
+            // Endorsed delegates & accounting staff cannot submit new requests
+            currentUser.isEndorsed
+              ? <Navigate to="/approvals" replace />
+              : ['accountant', 'accounting_staff'].includes(currentUser.subtype || '')
+                ? <Navigate to="/dashboard" replace />
+                : <RequestForm currentUser={currentUser} />
           } />
           <Route path="/calendar" element={<CalendarView currentUser={currentUser} />} />
           <Route path="/approvals" element={
@@ -493,74 +497,95 @@ function App() {
               : <Navigate to={currentUser.isEndorsed ? "/approvals" : "/dashboard"} replace />
           } />
           <Route path="/reports" element={
-            currentUser.role === 'admin'
+            !currentUser.isEndorsed && currentUser.role === 'admin'
               ? <Reports currentUser={currentUser} />
-              : <Navigate to="/dashboard" replace />
+              : <Navigate to={currentUser.isEndorsed ? "/approvals" : "/dashboard"} replace />
           } />
           <Route path="/users" element={
-            canManageUsers(currentUser)
+            !currentUser.isEndorsed && canManageUsers(currentUser)
               ? <UserManagement currentUser={currentUser} />
-              : <Navigate to="/dashboard" replace />
+              : <Navigate to={currentUser.isEndorsed ? "/approvals" : "/dashboard"} replace />
           } />
           <Route path="/facilities" element={
-            ((currentUser.role === 'admin' && ['gbmo', 'global_admin'].includes(currentUser.subtype || '')) ||
-              (currentUser.role === 'staff' && currentUser.subtype === 'property_office'))
+            !currentUser.isEndorsed && (
+              (currentUser.role === 'admin' && ['gbmo', 'global_admin', ''].includes(currentUser.subtype || '')) ||
+              (currentUser.role === 'staff' && currentUser.subtype === 'property_office')
+            )
               ? <FacilityManagement currentUser={currentUser} />
-              : <Navigate to="/dashboard" replace />
+              : <Navigate to={currentUser.isEndorsed ? "/approvals" : "/dashboard"} replace />
           } />
           <Route path="/services-fees" element={
-            (currentUser.role === 'guest' ||
-              (currentUser.role === 'admin' && ['gbmo', 'global_admin'].includes(currentUser.subtype || '')) ||
-              (currentUser.role === 'staff' && ['accountant', 'accounting_staff', 'property_office'].includes(currentUser.subtype || '')))
+            !currentUser.isEndorsed && (
+              currentUser.role === 'guest' ||
+              (currentUser.role === 'admin' && ['gbmo', 'global_admin', ''].includes(currentUser.subtype || '')) ||
+              (currentUser.role === 'staff' && ['accountant', 'accounting_staff', 'property_office'].includes(currentUser.subtype || ''))
+            )
               ? <ExternalServicesCatalog currentUser={currentUser} />
-              : <Navigate to="/dashboard" replace />
+              : <Navigate to={currentUser.isEndorsed ? "/approvals" : "/dashboard"} replace />
           } />
           <Route path="/blocking" element={
-            currentUser.role === 'admin'
+            !currentUser.isEndorsed && currentUser.role === 'admin'
               ? <FacilityBlocking currentUser={currentUser} />
-              : <Navigate to="/dashboard" replace />
+              : <Navigate to={currentUser.isEndorsed ? "/approvals" : "/dashboard"} replace />
           } />
-          <Route path="/tracking" element={<RequestTracking currentUser={currentUser} />} />
+          <Route path="/tracking" element={
+            currentUser.isEndorsed
+              ? <Navigate to="/approvals" replace />
+              : <RequestTracking currentUser={currentUser} />
+          } />
           <Route path="/bookings" element={
-            currentUser.role === 'admin'
+            !currentUser.isEndorsed && currentUser.role === 'admin'
               ? <AllBookings currentUser={currentUser} />
-              : <Navigate to="/dashboard" replace />
+              : <Navigate to={currentUser.isEndorsed ? "/approvals" : "/dashboard"} replace />
           } />
           <Route path="/payments" element={
-            // SRS: Guest submits proof; Accountant verifies; GBMO admin oversees
-            (
+            // SRS: Guest submits proof; Accountant verifies; GBMO / Global Admin oversees
+            !currentUser.isEndorsed && (
               currentUser.role === 'guest' ||
-              (currentUser.role === 'admin' && currentUser.subtype === 'gbmo') ||
+              (currentUser.role === 'admin' && ['gbmo', 'global_admin', ''].includes(currentUser.subtype || '')) ||
               (currentUser.role === 'staff' && ['accountant', 'accounting_staff'].includes(currentUser.subtype || '')) ||
               currentUser.role === 'student' ||
               currentUser.role === 'faculty'
             )
               ? <PaymentManagement currentUser={currentUser} />
-              : <Navigate to="/dashboard" replace />
+              : <Navigate to={currentUser.isEndorsed ? "/approvals" : "/dashboard"} replace />
           } />
-          <Route path="/profile" element={<Profile currentUser={currentUser} />} />
+          <Route path="/profile" element={
+            currentUser.isEndorsed
+              ? <Navigate to="/approvals" replace />
+              : <Profile currentUser={currentUser} />
+          } />
           <Route path="/equipment" element={
-            <EquipmentManagement
-              currentUser={currentUser}
-              categoryFilter={
-                currentUser.role === 'staff' && currentUser.subtype === 'technical' ? 'technical'
-                : undefined // ict_head filtering handled inside component
-              }
-            />
+            !currentUser.isEndorsed && (
+              currentUser.role === 'admin' ||
+              (currentUser.role === 'staff' && ['technical', 'ict_head', 'ict_tech_head', 'ict_supervisor', 'lab_custodian', 'property_office'].includes(currentUser.subtype || ''))
+            )
+              ? (
+                <EquipmentManagement
+                  currentUser={currentUser}
+                  categoryFilter={
+                    currentUser.role === 'staff' && currentUser.subtype === 'technical' ? 'technical'
+                    : undefined // ict_head filtering handled inside component
+                  }
+                />
+              )
+              : <Navigate to={currentUser.isEndorsed ? "/approvals" : "/dashboard"} replace />
           } />
 
           <Route path="/resource-calendar" element={
-            currentUser.role === 'admin' ||
-            (currentUser.role === 'staff' && ['technical', 'ict_head', 'ict_tech_head', 'ict_supervisor', 'lab_custodian', 'gbmo'].includes(currentUser.subtype || ''))
+            !currentUser.isEndorsed && (
+              currentUser.role === 'admin' ||
+              (currentUser.role === 'staff' && ['technical', 'ict_head', 'ict_tech_head', 'ict_supervisor', 'lab_custodian', 'gbmo', 'property_office'].includes(currentUser.subtype || ''))
+            )
               ? <ResourceCalendar currentUser={currentUser} />
-              : <Navigate to="/dashboard" replace />
+              : <Navigate to={currentUser.isEndorsed ? "/approvals" : "/dashboard"} replace />
           } />
           <Route path="/adviser-queue" element={
-            currentUser.role === 'faculty' && currentUser.subtype === 'advisor'
+            !currentUser.isEndorsed && currentUser.role === 'faculty' && currentUser.subtype === 'advisor'
               ? <AdviserDashboard currentUser={currentUser} />
-              : <Navigate to="/dashboard" replace />
+              : <Navigate to={currentUser.isEndorsed ? "/approvals" : "/dashboard"} replace />
           } />
-          <Route path="*" element={<Navigate to="/calendar" replace />} />
+          <Route path="*" element={<Navigate to={currentUser.isEndorsed ? "/approvals" : "/calendar"} replace />} />
         </Routes>
       </Layout>
       <Toaster />
