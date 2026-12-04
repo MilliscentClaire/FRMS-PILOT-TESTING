@@ -37,6 +37,7 @@ export function SignIn({
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const SHOW_DEMO_CREDENTIALS = import.meta.env.VITE_SHOW_DEMO_ACCOUNTS === "true";
   const [isForgotPasswordOpen, setIsForgotPasswordOpen] = useState(false);
   const [showDemoAccounts, setShowDemoAccounts] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -360,14 +361,16 @@ export function SignIn({
                 Sign up
               </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowDemoAccounts(true)}
-              className="inline-flex items-center gap-1.5 font-medium text-[#18181B] hover:text-[#8B1522] transition-colors"
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-              <span>Demo Credentials</span>
-            </button>
+            {SHOW_DEMO_CREDENTIALS && (
+              <button
+                type="button"
+                onClick={() => setShowDemoAccounts(true)}
+                className="inline-flex items-center gap-1.5 font-medium text-[#18181B] hover:text-[#8B1522] transition-colors"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>Demo Credentials</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -435,7 +438,7 @@ export function SignIn({
       />
 
       {/* Demo Credentials Modal (Moved outside layout containers for z-index) */}
-      {showDemoAccounts && (
+      {SHOW_DEMO_CREDENTIALS && showDemoAccounts && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 pb-20 sm:pb-4">
           <div className="bg-white rounded-2xl w-full max-w-lg max-h-[82dvh] overflow-y-auto shadow-2xl animate-in fade-in zoom-in duration-200 relative z-[101]">
             <div className="sticky top-0 bg-white/90 backdrop-blur-md border-b border-zinc-100 p-4 flex justify-between items-center z-10">
