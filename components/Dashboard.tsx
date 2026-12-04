@@ -87,7 +87,8 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
   const isSafetyOfficer =
     currentUser.role === "staff" && currentUser.subtype === "safety_officer";
   const isAccountant =
-    currentUser.role === "staff" && currentUser.subtype === "accountant";
+    currentUser.role === "staff" &&
+    ["accountant", "accounting_staff"].includes(currentUser.subtype || "");
   const isVenueCoord =
     currentUser.role === "staff" && currentUser.subtype === "venue_coordinator";
   const isVPAdmin = currentUser.subtype === "vp_administration";
@@ -97,6 +98,7 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
 
   const getMyStage = (request: any) => {
     const stages = request.workflowStages || [];
+    const userEmailLower = (currentUser.email || "").toLowerCase();
     if (isSportsDevelopmentOffice) {
       return stages.find(
         (s: any) =>
@@ -133,10 +135,59 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
     }
     if (isAccountant) {
       return stages.find(
-        (s: any) => s.status === "pending" && s.roleType === "accountant",
+        (s: any) =>
+          s.status === "pending" &&
+          (s.roleType === "accountant" || s.roleType === "accountant-revalidation"),
       );
     }
     if (currentUser.role === "faculty") {
+      const isEndorsedReplacement = Boolean(
+        request.endorsedAdviserEmail &&
+          request.endorsedAdviserEmail.toLowerCase() === userEmailLower,
+      );
+      const isNamedAdviser = Boolean(
+        request.adviserEmail &&
+          request.adviserEmail.toLowerCase() === userEmailLower,
+      );
+      if (isEndorsedReplacement || isNamedAdviser) {
+        const adviserStage = stages.find(
+          (s: any) =>
+            s.status === "pending" &&
+            (s.roleType === "organization-adviser" ||
+              (s.stageName || "").toLowerCase().includes("organization adviser")),
+        );
+        if (adviserStage) return adviserStage;
+      }
+      if (currentUser.subtype === "advisor") {
+        const adviserStage = stages.find(
+          (s: any) =>
+            s.status === "pending" &&
+            (s.roleType === "organization-adviser" ||
+              (s.stageName || "").toLowerCase().includes("organization adviser")),
+        );
+        if (!adviserStage) return null;
+        if (request.adviserEmail || request.endorsedAdviserEmail) {
+          return isEndorsedReplacement || isNamedAdviser ? adviserStage : null;
+        }
+        let adviserOrgs: string[] = [];
+        try {
+          const parsed = currentUser.organizations ? JSON.parse(currentUser.organizations) : [];
+          if (Array.isArray(parsed)) {
+            adviserOrgs = parsed.map((o: any) => String(o).toLowerCase().trim()).filter(Boolean);
+          }
+        } catch {}
+        if (adviserOrgs.length === 0) return adviserStage;
+        const reqOrg = (request.requestingOrg || request.user?.organization || "").toLowerCase();
+        const approverDept = currentUser.endorsedByDepartment || currentUser.department;
+        const requesterDept = getRequesterDepartment(request);
+        const matchesOrg = Boolean(
+          reqOrg && adviserOrgs.some((o) => reqOrg.includes(o) || o.includes(reqOrg)),
+        );
+        const matchesDept = Boolean(
+          approverDept && requesterDept && isSameDepartment(approverDept, requesterDept),
+        );
+        return matchesOrg || matchesDept ? adviserStage : null;
+      }
       const approverDept = currentUser.endorsedByDepartment || currentUser.department;
       const requesterDept = getRequesterDepartment(request);
       if (!isSameDepartment(approverDept, requesterDept)) {
@@ -175,15 +226,19 @@ export function Dashboard({ currentUser, onNavigate }: DashboardProps) {
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      {/* Welcome Section */}
+      {/* Formal Overview Header */}
       <PageHeader
-        title={<>Welcome back, {currentUser.name}!</>}
+        title="Analytics Overview"
         subtitle={
           currentUser.role === "admin"
-            ? "Manage facility reservations and approvals"
+            ? "Campus reservation metrics, approval workload, and facility overview"
             : currentUser.role === "guest"
-              ? "Submit and manage your event proposals"
-              : "Manage your facility reservation requests"
+              ? "Overview of your event proposals, bookings, and payment status"
+              : currentUser.role === "faculty" && currentUser.subtype === "advisor"
+                ? "Summary of your organization's pending reviews and personal reservation requests"
+                : currentUser.role === "faculty"
+                  ? "Summary of your facility reservation requests and pending departmental approvals"
+                  : "Summary of your facility reservation requests and approval status"
         }
       />
 

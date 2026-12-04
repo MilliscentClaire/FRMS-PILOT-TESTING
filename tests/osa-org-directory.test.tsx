@@ -63,8 +63,8 @@ describe('OSA Accredited Organizations Directory Governance', () => {
       },
     ]);
 
-    // Original baseline count was 45 -> adding 1 new org yields 46
-    expect(updatedDirectory.length).toBe(46);
+    // Original baseline count was 46 -> adding 1 new org yields 47
+    expect(updatedDirectory.length).toBe(47);
 
     // Outgoing president (whose User.organizations was also cleared on save) can no longer submit for the org
     const outgoingUser = {

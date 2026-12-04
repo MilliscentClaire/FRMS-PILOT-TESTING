@@ -18,9 +18,9 @@ import { parseMemberInput } from '../server/features/roster.js';
 import { STAFF_ACCOUNTS, STAFF_RENAMES } from '../prisma/sync_directory.js';
 
 describe('OSA 2026-2027 Accredited Organizations Directory', () => {
-  it('contains all 45 accredited organizations, councils, fraternities/sororities, and publication', () => {
-    expect(ACCREDITED_ORGANIZATIONS_DATA.length).toBe(45);
-    expect(ACCREDITED_ORGANIZATIONS.length).toBe(45);
+  it('contains all 46 accredited organizations, councils, fraternities/sororities, and publication', () => {
+    expect(ACCREDITED_ORGANIZATIONS_DATA.length).toBe(46);
+    expect(ACCREDITED_ORGANIZATIONS.length).toBe(46);
 
     const categories = new Set(ACCREDITED_ORGANIZATIONS.map((o) => o.category));
     expect(categories).toEqual(

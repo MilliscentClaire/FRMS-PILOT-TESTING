@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { PaymentManagement } from '../components/PaymentManagement';
 import { AdviserDashboard } from '../components/AdviserDashboard';
 import { FacultyApprovals } from '../components/FacultyApprovals';
+import { Dashboard } from '../components/Dashboard';
 import { Layout } from '../components/Layout';
 import { extractReservationTimeSlots } from '../lib/conflictUtils';
 import { syncDirectory } from '../prisma/sync_directory.js';
@@ -135,8 +136,64 @@ describe('Batch 1 Pilot Blockers Regression Suite', () => {
       expect(screen.getByText('ACSS Coding Bootcamp')).toBeInTheDocument();
     });
 
+    expect(screen.getByText('1 request awaiting your confirmation')).toBeInTheDocument();
+    expect(screen.getByText('Endorsed to You — Action Needed')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Confirm Attendance/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Cannot Attend/i })).toBeInTheDocument();
+  });
+
+  it('shows formal Analytics Overview title and counts organization-adviser pending reviews accurately in Dashboard', async () => {
+    const bookingsPayload = [
+      {
+        id: 'res-bbs-1',
+        purpose: 'Black Box Society General Assembly',
+        status: 'pending',
+        timeStart: '2026-12-22T09:00:00.000Z',
+        timeEnd: '2026-12-22T12:00:00.000Z',
+        adviserEmail: 'junar.danila@unc.edu.ph',
+        requestingOrg: 'Black Box Society',
+        facility: { name: 'AVR / E-Library' },
+        user: { name: 'Theomel C. De Guzman', email: 'theomel.deguzman@unc.edu.ph', department: 'SCIS' },
+        workflowStages: [
+          {
+            id: 'st-adv-bbs',
+            stageOrder: 1,
+            stageName: 'Organization Adviser (Accountable Signatory)',
+            roleType: 'organization-adviser',
+            status: 'pending',
+          },
+        ],
+      },
+    ];
+
+    vi.spyOn(apiClient, 'fetchWithAuth').mockImplementation(async (url: string) => {
+      if (url.includes('/api/bookings')) {
+        return { ok: true, json: async () => bookingsPayload } as any;
+      }
+      return { ok: true, json: async () => [] } as any;
+    });
+
+    render(
+      <Dashboard
+        currentUser={{
+          id: 'adv-junar',
+          name: 'June Arreb C. Danila',
+          email: 'junar.danila@unc.edu.ph',
+          role: 'faculty',
+          subtype: 'advisor',
+          department: 'Academic Organization',
+          organizations: JSON.stringify(['Black Box Society']),
+        }}
+        onNavigate={() => {}}
+      />
+    );
+
+    expect(screen.getByRole('heading', { name: 'Analytics Overview' })).toBeInTheDocument();
+    expect(screen.queryByText(/Welcome back/i)).not.toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByText('1 requests waiting')).toBeInTheDocument();
+    });
   });
 
   it('routes ICT approval stages to ict_tech_head (Victor Sabroso) in FacultyApprovals', async () => {

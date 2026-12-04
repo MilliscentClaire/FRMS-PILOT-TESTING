@@ -847,7 +847,7 @@ export function StaffDashboard({ currentUser }: StaffDashboardProps) {
               </p>
             </div>
             <Button
-              onClick={() => onNavigate("approvals")}
+              onClick={() => navigate("/approvals")}
               className="bg-[#C41E3A] hover:bg-[#A01830] text-white shrink-0"
             >
               {pendingApprovals > 0

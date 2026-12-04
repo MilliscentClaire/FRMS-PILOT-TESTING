@@ -78,8 +78,13 @@ const STATUS_CONFIG = {
     color: "bg-purple-100 text-purple-800 border-purple-200",
     icon: UserCheck,
   },
+  gbmo_approved_no_adviser: {
+    label: "Cleared by GBMO (Proceeds Without Adviser)",
+    color: "bg-indigo-100 text-indigo-800 border-indigo-200",
+    icon: UserCheck,
+  },
   deadline_missed: {
-    label: "️ Deadline Missed",
+    label: "Deadline Missed",
     color: "bg-red-200 text-red-900 border-red-400",
     icon: AlertTriangle,
   },
@@ -228,9 +233,15 @@ export function AdviserDashboard({ currentUser }: AdviserDashboardProps) {
     });
   };
 
-  const pendingCount = reservations.filter(
-    (r) => r.adviserStatus === "pending",
-  ).length;
+  const isPendingForMe = (r: AdviserReservation) => {
+    const isEndorsedForMe =
+      r.adviserStatus === "endorsed" &&
+      Boolean(r.endorsedAdviserEmail) &&
+      (r.endorsedAdviserEmail || "").toLowerCase() === (currentUser.email || "").toLowerCase();
+    return r.adviserStatus === "pending" || isEndorsedForMe;
+  };
+
+  const pendingCount = reservations.filter(isPendingForMe).length;
 
   if (loading)
     return (
@@ -291,8 +302,11 @@ export function AdviserDashboard({ currentUser }: AdviserDashboardProps) {
           const isEndorsedReplacementForMe =
             r.adviserStatus === "endorsed" &&
             Boolean(r.endorsedAdviserEmail) &&
-            r.endorsedAdviserEmail.toLowerCase() === (currentUser.email || "").toLowerCase();
+            (r.endorsedAdviserEmail || "").toLowerCase() === (currentUser.email || "").toLowerCase();
           const isPending = r.adviserStatus === "pending" || isEndorsedReplacementForMe;
+          const badgeLabel = isEndorsedReplacementForMe
+            ? "Endorsed to You — Action Needed"
+            : cfg.label;
 
           return (
             <Card
@@ -307,15 +321,15 @@ export function AdviserDashboard({ currentUser }: AdviserDashboardProps) {
                     </CardTitle>
                     <p className="text-sm text-gray-500 mt-0.5">
                       Submitted by:{" "}
-                      <span className="font-medium">{r.user.name}</span>
-                      {r.user.department ? ` · ${r.user.department}` : ""}
+                      <span className="font-medium">{r.user?.name || "Unknown Requester"}</span>
+                      {r.user?.department ? ` · ${r.user.department}` : ""}
                     </p>
                   </div>
                   <Badge
                     className={`${cfg.color} border flex items-center gap-1 text-xs`}
                   >
                     <Icon className="w-3 h-3" />
-                    {cfg.label}
+                    {badgeLabel}
                   </Badge>
                 </div>
               </CardHeader>
@@ -323,7 +337,7 @@ export function AdviserDashboard({ currentUser }: AdviserDashboardProps) {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
                   <div className="flex items-center gap-2 text-gray-600">
                     <Building2 className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                    <span>{r.facility.name}</span>
+                    <span>{r.facility?.name || "TBD"}</span>
                   </div>
                   <div className="flex items-center gap-2 text-gray-600">
                     <Calendar className="w-4 h-4 text-gray-400 flex-shrink-0" />

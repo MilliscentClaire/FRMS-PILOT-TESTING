@@ -270,7 +270,12 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
       request.endorsedAdviserEmail &&
       request.endorsedAdviserEmail.toLowerCase() === userEmailLower,
     );
-    if (isEndorsedReplacementAdviser) {
+    const isDirectNamedAdviser = Boolean(
+      currentUser.role === "faculty" &&
+      request.adviserEmail &&
+      request.adviserEmail.toLowerCase() === userEmailLower,
+    );
+    if (isEndorsedReplacementAdviser || isDirectNamedAdviser) {
       const replacementStage = stages.find(
         (s: any) =>
           (requirePending ? s.status === "pending" : true) &&
@@ -560,13 +565,13 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
       case "organization-adviser":
         return "Organization Adviser (Stage 1)";
       case "initial-faculty":
-        return "‍ Faculty Approval";
+        return "Faculty Approval";
       case "venue-coordinator":
-        return " Venue Approval";
+        return "Venue Approval";
       case "sports-development-office":
-        return " Sports Palace Approval";
+        return "Sports Palace Approval";
       case "final-admin":
-        return " Final Approval";
+        return "Final Approval";
       default:
         return roleType;
     }

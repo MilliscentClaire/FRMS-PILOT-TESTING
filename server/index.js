@@ -1136,7 +1136,7 @@ app.get('/api/bookings', authenticateToken, async (req, res) => {
               )) ||
             (r.endorsedAdviserEmail &&
               r.endorsedAdviserEmail.toLowerCase() === adviserQueryEmail &&
-              r.adviserStatus === 'endorsed'),
+              ['endorsed', 'confirmed', 'declined', 'gbmo_approved_no_adviser'].includes(r.adviserStatus || '')),
         )
       : reservations;
 
@@ -1989,13 +1989,20 @@ app.patch('/api/bookings', authenticateToken, async (req, res) => {
       let updateData = {};
       const notifs = [];
       const gbmAdmins = await prisma.user.findMany({ where: { role: 'admin', subtype: 'gbmo' } });
+      const isEndorsedActor = Boolean(
+        reservation.endorsedAdviserEmail &&
+          reservation.endorsedAdviserEmail.toLowerCase() === actorEmailLower,
+      );
+      const actingAdviserName = isEndorsedActor
+        ? (req.user.name || reservation.endorsedAdviserName || reservation.adviserName || 'Replacement Adviser')
+        : (reservation.adviserName || req.user.name || 'Adviser');
 
       if (action === 'confirm') {
         updateData = { adviserStatus: 'confirmed' };
         notifs.push({
           type: 'adviser',
           title: 'Adviser Confirmed Attendance',
-          message: `Your adviser (${reservation.adviserName}) confirmed attendance for "${reservation.facility.name}".`,
+          message: `Your adviser (${actingAdviserName}) confirmed attendance for "${reservation.facility.name}".`,
           userId: reservation.userId,
           reservationId,
         });
@@ -2012,7 +2019,7 @@ app.patch('/api/bookings', authenticateToken, async (req, res) => {
         notifs.push({
           type: 'adviser',
           title: 'Adviser Cannot Attend',
-          message: `${reservation.adviserName} cannot attend "${reservation.facility.name}". Reason: "${String(declineReason).trim()}"${endorsedAdviserName ? ` Endorsed replacement: ${endorsedAdviserName}.` : ' GBMO will be notified to assign one.'}`,
+          message: `${actingAdviserName} cannot attend "${reservation.facility.name}". Reason: "${String(declineReason).trim()}"${endorsedAdviserName ? ` Endorsed replacement: ${endorsedAdviserName}.` : ' GBMO will be notified to assign one.'}`,
           userId: reservation.userId,
           reservationId,
         });
@@ -2020,7 +2027,7 @@ app.patch('/api/bookings', authenticateToken, async (req, res) => {
           notifs.push({
             type: 'adviser',
             title: 'Adviser Declined — Action May Be Needed',
-            message: `Adviser ${reservation.adviserName} declined "${reservation.facility.name}" (by ${reservation.user.name}). Reason: "${String(declineReason).trim()}"${endorsedAdviserName ? ` Endorsed: ${endorsedAdviserName}.` : ''}`,
+            message: `Adviser ${actingAdviserName} declined "${reservation.facility.name}" (by ${reservation.user.name}). Reason: "${String(declineReason).trim()}"${endorsedAdviserName ? ` Endorsed: ${endorsedAdviserName}.` : ''}`,
             userId: g.id,
             reservationId,
           });
@@ -2031,7 +2038,7 @@ app.patch('/api/bookings', authenticateToken, async (req, res) => {
             notifs.push({
               type: 'adviser',
               title: 'You Have Been Endorsed as Adviser',
-              message: `${reservation.adviserName} endorsed you as replacement adviser for "${reservation.facility.name}" (by ${reservation.user.name}).`,
+              message: `${actingAdviserName} endorsed you as replacement adviser for "${reservation.facility.name}" (by ${reservation.user.name}).`,
               userId: endorsed.id,
               reservationId,
             });
@@ -2117,7 +2124,7 @@ app.patch('/api/bookings', authenticateToken, async (req, res) => {
               approvedAt: new Date(),
               comments:
                 action === 'confirm'
-                  ? `Adviser attendance confirmed by ${reservation.adviserName || 'Adviser'}.`
+                  ? `Adviser attendance confirmed by ${actingAdviserName}.`
                   : `Cleared by GBMO without adviser attendance: ${String(proceedReason || '').trim()}`,
             },
           });

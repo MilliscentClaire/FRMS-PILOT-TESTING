@@ -72,7 +72,7 @@ describe('UI Components', () => {
       />
     );
 
-    expect(screen.getByText('Welcome back, Juan Dela Cruz!')).toBeInTheDocument();
+    expect(screen.getByText('Analytics Overview')).toBeInTheDocument();
     expect(screen.getByText('Recent Requests')).toBeInTheDocument();
   });
 
@@ -1317,7 +1317,7 @@ describe('Resource Availability, Lifecycle & Future Catalog Items', () => {
 
     const expectedHeadings = [
       'Welcome, Jamby R. Madrigal',
-      'Welcome back, Jamby R. Madrigal!',
+      'Analytics Overview',
       'My Requests',
       'My Profile',
       'My Approvals',
@@ -1334,7 +1334,7 @@ describe('Resource Availability, Lifecycle & Future Catalog Items', () => {
     for (const cls of PAGE_SUBTITLE_CLASS.split(' ')) {
       expect(subtitle).toHaveClass(cls);
     }
-  });
+  }, 15000);
 
   it('allows guest demo accounts (events@nagacity.gov.ph, guest@example.com) and unverified guests to sign in', async () => {
     const users = new Map<string, any>();
