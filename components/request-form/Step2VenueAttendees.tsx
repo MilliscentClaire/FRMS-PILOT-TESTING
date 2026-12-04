@@ -538,10 +538,74 @@ export function Step2VenueAttendees({
             })}
           </div>
           {selectedCourts.length > 0 && (
-            <div className="flex gap-2 flex-wrap pt-1">
-              {selectedCourts.map(c => (
-                <Badge key={c} className="bg-[#C41E3A] text-white">{c}</Badge>
-              ))}
+            <div className="space-y-3 pt-1">
+              <div className="flex gap-2 flex-wrap">
+                {selectedCourts.map(c => (
+                  <Badge key={c} className="bg-[#C41E3A] text-white">{c}</Badge>
+                ))}
+              </div>
+              {selectedCourts.map((courtName) => {
+                const courtProfile = facilities.find(
+                  (f) => f.name.trim().toLowerCase() === courtName.trim().toLowerCase(),
+                );
+                if (!courtProfile) return null;
+                const parsedAmenities = parseFacilityAmenities(courtProfile.amenities);
+                return (
+                  <div
+                    key={`profile-${courtName}`}
+                    className="border rounded-lg overflow-hidden bg-white shadow-sm flex flex-col sm:flex-row"
+                  >
+                    {courtProfile.imageUrl && (
+                      <FacilityImageGallery
+                        imageUrl={courtProfile.imageUrl}
+                        alt={courtProfile.name}
+                        className="sm:w-1/3 bg-gray-100"
+                        imgClassName="w-full h-full object-cover min-h-[120px]"
+                      />
+                    )}
+                    <div className={`p-4 ${courtProfile.imageUrl ? 'sm:w-2/3' : 'w-full'}`}>
+                      <h4 className="font-semibold text-gray-900 mb-1">{courtProfile.name}</h4>
+                      {courtProfile.description && (
+                        <p className="text-sm text-gray-600 mb-3 leading-relaxed">
+                          {courtProfile.description}
+                        </p>
+                      )}
+                      {parsedAmenities.length > 0 && (
+                        <div className="space-y-1">
+                          <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Amenities</span>
+                          <div className="flex flex-wrap gap-1.5 mt-1">
+                            {parsedAmenities.map((amenity, idx) => (
+                              <Badge
+                                key={`${courtName}-amenity-${idx}`}
+                                variant="secondary"
+                                className={
+                                  amenity.available
+                                    ? 'text-xs font-normal bg-gray-100 text-gray-700'
+                                    : 'text-xs font-normal bg-amber-50 text-amber-800 border border-amber-300 line-through'
+                                }
+                              >
+                                {amenity.name}{!amenity.available ? ' (Unavailable)' : ''}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {courtProfile.socialMediaUrl && (
+                        <div className="mt-3 pt-2 border-t border-gray-100">
+                          <a
+                            href={courtProfile.socialMediaUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-medium text-[#C41E3A] hover:underline"
+                          >
+                            View Official Venue Page &amp; Photos ↗
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

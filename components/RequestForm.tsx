@@ -104,6 +104,17 @@ export function RequestForm({ currentUser }: RequestFormProps) {
   const isSubmittingRef = useRef(false);
   const isGuestUser = currentUser.role === 'guest';
   const [guidelinesOpen, setGuidelinesOpen] = useState(false);
+  const guidelinesSeenKey = `freas_guidelines_seen_${String(currentUser.id || currentUser.email || 'user').trim().toLowerCase()}`;
+  const handleGuidelinesOpenChange = (open: boolean) => {
+    setGuidelinesOpen(open);
+    if (!open && typeof window !== 'undefined' && window.sessionStorage) {
+      try {
+        window.sessionStorage.setItem(guidelinesSeenKey, '1');
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  };
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   // Calendar single-select state required by Step1ActivityDetails prop
@@ -462,6 +473,14 @@ export function RequestForm({ currentUser }: RequestFormProps) {
       setAgreedToGuidelines(Boolean(draft.agreedToGuidelines));
       setDraftRestoredAt(draft.savedAt || Date.now());
       setDraftNeedsFileReattach(Boolean(draft.hadSupportingLetterFile));
+    } else if (!editingRequestId && typeof window !== 'undefined' && window.sessionStorage) {
+      try {
+        if (window.sessionStorage.getItem(guidelinesSeenKey) !== '1') {
+          setGuidelinesOpen(true);
+        }
+      } catch {
+        // Ignore storage errors
+      }
     }
     draftHydratedRef.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1124,6 +1143,10 @@ export function RequestForm({ currentUser }: RequestFormProps) {
             toast.error('Please enter the contact phone number');
             return false;
           }
+          if (!/^09\d{9}$/.test(contactPhone.trim())) {
+            toast.error('Contact phone must be a valid 11-digit Philippine mobile number starting with 09 (e.g. 09171234567)');
+            return false;
+          }
           if (!contactEmail.trim()) {
             toast.error('Please enter the contact email');
             return false;
@@ -1778,7 +1801,7 @@ const confirmSubmit = async () => {
       )}
 
       {/* Guidelines Modal */}
-      <Dialog open={guidelinesOpen} onOpenChange={setGuidelinesOpen}>
+      <Dialog open={guidelinesOpen} onOpenChange={handleGuidelinesOpenChange}>
         <DialogContent className="w-[95vw] sm:w-full mx-auto max-w-2xl max-h-[85dvh] flex flex-col p-0 overflow-hidden">
           <DialogHeader className="p-6 pb-4 shrink-0 border-b border-gray-100">
             <DialogTitle className="text-[#C41E3A] text-xl font-serif pr-6">General Guidelines for University Activities</DialogTitle>
@@ -1827,6 +1850,16 @@ const confirmSubmit = async () => {
                 </div>
               </div>
             </div>
+          </div>
+
+          <div className="p-4 px-6 border-t border-gray-100 bg-gray-50/70 shrink-0 flex justify-end">
+            <Button
+              type="button"
+              onClick={() => handleGuidelinesOpenChange(false)}
+              className="bg-[#C41E3A] hover:bg-[#A01830] text-white"
+            >
+              I Understand — Continue to Form
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

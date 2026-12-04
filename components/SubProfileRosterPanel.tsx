@@ -238,6 +238,10 @@ export function SubProfileRosterPanel({ currentUser }: SubProfileRosterPanelProp
       toast.error("Please choose your organization / department / unit scope.");
       return;
     }
+    if (form.contactNo.trim() && !/^09\d{9}$/.test(form.contactNo.trim())) {
+      toast.error("Contact number must be a valid 11-digit Philippine mobile number starting with 09 (e.g. 09171234567).");
+      return;
+    }
     setSaving(true);
     try {
       const method = editingMember ? "PATCH" : "POST";
@@ -590,9 +594,17 @@ export function SubProfileRosterPanel({ currentUser }: SubProfileRosterPanelProp
             <div>
               <Label>Contact Number</Label>
               <Input
+                type="tel"
+                inputMode="numeric"
+                maxLength={11}
                 value={form.contactNo}
-                onChange={(e) => setForm((p) => ({ ...p, contactNo: e.target.value }))}
-                placeholder="09XX-XXX-XXXX"
+                onChange={(e) =>
+                  setForm((p) => ({
+                    ...p,
+                    contactNo: e.target.value.replace(/\D/g, "").slice(0, 11),
+                  }))
+                }
+                placeholder="09XXXXXXXXX (11 digits)"
               />
             </div>
 

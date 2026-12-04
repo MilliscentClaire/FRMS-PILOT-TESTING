@@ -64,6 +64,10 @@ export function Profile({ currentUser }: ProfileProps) {
   });
 
   const handleSave = async () => {
+    if (profileData.phone.trim() && !/^09\d{9}$/.test(profileData.phone.trim())) {
+      toast.error("Contact number must be a valid 11-digit Philippine mobile number starting with 09 (e.g. 09171234567).");
+      return;
+    }
     setIsSaving(true);
     try {
       let finalOrgs = null;
@@ -349,12 +353,18 @@ export function Profile({ currentUser }: ProfileProps) {
                 <Phone className="w-4 h-4 text-gray-400" />
                 <Input
                   id="phone"
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={11}
                   value={profileData.phone}
                   onChange={(e) =>
-                    setProfileData({ ...profileData, phone: e.target.value })
+                    setProfileData({
+                      ...profileData,
+                      phone: e.target.value.replace(/\D/g, "").slice(0, 11),
+                    })
                   }
                   disabled={!isEditing}
-                  placeholder="e.g. 0912 345 6789"
+                  placeholder="09XXXXXXXXX (11 digits)"
                   className={!isEditing ? "bg-gray-50" : ""}
                 />
               </div>

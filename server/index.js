@@ -42,6 +42,10 @@ import {
   resolveRequestedResources,
   validateResourceAvailability,
 } from '../lib/resourceAvailabilityUtils.js';
+import {
+  normalizeLocationAllocations,
+  rollupResourceFromAllocations,
+} from '../lib/resourceAllocationUtils.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1387,15 +1391,20 @@ app.post('/api/bookings', async (req, res) => {
       });
     }
 
-    // Ensure ICT Head / ICT Director approval stage exists whenever ICT resources are requested
+    // Ensure ICT Technical Services approval stage exists whenever ICT resources or ICT personnel are requested
+    const rawPersonnelForIct = Array.isArray(req.body.personnelNeeded) ? req.body.personnelNeeded : [];
+    const hasIctPersonnel = rawPersonnelForIct.some((entry) => {
+      const role = String(typeof entry === 'string' ? entry : entry?.role || '').toLowerCase();
+      return role === 'ict_technician' || role === 'sound_operator';
+    });
     const alreadyHasIctStage = stagesData.some(
       (s) => s.roleType === 'ict-director' || s.roleType === 'resource-ict' || (s.stageName || '').toLowerCase().includes('ict')
     );
-    if (hasIctResource && !alreadyHasIctStage) {
+    if ((hasIctResource || hasIctPersonnel) && !alreadyHasIctStage) {
       stagesData.push({
         stageOrder: 1,
-        stageName: 'ICT Head (ICT Resource Approval)',
-        roleType: 'ict-director',
+        stageName: 'ICT Technical Services (ICT Resource Approval)',
+        roleType: 'resource-ict',
         status: 'pending',
       });
     }
@@ -2833,6 +2842,17 @@ app.get('/api/resources', async (req, res) => {
         dateTimes: dateTimes ? String(dateTimes) : undefined,
       });
 
+      const allAllocations = prisma.resourceLocationAllocation
+        ? await prisma.resourceLocationAllocation.findMany({ orderBy: { location: 'asc' } })
+        : [];
+      const allocationsByResourceId = new Map();
+      for (const alloc of allAllocations) {
+        if (!allocationsByResourceId.has(alloc.resourceId)) {
+          allocationsByResourceId.set(alloc.resourceId, []);
+        }
+        allocationsByResourceId.get(alloc.resourceId).push(alloc);
+      }
+
       return res.json(enriched.map(resource => {
         const hasBreakdown = resource.goodQuantity + resource.fairQuantity +
           resource.underRepairQuantity + resource.damagedQuantity +
@@ -2849,11 +2869,15 @@ app.get('/api/resources', async (req, res) => {
           needsRepairQuantity: resource.underRepairQuantity,
           missingQuantity: resource.unrepairableQuantity,
           available: availabilityById[resource.id] ?? resource.availableQuantity,
+          locationAllocations: allocationsByResourceId.get(resource.id) || [],
         };
       }));
     }
 
     const resources = await prisma.resource.findMany({
+      include: prisma.resourceLocationAllocation
+        ? { locationAllocations: { orderBy: { location: 'asc' } } }
+        : undefined,
       orderBy: [{ category: 'asc' }, { name: 'asc' }],
     });
     res.json(resources.map(resource => {
@@ -2945,34 +2969,70 @@ app.get('/api/inventory/availability', async (req, res) => {
 app.post('/api/resources', async (req, res) => {
   try {
     const {
-      name, category, quantity, condition, location, notes, managedBy, rentalFee,
+      name, category, quantity, condition, location, notes, managedBy, rentalFee, isShareable,
       goodQuantity, fairQuantity, underRepairQuantity, damagedQuantity, unrepairableQuantity,
+      locationAllocations,
     } = req.body;
     if (!name || !category) return res.status(400).json({ error: 'Name and category required' });
-    const parsedQuantity = Number(quantity ?? 1);
-    const counts = [goodQuantity, fairQuantity, underRepairQuantity, damagedQuantity, unrepairableQuantity]
-      .map(value => Number(value ?? 0));
-    if (!Number.isInteger(parsedQuantity) || parsedQuantity < 0 ||
-        counts.some(value => !Number.isInteger(value) || value < 0) ||
-        (counts.some(value => value > 0) && counts.reduce((sum, value) => sum + value, 0) !== parsedQuantity)) {
-      return res.status(400).json({ error: 'Condition counts must be non-negative integers that add up to the total quantity' });
-    }
-    const eq = await prisma.resource.create({
-      data: {
-        name,
-        category,
+
+    const normalizedCategory = category === 'quantity' ? 'physical' : category;
+    let createData;
+
+    if (Array.isArray(locationAllocations) && locationAllocations.length > 0) {
+      const { allocations, error } = normalizeLocationAllocations(locationAllocations);
+      if (error) return res.status(400).json({ error });
+      const rollup = rollupResourceFromAllocations(allocations);
+      createData = {
+        name: String(name).trim(),
+        category: normalizedCategory,
+        quantity: rollup.quantity,
+        condition: rollup.condition,
+        location: rollup.locationSummary || location || null,
+        notes,
+        managedBy: managedBy || (normalizedCategory === 'ict' ? 'ict' : 'gbmo'),
+        ...(isShareable !== undefined ? { isShareable: Boolean(isShareable) } : {}),
+        ...(rentalFee !== undefined ? { rentalFee: Number(rentalFee) || 0 } : {}),
+        goodQuantity: rollup.goodQuantity,
+        fairQuantity: rollup.fairQuantity,
+        underRepairQuantity: rollup.underRepairQuantity,
+        damagedQuantity: rollup.damagedQuantity,
+        unrepairableQuantity: rollup.unrepairableQuantity,
+        locationAllocations: {
+          create: allocations,
+        },
+      };
+    } else {
+      const parsedQuantity = Number(quantity ?? 1);
+      const counts = [goodQuantity, fairQuantity, underRepairQuantity, damagedQuantity, unrepairableQuantity]
+        .map(value => Number(value ?? 0));
+      if (!Number.isInteger(parsedQuantity) || parsedQuantity < 0 ||
+          counts.some(value => !Number.isInteger(value) || value < 0) ||
+          (counts.some(value => value > 0) && counts.reduce((sum, value) => sum + value, 0) !== parsedQuantity)) {
+        return res.status(400).json({ error: 'Condition counts must be non-negative integers that add up to the total quantity' });
+      }
+      createData = {
+        name: String(name).trim(),
+        category: normalizedCategory,
         quantity: parsedQuantity,
         condition: condition || 'good',
         location,
         notes,
-        managedBy: managedBy || (category === 'ict' ? 'ict' : 'gbmo'),
+        managedBy: managedBy || (normalizedCategory === 'ict' ? 'ict' : 'gbmo'),
+        ...(isShareable !== undefined ? { isShareable: Boolean(isShareable) } : {}),
         ...(rentalFee !== undefined ? { rentalFee: Number(rentalFee) || 0 } : {}),
         goodQuantity: counts[0],
         fairQuantity: counts[1],
         underRepairQuantity: counts[2],
         damagedQuantity: counts[3],
         unrepairableQuantity: counts[4],
-      },
+      };
+    }
+
+    const eq = await prisma.resource.create({
+      data: createData,
+      include: prisma.resourceLocationAllocation
+        ? { locationAllocations: { orderBy: { location: 'asc' } } }
+        : undefined,
     });
     res.status(201).json(eq);
   } catch (error) {
@@ -2984,41 +3044,93 @@ app.post('/api/resources', async (req, res) => {
 app.patch('/api/resources', async (req, res) => {
   try {
     const {
-      id, name, category, quantity, condition, location, notes, rentalFee,
+      id, name, category, quantity, condition, location, notes, rentalFee, isShareable,
       goodQuantity, fairQuantity, underRepairQuantity, damagedQuantity, unrepairableQuantity,
+      locationAllocations,
     } = req.body;
     if (!id) return res.status(400).json({ error: 'Resource ID required' });
     const current = await prisma.resource.findUnique({ where: { id } });
     if (!current) return res.status(404).json({ error: 'Resource not found' });
-    const nextQuantity = quantity === undefined ? current.quantity : Number(quantity);
-    const countInputs = [goodQuantity, fairQuantity, underRepairQuantity, damagedQuantity, unrepairableQuantity];
-    const suppliedBreakdown = countInputs.some(value => value !== undefined);
-    const currentCounts = [
-      current.goodQuantity, current.fairQuantity, current.underRepairQuantity,
-      current.damagedQuantity, current.unrepairableQuantity,
-    ];
-    const nextCounts = countInputs.map((value, index) => Number(value ?? currentCounts[index]));
-    if (!Number.isInteger(nextQuantity) || nextQuantity < 0 ||
-        nextCounts.some(value => !Number.isInteger(value) || value < 0) ||
-        (suppliedBreakdown && nextCounts.reduce((sum, value) => sum + value, 0) !== nextQuantity)) {
-      return res.status(400).json({ error: 'Condition counts must be non-negative integers that add up to the total quantity' });
+    let nextName;
+    if (name !== undefined) {
+      const trimmed = String(name).trim();
+      if (!trimmed) return res.status(400).json({ error: 'Resource name cannot be empty' });
+      if (trimmed.toLowerCase() !== current.name.toLowerCase()) {
+        const duplicate = await prisma.resource.findFirst({
+          where: { name: trimmed, id: { not: id } },
+        });
+        if (duplicate) {
+          return res.status(409).json({ error: `A resource named "${trimmed}" already exists` });
+        }
+      }
+      nextName = trimmed;
     }
-    const eq = await prisma.resource.update({
-      where: { id },
-      data: {
-        ...(name !== undefined && { name }),
-        ...(category !== undefined && { category }),
+    const normalizedCategory = category === 'quantity' ? 'physical' : category;
+
+    let updateData;
+    if (Array.isArray(locationAllocations) && locationAllocations.length > 0) {
+      const { allocations, error } = normalizeLocationAllocations(locationAllocations);
+      if (error) return res.status(400).json({ error });
+      const rollup = rollupResourceFromAllocations(allocations);
+      updateData = {
+        ...(nextName !== undefined && { name: nextName }),
+        ...(normalizedCategory !== undefined && { category: normalizedCategory }),
+        quantity: rollup.quantity,
+        condition: rollup.condition,
+        location: rollup.locationSummary || location || current.location,
+        ...(notes !== undefined && { notes }),
+        ...(isShareable !== undefined && { isShareable: Boolean(isShareable) }),
+        ...(rentalFee !== undefined && { rentalFee: Number(rentalFee) || 0 }),
+        goodQuantity: rollup.goodQuantity,
+        fairQuantity: rollup.fairQuantity,
+        underRepairQuantity: rollup.underRepairQuantity,
+        damagedQuantity: rollup.damagedQuantity,
+        unrepairableQuantity: rollup.unrepairableQuantity,
+        locationAllocations: {
+          deleteMany: {},
+          create: allocations,
+        },
+      };
+    } else {
+      const nextQuantity = quantity === undefined ? current.quantity : Number(quantity);
+      const countInputs = [goodQuantity, fairQuantity, underRepairQuantity, damagedQuantity, unrepairableQuantity];
+      const suppliedBreakdown = countInputs.some(value => value !== undefined);
+      const currentCounts = [
+        current.goodQuantity, current.fairQuantity, current.underRepairQuantity,
+        current.damagedQuantity, current.unrepairableQuantity,
+      ];
+      const nextCounts = countInputs.map((value, index) => Number(value ?? currentCounts[index]));
+      if (!Number.isInteger(nextQuantity) || nextQuantity < 0 ||
+          nextCounts.some(value => !Number.isInteger(value) || value < 0) ||
+          (suppliedBreakdown && nextCounts.reduce((sum, value) => sum + value, 0) !== nextQuantity)) {
+        return res.status(400).json({ error: 'Condition counts must be non-negative integers that add up to the total quantity' });
+      }
+      updateData = {
+        ...(nextName !== undefined && { name: nextName }),
+        ...(normalizedCategory !== undefined && { category: normalizedCategory }),
         ...(quantity !== undefined && { quantity: nextQuantity }),
         ...(condition !== undefined && { condition }),
         ...(location !== undefined && { location }),
         ...(notes !== undefined && { notes }),
+        ...(isShareable !== undefined && { isShareable: Boolean(isShareable) }),
         ...(rentalFee !== undefined && { rentalFee: Number(rentalFee) || 0 }),
         ...(goodQuantity !== undefined && { goodQuantity: nextCounts[0] }),
         ...(fairQuantity !== undefined && { fairQuantity: nextCounts[1] }),
         ...(underRepairQuantity !== undefined && { underRepairQuantity: nextCounts[2] }),
         ...(damagedQuantity !== undefined && { damagedQuantity: nextCounts[3] }),
         ...(unrepairableQuantity !== undefined && { unrepairableQuantity: nextCounts[4] }),
-      },
+        ...(Array.isArray(locationAllocations) && locationAllocations.length === 0
+          ? { locationAllocations: { deleteMany: {} } }
+          : {}),
+      };
+    }
+
+    const eq = await prisma.resource.update({
+      where: { id },
+      data: updateData,
+      include: prisma.resourceLocationAllocation
+        ? { locationAllocations: { orderBy: { location: 'asc' } } }
+        : undefined,
     });
     res.json(eq);
   } catch (error) { res.status(500).json({ error: 'Failed to update resource' }); }
@@ -3975,13 +4087,20 @@ async function findApproversByStage(stage, requesterDept = '', reservation = nul
   if (roleType === 'mechanical-engineer' || name.includes('badiola') || name.includes('mechanical engineer')) {
     return prisma.user.findMany({ where: { role: 'staff', subtype: 'mechanical_engineer' } });
   }
-  if (name.includes('ict') || roleType === 'ict-director' || roleType === 'resource-ict') {
+  if (roleType === 'resource-ict') {
+    return prisma.user.findMany({
+      where: {
+        role: 'staff',
+        subtype: { in: ['ict_tech_head', 'ict_supervisor'] },
+      },
+    });
+  }
+  if (name.includes('ict') || roleType === 'ict-director') {
     return prisma.user.findMany({
       where: {
         OR: [
-          { role: 'staff', subtype: { in: ['ict_head', 'ict_tech_head', 'ict_supervisor'] } },
+          { role: 'staff', subtype: 'ict_head' },
           { department: { contains: 'Information and Communications Technology' } },
-          { department: { contains: 'ICT' } },
         ],
       },
     });

@@ -223,8 +223,8 @@ export function Step1ActivityDetails({
   const activeConnectedOrg =
     isStudentUser && requestingOrg && requestingOrg !== "none"
       ? connectedOrgs.find(
-          (o) => o.name.trim().toLowerCase() === requestingOrg.trim().toLowerCase(),
-        ) || null
+        (o) => o.name.trim().toLowerCase() === requestingOrg.trim().toLowerCase(),
+      ) || null
       : null;
 
   const formatOrgCategoryLabel = (category?: string | null) => {
@@ -299,11 +299,10 @@ export function Step1ActivityDetails({
                       setSuspendClasses(false);
                     }
                   }}
-                  className={`w-full sm:w-auto text-left sm:text-center px-3 py-2 rounded-lg border text-xs font-medium transition ${
-                    isSelected
+                  className={`w-full sm:w-auto text-left sm:text-center px-3 py-2 rounded-lg border text-xs font-medium transition ${isSelected
                       ? "bg-[#C41E3A] text-white border-[#C41E3A] shadow-sm"
                       : "bg-white text-gray-700 border-gray-300 hover:border-[#C41E3A]/60"
-                  }`}
+                    }`}
                 >
                   {v === "internal-academic"
                     ? "Internal – Academic (UNC-FM-GB-24)"
@@ -337,11 +336,10 @@ export function Step1ActivityDetails({
               const isOsaOverseen =
                 !displayedOrg.department ||
                 normalizeDepartmentKey(displayedOrg.department) === "osa";
-              const subtitleText = `${formatOrgCategoryLabel(displayedOrg.category)} · ${
-                isOsaOverseen
+              const subtitleText = `${formatOrgCategoryLabel(displayedOrg.category)} · ${isOsaOverseen
                   ? "Overseen by Office of Student Affairs"
                   : displayedOrg.department
-              }`;
+                }`;
 
               const selectOrgCard = () => {
                 setRequestingOrg(displayedOrg.name);
@@ -426,11 +424,10 @@ export function Step1ActivityDetails({
                     <button
                       type="button"
                       onClick={selectOrgCard}
-                      className={`text-left p-4 rounded-xl border-2 transition ${
-                        activeConnectedOrg !== null
+                      className={`text-left p-4 rounded-xl border-2 transition ${activeConnectedOrg !== null
                           ? "border-[#C41E3A] bg-rose-50/70 shadow-sm"
                           : "border-zinc-200 bg-white hover:border-zinc-300"
-                      }`}
+                        }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2 font-semibold text-sm text-zinc-900">
@@ -463,11 +460,10 @@ export function Step1ActivityDetails({
                         setAdviserName?.("");
                         setAdviserEmail?.("");
                       }}
-                      className={`text-left p-4 rounded-xl border-2 transition ${
-                        activeConnectedOrg === null
+                      className={`text-left p-4 rounded-xl border-2 transition ${activeConnectedOrg === null
                           ? "border-[#C41E3A] bg-rose-50/70 shadow-sm"
                           : "border-zinc-200 bg-white hover:border-zinc-300"
-                      }`}
+                        }`}
                     >
                       <div className="flex items-center gap-2 font-semibold text-sm text-zinc-900">
                         <Building2 className="w-4 h-4 text-[#C41E3A] shrink-0" />
@@ -596,11 +592,11 @@ export function Step1ActivityDetails({
                   {t.label}
                 </SelectItem>
               ))
-            : internalActivityTypes.map((t) => (
-              <SelectItem key={t.value} value={t.value}>
-                {t.label}
-              </SelectItem>
-            ))}
+              : internalActivityTypes.map((t) => (
+                <SelectItem key={t.value} value={t.value}>
+                  {t.label}
+                </SelectItem>
+              ))}
           </SelectContent>
         </Select>
         {activityType === "others" && setCustomActivityType && (
@@ -769,9 +765,14 @@ export function Step1ActivityDetails({
               </Label>
               <Input
                 id="contactPhone"
+                type="tel"
+                inputMode="numeric"
+                maxLength={11}
                 value={contactPhone}
-                onChange={(e) => setContactPhone(e.target.value)}
-                placeholder="e.g. 09123456789"
+                onChange={(e) =>
+                  setContactPhone(e.target.value.replace(/\D/g, "").slice(0, 11))
+                }
+                placeholder="09XXXXXXXXX (11 digits)"
               />
             </div>
             <div className="space-y-2">
@@ -869,7 +870,7 @@ export function Step1ActivityDetails({
             </PopoverContent>
           </Popover>
           <p className="text-xs text-gray-500 mt-1">
-            Requests must be submitted at least 5 days before the event (per General Guidelines Rule #2).
+            Requests must be submitted at least 5 days before the event.
           </p>
 
           {(isGuestUser || isFundraising) &&
@@ -1252,8 +1253,8 @@ export function Step1ActivityDetails({
                   activeConnectedOrg.department.toLowerCase() !== "office of student affairs"
                   ? activeConnectedOrg.department
                   : formatOrgCategoryLabel(activeConnectedOrg?.category) ||
-                    currentUser.department ||
-                    "Student Organization"
+                  currentUser.department ||
+                  "Student Organization"
                 : currentUser.department || "No department assigned"}
             </div>
           </div>
@@ -1411,9 +1412,8 @@ export function Step1ActivityDetails({
                                 key={dept}
                                 type="button"
                                 onClick={() => handleSelectDeptOrOrg(dept)}
-                                className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 text-left text-sm rounded-sm hover:bg-gray-100 ${
-                                  selected ? "bg-rose-50 text-[#C41E3A] font-medium" : "text-gray-800"
-                                }`}
+                                className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 text-left text-sm rounded-sm hover:bg-gray-100 ${selected ? "bg-rose-50 text-[#C41E3A] font-medium" : "text-gray-800"
+                                  }`}
                               >
                                 <span className="truncate">{dept}</span>
                                 {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
@@ -1435,9 +1435,8 @@ export function Step1ActivityDetails({
                                 key={`my-${org.name}`}
                                 type="button"
                                 onClick={() => handleSelectDeptOrOrg(org.name)}
-                                className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 text-left text-sm rounded-sm hover:bg-gray-100 ${
-                                  selected ? "bg-rose-50 text-[#C41E3A] font-medium" : "text-gray-800"
-                                }`}
+                                className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 text-left text-sm rounded-sm hover:bg-gray-100 ${selected ? "bg-rose-50 text-[#C41E3A] font-medium" : "text-gray-800"
+                                  }`}
                               >
                                 <span className="truncate">{org.name}</span>
                                 {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
@@ -1460,9 +1459,8 @@ export function Step1ActivityDetails({
                                 key={`uni-${org.name}`}
                                 type="button"
                                 onClick={() => handleSelectDeptOrOrg(org.name)}
-                                className={`w-full flex items-start justify-between gap-2 px-2 py-1.5 text-left text-sm rounded-sm hover:bg-gray-100 ${
-                                  selected ? "bg-rose-50 text-[#C41E3A] font-medium" : "text-gray-800"
-                                }`}
+                                className={`w-full flex items-start justify-between gap-2 px-2 py-1.5 text-left text-sm rounded-sm hover:bg-gray-100 ${selected ? "bg-rose-50 text-[#C41E3A] font-medium" : "text-gray-800"
+                                  }`}
                               >
                                 <div className="min-w-0">
                                   <div className="truncate">{org.name}</div>
@@ -1489,9 +1487,8 @@ export function Step1ActivityDetails({
                                 key={opt}
                                 type="button"
                                 onClick={() => handleSelectDeptOrOrg(opt)}
-                                className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 text-left text-sm rounded-sm hover:bg-gray-100 ${
-                                  selected ? "bg-rose-50 text-[#C41E3A] font-medium" : "text-gray-800"
-                                }`}
+                                className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 text-left text-sm rounded-sm hover:bg-gray-100 ${selected ? "bg-rose-50 text-[#C41E3A] font-medium" : "text-gray-800"
+                                  }`}
                               >
                                 <span>{opt}</span>
                                 {selected && <Check className="h-3.5 w-3.5 shrink-0" />}

@@ -6,6 +6,13 @@
 //
 // Registered from server/index.js via registerCollaborationRoutes(app, deps).
 
+import {
+  DEFAULT_PERSONNEL_SERVICES,
+  formatPersonnelRoleLabel,
+  isCoreProtectedPersonnelRole,
+  slugifyPersonnelRole,
+} from '../../lib/personnelServiceUtils.js';
+
 const FOLLOW_UP_COOLDOWN_HOURS = 12;
 
 function invoiceTotal(items) {
@@ -435,35 +442,165 @@ export function registerCollaborationRoutes(app, deps) {
   // ----------------------------------------------------------------
   // STAFF CAPACITY (GBMO) + ASSIGNED STAFF NAMES (unit heads)
   // ----------------------------------------------------------------
-  app.get('/api/staff-capacity', async (_req, res) => {
+  app.get('/api/staff-capacity', async (req, res) => {
     try {
-      res.json(await prisma.staffCapacity.findMany({ orderBy: { role: 'asc' } }));
+      const activeOnly = String(req.query?.activeOnly || '').toLowerCase() === 'true';
+      const rows = await prisma.staffCapacity.findMany({ orderBy: { role: 'asc' } });
+      res.json(activeOnly ? rows.filter((r) => !r.isArchived) : rows);
     } catch (error) {
       console.error('GET /api/staff-capacity error:', error);
       res.status(500).json({ error: 'Failed to load staff capacity' });
     }
   });
 
+  app.post('/api/staff-capacity', async (req, res) => {
+    try {
+      const { label, role: rawRole, available, note, userEmail } = req.body;
+      const actor = await getActor(userEmail);
+      if (!isGbmo(actor)) return res.status(403).json({ error: 'Only GBMO can add personnel services.' });
+
+      const cleanLabel = String(label || '').trim();
+      if (!cleanLabel) return res.status(400).json({ error: 'Service name is required.' });
+
+      const roleSlug = slugifyPersonnelRole(rawRole || cleanLabel);
+      if (!roleSlug) return res.status(400).json({ error: 'Service name must contain letters or numbers.' });
+
+      const builtInConflict = DEFAULT_PERSONNEL_SERVICES.find(
+        (d) => d.role === roleSlug || d.label.toLowerCase() === cleanLabel.toLowerCase()
+      );
+      if (builtInConflict) {
+        return res.status(409).json({
+          error: `"${builtInConflict.label}" already exists as a built-in personnel service.`,
+        });
+      }
+
+      const existing = await prisma.staffCapacity.findFirst({
+        where: {
+          OR: [{ role: roleSlug }, { label: cleanLabel }],
+        },
+      });
+      if (existing) {
+        if (existing.isArchived) {
+          const restored = await prisma.staffCapacity.update({
+            where: { id: existing.id },
+            data: {
+              label: cleanLabel,
+              available: Math.max(0, parseInt(available, 10) || 0),
+              note: note ? String(note).trim() : existing.note,
+              isArchived: false,
+              updatedBy: actor.name,
+            },
+          });
+          return res.status(200).json(restored);
+        }
+        return res.status(409).json({ error: `Personnel service "${cleanLabel}" already exists.` });
+      }
+
+      const created = await prisma.staffCapacity.create({
+        data: {
+          role: roleSlug,
+          label: cleanLabel,
+          available: Math.max(0, parseInt(available, 10) || 0),
+          note: note ? String(note).trim() : null,
+          isArchived: false,
+          updatedBy: actor.name,
+        },
+      });
+      res.status(201).json(created);
+    } catch (error) {
+      console.error('POST /api/staff-capacity error:', error);
+      res.status(500).json({ error: 'Failed to add personnel service' });
+    }
+  });
+
   app.put('/api/staff-capacity', async (req, res) => {
     try {
-      const { role, available, note, userEmail } = req.body;
+      const { role, label, available, note, isArchived, userEmail } = req.body;
       const actor = await getActor(userEmail);
       if (!isGbmo(actor)) return res.status(403).json({ error: 'Only GBMO can set staff capacity.' });
       if (!role) return res.status(400).json({ error: 'role required' });
+
+      const roleKey = String(role).trim().toLowerCase();
+      if (isArchived === true && isCoreProtectedPersonnelRole(roleKey)) {
+        return res.status(400).json({
+          error: 'Core system personnel services cannot be archived because they are linked to campus dispatch routing.',
+        });
+      }
+
       const data = {
         available: Math.max(0, parseInt(available, 10) || 0),
-        note: note ? String(note) : null,
+        note: note ? String(note).trim() : null,
         updatedBy: actor.name,
+        ...(label !== undefined && String(label).trim() ? { label: String(label).trim() } : {}),
+        ...(typeof isArchived === 'boolean' ? { isArchived: isCoreProtectedPersonnelRole(roleKey) ? false : isArchived } : {}),
       };
       const row = await prisma.staffCapacity.upsert({
-        where: { role: String(role) },
+        where: { role: roleKey },
         update: data,
-        create: { role: String(role), ...data },
+        create: {
+          role: roleKey,
+          label: formatPersonnelRoleLabel(roleKey, label),
+          ...data,
+        },
       });
       res.json(row);
     } catch (error) {
       console.error('PUT /api/staff-capacity error:', error);
       res.status(500).json({ error: 'Failed to save staff capacity' });
+    }
+  });
+
+  app.delete('/api/staff-capacity', async (req, res) => {
+    try {
+      const { role, mode, userEmail } = req.body;
+      const actor = await getActor(userEmail);
+      if (!isGbmo(actor)) return res.status(403).json({ error: 'Only GBMO can manage personnel services.' });
+      if (!role) return res.status(400).json({ error: 'role required' });
+
+      const roleKey = String(role).trim().toLowerCase();
+      if (isCoreProtectedPersonnelRole(roleKey)) {
+        return res.status(400).json({
+          error: 'Core system personnel services cannot be deleted or archived.',
+        });
+      }
+
+      const isBuiltIn = DEFAULT_PERSONNEL_SERVICES.some((d) => d.role === roleKey);
+      const usageCount = await prisma.reservationPersonnel.count({
+        where: { role: roleKey },
+      });
+
+      // Built-in non-core roles or custom roles already referenced by reservations are archived to preserve history
+      if (isBuiltIn || usageCount > 0 || mode === 'archive') {
+        const archived = await prisma.staffCapacity.upsert({
+          where: { role: roleKey },
+          update: { isArchived: true, updatedBy: actor.name },
+          create: {
+            role: roleKey,
+            label: formatPersonnelRoleLabel(roleKey),
+            available: 0,
+            isArchived: true,
+            updatedBy: actor.name,
+          },
+        });
+        return res.json({
+          action: 'archived',
+          row: archived,
+          message:
+            usageCount > 0
+              ? `Archived "${archived.label || roleKey}" (used in ${usageCount} reservation record(s); hidden from new requests).`
+              : `Archived "${archived.label || roleKey}" (hidden from new requests).`,
+        });
+      }
+
+      await prisma.staffCapacity.deleteMany({ where: { role: roleKey } });
+      return res.json({
+        action: 'deleted',
+        role: roleKey,
+        message: `Removed custom personnel service "${formatPersonnelRoleLabel(roleKey)}".`,
+      });
+    } catch (error) {
+      console.error('DELETE /api/staff-capacity error:', error);
+      res.status(500).json({ error: 'Failed to remove personnel service' });
     }
   });
 

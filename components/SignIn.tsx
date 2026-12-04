@@ -635,10 +635,19 @@ export function SignIn({
                   </div>
                   <div className="flex justify-between px-3 py-2 bg-blue-50 rounded-lg">
                     <span className="font-semibold text-blue-700">
-                      ICT Head
+                      ICT Head (Computer Labs)
                     </span>
                     <span>
                       ict.head@unc.edu.ph /{" "}
+                      <code className="text-rose-600 font-bold">staff123</code>
+                    </span>
+                  </div>
+                  <div className="flex justify-between px-3 py-2 bg-blue-50 rounded-lg">
+                    <span className="font-semibold text-blue-700">
+                      ICT Technical Services
+                    </span>
+                    <span>
+                      ict.tech@unc.edu.ph /{" "}
                       <code className="text-rose-600 font-bold">staff123</code>
                     </span>
                   </div>

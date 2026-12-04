@@ -27,6 +27,10 @@ import {
   resolveResourceRecord,
 } from "../../lib/resourceAvailabilityUtils";
 import {
+  getVenueAllocationInfo,
+  isCoveredByVenueInclusion,
+} from "../../lib/resourceAllocationUtils";
+import {
   getDiscontinuedResourceNotice,
   isDiscontinuedResource,
   isResourceCompatibleWithVenue,
@@ -92,26 +96,26 @@ export const FACILITY_BUNDLED_INFO: Record<string, FacilityBundle> = {
     items: [
       bi('Hanging Speakers', 16), bi('Integrated Sound System', undefined, 'soundSystem'), bi('LED Wall', undefined, 'ledWall'),
       bi('Mako Fans', 6, 'makoFan'), bi('Shotclocks', 2), bi('Scoreboards', 2), bi('Basketball Rings', 2),
-      bi('Flat Screen TV', 1), bi('Permanent Stage'), bi('Monobloc Chairs'),
+      bi('Flat Screen TV', 1), bi('Permanent Stage'),
     ],
   },
   'Covered Court A': {
     name: 'Covered Court A',
-    items: [bi('Basketball Rings', 2), bi('Bleacher Set', 1), bi('Stage', 1), bi('Scoreboard'), bi('Monobloc Chairs')],
+    items: [bi('Basketball Rings', 2), bi('Bleacher Set', 1), bi('Stage', 1), bi('Scoreboard')],
   },
   'Covered Court B': {
     name: 'Covered Court B',
-    items: [bi('Basketball Rings', 2), bi('Bleacher Set', 1), bi('Stage', 1), bi('Scoreboard'), bi('Monobloc Chairs')],
+    items: [bi('Basketball Rings', 2), bi('Bleacher Set', 1), bi('Stage', 1), bi('Scoreboard')],
   },
   'Combined Covered Court': {
     name: 'Combined Covered Court A & B',
-    items: [bi('Basketball Rings', 4), bi('Bleachers', 2), bi('Stage', 1), bi('Scoreboards', 2), bi('Monobloc Chairs', undefined, undefined, 'Up to 1,000 capacity')],
+    items: [bi('Basketball Rings', 4), bi('Bleachers', 2), bi('Stage', 1), bi('Scoreboards', 2)],
   },
   'Student Pavilion': {
     name: 'Student Pavilion',
     items: [
       bi('Aeratron Fans', 8, 'aeratron'), bi('Ceiling Fans', 4), bi('Flood Lights & Fluorescent Lights', 2),
-      bi('Mako Fan', 1, 'makoFan'), bi('Permanent Stage'), bi('Whiteboard'), bi('Monobloc Chairs'),
+      bi('Mako Fan', 1, 'makoFan'), bi('Permanent Stage'), bi('Whiteboard'),
     ],
   },
   'Chapel': {
@@ -124,7 +128,7 @@ export const FACILITY_BUNDLED_INFO: Record<string, FacilityBundle> = {
   'Social Hall': {
     name: 'Social Hall',
     items: [
-      bi('Built-in Stage'), bi('Monobloc Chairs', 150, undefined, 'Approximate count'),
+      bi('Built-in Stage'),
       bi('Air-conditioning Units', undefined, 'aircon'), bi('Dedicated Rostrum [RP]', undefined, 'rostrum'),
     ],
   },
@@ -265,7 +269,11 @@ function ResourceRow({
               className={`ml-2 text-xs font-medium px-1.5 py-0.5 rounded ${availableQty > 0 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
                 }`}
             >
-              {availableQty > 0 ? `${availableQty} available` : 'Not available'}
+              {availableQty > 0
+                ? `${availableQty} available`
+                : condition?.toLowerCase() === 'out_of_service'
+                  ? 'Out of Service'
+                  : 'Not available'}
             </span>
           )}
           {!isLocked && isGuest && rentalFee !== undefined && rentalFee > 0 && (
@@ -497,17 +505,53 @@ export function Step3ResourcesEquipment({
       isResourceCompatibleWithVenue(r.name, selectedFacility)
   );
 
-  const visiblePhysicalResources = physicalResources.filter((r) =>
-    isResourceCompatibleWithVenue(r.id, selectedFacility)
+  const hideBundledFromWarehouseLists = Boolean(onToggleVenueAmenity);
+  const activeVenueAmenityNames = venueAmenities.map((a) => a.name);
+  const nonInventoryUtilityIds = new Set(['internet']);
+  const existsInLiveInventory = (r: { id: string; label: string }) =>
+    catalogResources.length === 0 ||
+    nonInventoryUtilityIds.has(r.id) ||
+    Boolean(
+      resolveResourceRecord(r.id, catalogResources) ||
+      resolveResourceRecord(r.label, catalogResources)
+    );
+  const isHiddenByVenueInclusion = (r: { id: string; label: string }, catItem?: CatalogResourceItem | null) => {
+    if (!hideBundledFromWarehouseLists) return false;
+    const resolvedCat =
+      catItem ??
+      resolveResourceRecord(r.id, catalogResources) ??
+      resolveResourceRecord(r.label, catalogResources);
+    return isCoveredByVenueInclusion({
+      resourceId: r.id,
+      resourceLabel: resolvedCat?.name || r.label,
+      venueAmenityNames: activeVenueAmenityNames,
+      catalogItem: resolvedCat,
+      selectedFacility,
+    });
+  };
+  const visiblePhysicalResources = physicalResources.filter(
+    (r) =>
+      existsInLiveInventory(r) &&
+      isResourceCompatibleWithVenue(r.id, selectedFacility) &&
+      !isHiddenByVenueInclusion(r)
   );
-  const visibleQuantityResources = quantityResources.filter((r) =>
-    isResourceCompatibleWithVenue(r.id, selectedFacility)
+  const visibleQuantityResources = quantityResources.filter(
+    (r) =>
+      existsInLiveInventory(r) &&
+      isResourceCompatibleWithVenue(r.id, selectedFacility) &&
+      !isHiddenByVenueInclusion(r)
   );
-  const visibleIctResources = ictResources.filter((r) =>
-    isResourceCompatibleWithVenue(r.id, selectedFacility)
+  const visibleIctResources = ictResources.filter(
+    (r) =>
+      existsInLiveInventory(r) &&
+      isResourceCompatibleWithVenue(r.id, selectedFacility) &&
+      !isHiddenByVenueInclusion(r)
   );
-  const visibleIctQuantityResources = ictQuantityResources.filter((r) =>
-    isResourceCompatibleWithVenue(r.id, selectedFacility)
+  const visibleIctQuantityResources = ictQuantityResources.filter(
+    (r) =>
+      existsInLiveInventory(r) &&
+      isResourceCompatibleWithVenue(r.id, selectedFacility) &&
+      !isHiddenByVenueInclusion(r)
   );
   const hiddenByVenueLabels = selectedFacility
     ? [
@@ -525,39 +569,51 @@ export function Step3ResourcesEquipment({
   const floorLayoutMandatory = requiresFloorLayout(selectedResources, selectedICT);
 
   const getAvailability = (id: string, label: string, catalogItem?: CatalogResourceItem | null) => {
+    let baseAvail: number | undefined;
+
     if (availableQuantities) {
-      if (availableQuantities[id] !== undefined) return availableQuantities[id];
-      if (catalogItem && availableQuantities[`db:${catalogItem.id}`] !== undefined) {
-        return availableQuantities[`db:${catalogItem.id}`];
-      }
-      if (catalogItem && availableQuantities[catalogItem.name] !== undefined) {
-        return availableQuantities[catalogItem.name];
-      }
-      if (availableQuantities[label] !== undefined) return availableQuantities[label];
-
-      const mappedName = RESOURCE_ID_TO_DB_NAME[id];
-      if (mappedName && availableQuantities[mappedName] !== undefined) {
-        return availableQuantities[mappedName];
-      }
-      const aliasNorm =
-        FRONTEND_TO_DB_NAME_ALIASES[normalizeResourceKey(label)] ||
-        FRONTEND_TO_DB_NAME_ALIASES[normalizeResourceKey(id)];
-      if (aliasNorm) {
-        const matchedKey = Object.keys(availableQuantities).find(
-          (k) => normalizeResourceKey(k) === aliasNorm
-        );
-        if (matchedKey !== undefined) return availableQuantities[matchedKey];
+      if (availableQuantities[id] !== undefined) baseAvail = availableQuantities[id];
+      else if (catalogItem && availableQuantities[`db:${catalogItem.id}`] !== undefined) {
+        baseAvail = availableQuantities[`db:${catalogItem.id}`];
+      } else if (catalogItem && availableQuantities[catalogItem.name] !== undefined) {
+        baseAvail = availableQuantities[catalogItem.name];
+      } else if (availableQuantities[label] !== undefined) {
+        baseAvail = availableQuantities[label];
+      } else {
+        const mappedName = RESOURCE_ID_TO_DB_NAME[id];
+        if (mappedName && availableQuantities[mappedName] !== undefined) {
+          baseAvail = availableQuantities[mappedName];
+        } else {
+          const aliasNorm =
+            FRONTEND_TO_DB_NAME_ALIASES[normalizeResourceKey(label)] ||
+            FRONTEND_TO_DB_NAME_ALIASES[normalizeResourceKey(id)];
+          if (aliasNorm) {
+            const matchedKey = Object.keys(availableQuantities).find(
+              (k) => normalizeResourceKey(k) === aliasNorm
+            );
+            if (matchedKey !== undefined) baseAvail = availableQuantities[matchedKey];
+          }
+        }
       }
     }
 
-    if (catalogItem) {
-      if (catalogItem.availableQuantity !== undefined) return catalogItem.availableQuantity;
-      if (catalogItem.available !== undefined) return catalogItem.available;
-      if (catalogItem.usableQuantity !== undefined) return catalogItem.usableQuantity;
-      if (catalogItem.quantity !== undefined) return catalogItem.quantity;
+    if (baseAvail === undefined && catalogItem) {
+      if (catalogItem.availableQuantity !== undefined) baseAvail = catalogItem.availableQuantity;
+      else if (catalogItem.available !== undefined) baseAvail = catalogItem.available;
+      else if (catalogItem.usableQuantity !== undefined) baseAvail = catalogItem.usableQuantity;
+      else if (catalogItem.quantity !== undefined) baseAvail = catalogItem.quantity;
     }
 
-    return undefined;
+    // If the resource has per-location allocations and is strictly fixed to specific venues,
+    // cap availability to the selected venue's usable stock.
+    if (catalogItem?.locationAllocations && catalogItem.locationAllocations.length > 0 && selectedFacility) {
+      const allocInfo = getVenueAllocationInfo(catalogItem, selectedFacility);
+      if (allocInfo.isFixedOnly) {
+        return baseAvail !== undefined ? Math.min(baseAvail, allocInfo.venueUsable) : allocInfo.venueUsable;
+      }
+    }
+
+    return baseAvail;
   };
 
   const resolveFee = (id: string, label: string, catalogItem?: CatalogResourceItem | null) => {
@@ -583,7 +639,7 @@ export function Step3ResourcesEquipment({
         )}
       </div>
 
-      {/* Unified Permanent Venue Inclusions & Built-In Amenities */}
+      {/* Permanent Venue Features (static display synced from Facility Management) */}
       {selectedFacility && (venueAmenities.length > 0 || facilityBundled) && (() => {
         const unifiedItems = venueAmenities.length > 0
           ? venueAmenities.map((amenity) => {
@@ -608,103 +664,34 @@ export function Step3ResourcesEquipment({
           }));
 
         return (
-          <div className="bg-gradient-to-r from-rose-50/90 via-amber-50/50 to-white border border-rose-200/80 rounded-xl p-4 shadow-xs space-y-2.5">
+          <div className="bg-white border border-gray-200 rounded-xl p-4 space-y-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <h4 className="font-semibold text-sm text-[#C41E3A]">
-                Permanent Venue Inclusions ({facilityBundled?.name || selectedFacility})
+                Permanent Venue Features
               </h4>
-              <span className="text-[11px] font-medium bg-rose-100 text-[#C41E3A] px-2 py-0.5 rounded-full">
-                {onToggleVenueAmenity ? "Included • Sent to Assigned Staff" : "Pre-Installed & Bundled"}
-              </span>
             </div>
             <p className="text-xs text-gray-600">
-              {onToggleVenueAmenity
-                ? "These built-in items are permanently installed at this venue at no extra charge. Check the ones you need turned on, unlocked, or prepared by assigned staff. Unavailable items cannot be selected."
-                : "The following equipment is permanently installed at this venue and included in your reservation at no extra charge:"}
+              The following built-in features are permanently installed at this venue and included in your reservation at no extra charge. Use the checklists below to request or adjust equipment.
             </p>
 
-            {onToggleVenueAmenity ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                {unifiedItems.map((item, idx) => {
-                  const checked = Boolean(selectedVenueAmenities[item.name]);
-                  const checkboxId = `venue-amenity-${idx}`;
-                  const isExpanded = item.bundleIdx !== null && expandedBundleIdx === item.bundleIdx;
-                  return (
-                    <div
-                      key={`${item.name}-${idx}`}
-                      className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs transition-colors ${!item.available
-                        ? "bg-amber-50/70 border-amber-200 text-amber-800 opacity-80"
-                        : checked
-                          ? "bg-white border-[#C41E3A]/60 text-gray-900 shadow-2xs"
-                          : "bg-white/90 border-rose-200/70 text-gray-700 hover:bg-white"
-                        }`}
-                    >
-                      <label
-                        htmlFor={checkboxId}
-                        className={`flex items-center gap-2.5 flex-1 min-w-0 ${!item.available ? "cursor-not-allowed" : "cursor-pointer"
-                          }`}
-                      >
-                        <Checkbox
-                          id={checkboxId}
-                          checked={item.available && checked}
-                          disabled={!item.available}
-                          onCheckedChange={() => {
-                            if (item.available) {
-                              onToggleVenueAmenity(item.name);
-                            }
-                          }}
-                        />
-                        <span className={!item.available ? "line-through truncate" : "font-medium truncate"}>
-                          {item.name}
-                        </span>
-                      </label>
-                      {!item.available ? (
-                        <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300">
-                          Unavailable
-                        </span>
-                      ) : item.bundleIdx !== null ? (
-                        <button
-                          type="button"
-                          aria-expanded={isExpanded}
-                          onClick={() => handleBundleChipClick(item.bundleIdx!)}
-                          className={`shrink-0 text-[11px] leading-none font-medium px-2 py-1 rounded border transition-colors cursor-pointer ${isExpanded
-                            ? "bg-rose-100 border-[#C41E3A] text-[#C41E3A]"
-                            : "bg-rose-50/60 border-rose-200 text-gray-600 hover:bg-rose-100 hover:text-[#C41E3A]"
-                            }`}
-                        >
-                          {isExpanded ? "Hide" : "Info"}
-                        </button>
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="flex flex-wrap gap-1.5 pt-0.5">
-                {unifiedItems.map((item, idx) => {
-                  const expanded = item.bundleIdx !== null && expandedBundleIdx === item.bundleIdx;
-                  return (
-                    <button
-                      type="button"
-                      key={`${item.name}-${idx}`}
-                      aria-expanded={expanded}
-                      onClick={() => {
-                        if (item.bundleIdx !== null) handleBundleChipClick(item.bundleIdx);
-                      }}
-                      className={`inline-flex items-center text-xs px-2.5 py-1 border rounded-md font-medium shadow-2xs cursor-pointer transition-colors ${!item.available
-                        ? "bg-amber-50 border-amber-300 text-amber-900 line-through"
-                        : expanded
-                          ? "bg-rose-100 border-[#C41E3A] text-[#C41E3A]"
-                          : "bg-white border-rose-200/80 text-gray-800 hover:bg-rose-50"
-                        }`}
-                    >
-                      {item.name}
-                      {!item.available ? " (Unavailable)" : ""}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            <div className="flex flex-wrap gap-2 pt-0.5">
+              {unifiedItems.map((item, idx) => (
+                <span
+                  key={`${item.name}-${idx}`}
+                  className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 border rounded-md font-medium ${!item.available
+                    ? "bg-amber-50 border-amber-300 text-amber-800 line-through"
+                    : "bg-gray-50 border-gray-200 text-gray-700"
+                    }`}
+                >
+                  {item.name}
+                  {!item.available && (
+                    <span className="no-underline text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300">
+                      Unavailable
+                    </span>
+                  )}
+                </span>
+              ))}
+            </div>
 
             {facilityBundled && expandedBundleIdx !== null && facilityBundled.items[expandedBundleIdx] && (() => {
               const item = facilityBundled.items[expandedBundleIdx];
@@ -761,7 +748,6 @@ export function Step3ResourcesEquipment({
                   availableQty={getAvailability(r.id, displayLabel, catItem)}
                   rentalFee={resolveFee(r.id, displayLabel, catItem)}
                   isGuest={currentUserRole === "guest"}
-                  discontinuedNote={getDiscontinuedResourceNotice(r.id)}
                   location={catItem?.location}
                   notes={catItem?.notes}
                   condition={catItem?.condition}
@@ -776,7 +762,6 @@ export function Step3ResourcesEquipment({
             {visibleQuantityResources.map((r) => {
               const catItem = resolveResourceRecord(r.id, catalogResources) || resolveResourceRecord(r.label, catalogResources);
               const displayLabel = catItem?.name || r.label;
-              const discontinuedNote = getDiscontinuedResourceNotice(r.id) || (isDiscontinuedResource(catItem?.name) ? getDiscontinuedResourceNotice(catItem?.name) : null);
               return (
                 <ResourceRow
                   key={r.id}
@@ -792,7 +777,6 @@ export function Step3ResourcesEquipment({
                   availableQty={getAvailability(r.id, displayLabel, catItem)}
                   rentalFee={resolveFee(r.id, displayLabel, catItem)}
                   isGuest={currentUserRole === "guest"}
-                  discontinuedNote={discontinuedNote}
                   location={catItem?.location}
                   notes={catItem?.notes}
                   condition={catItem?.condition}
@@ -875,9 +859,6 @@ export function Step3ResourcesEquipment({
                 ICT RESOURCES
               </h4>
             </div>
-            <span className="text-[11px] font-medium bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded">
-              Min. 1-day advance notice to ICT Technical (Victor Sabroso / Noel Bañola)
-            </span>
           </div>
 
           <div className="border rounded-lg overflow-hidden">
@@ -1056,9 +1037,6 @@ export function Step3ResourcesEquipment({
               Layout of Tables and Chairs
               <span className="text-red-600 ml-1">*</span>
             </h3>
-            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 border border-red-200">
-              Mandatory
-            </span>
           </div>
           <p className="text-sm text-gray-600 mb-6">
             A proposed floor layout (upload a layout file or provide an arrangement description of rows, columns, tables, and stage) is mandatory for all requests.

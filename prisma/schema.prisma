@@ -161,7 +161,27 @@ model Resource {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  resourceRequests ResourceRequest[]
+  resourceRequests    ResourceRequest[]
+  locationAllocations ResourceLocationAllocation[]
+}
+
+model ResourceLocationAllocation {
+  id                   String   @id @default(uuid())
+  resourceId           String
+  resource             Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  location             String
+  allocationMode       String   @default("shared_pool") // 'fixed_venue' | 'shared_pool'
+  quantity             Int      @default(0)
+  goodQuantity         Int      @default(0)
+  fairQuantity         Int      @default(0)
+  underRepairQuantity  Int      @default(0)
+  damagedQuantity      Int      @default(0)
+  unrepairableQuantity Int      @default(0)
+  notes                String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@unique([resourceId, location])
 }
 
 // Per-reservation resource booking — tracks which resources are in use for which date range
@@ -256,9 +276,11 @@ model ReservationNote {
 // GBMO-maintained note on how many staff per unit are available (shown when requesters pick staff)
 model StaffCapacity {
   id          String   @id @default(uuid())
-  role        String   @unique // 'janitorial', 'security', 'electrician', ...
+  role        String   @unique // 'janitorial', 'security', 'electrician', or custom slug
+  label       String?  // Human-readable display name (e.g. 'First Aid / Nurse')
   available   Int      @default(0)
   note        String?
+  isArchived  Boolean  @default(false)
   updatedBy   String?
   updatedAt   DateTime @updatedAt
 }

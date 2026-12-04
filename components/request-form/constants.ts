@@ -122,6 +122,8 @@ export const specialServices = [
   { label: 'Van (to be approved by VPAAS)',          value: 'van_vpaas'         },
 ];
 
+import type { ResourceLocationAllocationInput } from '../../lib/resourceAllocationUtils';
+
 export interface CatalogResourceItem {
   id: string | number;
   name: string;
@@ -135,6 +137,7 @@ export interface CatalogResourceItem {
   condition?: string | null;
   location?: string | null;
   notes?: string | null;
+  locationAllocations?: ResourceLocationAllocationInput[];
 }
 
 // ── Classroom room numbers (Buildings × Rooms) ───────────────────────────────

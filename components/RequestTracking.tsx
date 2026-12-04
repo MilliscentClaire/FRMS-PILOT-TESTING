@@ -65,6 +65,8 @@ import { Button } from "./ui/button";
 import { toast } from "sonner";
 import type { User, FacilityRequest } from "../App";
 import { personnelServices } from "./request-form/constants";
+import { formatPersonnelRoleLabel } from "../lib/personnelServiceUtils";
+import { FACILITY_BUNDLED_INFO } from "./request-form/Step3ResourcesEquipment";
 
 const facilitiesList = [
   "Sports Palace",
@@ -1164,30 +1166,97 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
                     <p className="mt-1">{selectedRequest.purpose}</p>
                   </div>
 
-                  {selectedRequest.equipmentNeeded &&
-                    selectedRequest.equipmentNeeded.length > 0 && (
-                      <div>
-                        <span className="text-gray-600 text-sm">
-                          Equipment Needed:
-                        </span>
-                        <div className="flex flex-wrap gap-2 mt-2">
-                          {selectedRequest.equipmentNeeded.map((item: string, idx: number) => (
-                            <Badge key={idx} variant="outline">
-                              {item}
-                            </Badge>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+                  {(() => {
+                    const rawResources = (selectedRequest as any).resourceRequests;
+                    const equipmentList: string[] =
+                      Array.isArray(rawResources) && rawResources.length > 0
+                        ? rawResources.map((rr: any) => {
+                            const name = rr.resource?.name || rr.equipment?.name || rr.name || 'Resource';
+                            const qty = rr.quantityRequested ?? rr.quantity;
+                            return qty && Number(qty) > 1 ? `${name} × ${qty}` : name;
+                          })
+                        : Array.isArray(selectedRequest.equipmentNeeded)
+                          ? selectedRequest.equipmentNeeded
+                          : [];
 
-                  {selectedRequest.personnelNeeded &&
-                    selectedRequest.personnelNeeded.length > 0 && (
+                    const facilityName = selectedRequest.facility || '';
+                    const venueBundle = facilityName ? FACILITY_BUNDLED_INFO[facilityName] : undefined;
+                    const bundledItems = (venueBundle?.items || []).filter((item) => {
+                      if (!item.resourceId) return false;
+                      const lblLower = item.label.toLowerCase();
+                      return !equipmentList.some((eq) => eq.toLowerCase().includes(lblLower));
+                    });
+
+                    return (
+                      <>
+                        {bundledItems.length > 0 && (
+                          <div className="mb-4">
+                            <span className="text-gray-600 text-sm">
+                              Included Venue Bundle:
+                            </span>
+                            <div className="flex flex-wrap gap-2 mt-2">
+                              {bundledItems.map((item, idx) => (
+                                <Badge
+                                  key={`${item.resourceId || item.label}-${idx}`}
+                                  variant="outline"
+                                  className="bg-rose-50 text-[#C41E3A] border-rose-200"
+                                >
+                                  {item.label} (Bundle)
+                                </Badge>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {equipmentList.length > 0 && (
+                          <div>
+                            <span className="text-gray-600 text-sm">
+                              Resources Requested:
+                            </span>
+                            <div className="flex flex-wrap gap-2 mt-2">
+                              {equipmentList.map((item: string, idx: number) => (
+                                <Badge key={idx} variant="outline">
+                                  {item}
+                                </Badge>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+
+                  {(() => {
+                    const rawPersonnel = (selectedRequest as any).personnel;
+                    const personnelList: string[] =
+                      Array.isArray(rawPersonnel) && rawPersonnel.length > 0
+                        ? rawPersonnel.map((p: any) => {
+                            const roleKey = typeof p === 'string' ? p : p.role;
+                            const builtIn = personnelServices.find((s) => s.value === roleKey);
+                            const label = builtIn?.label || formatPersonnelRoleLabel(roleKey);
+                            if (typeof p === 'object' && p.minStaff) {
+                              const range =
+                                p.maxStaff && p.maxStaff !== p.minStaff
+                                  ? ` (${p.minStaff}–${p.maxStaff})`
+                                  : ` (${p.minStaff})`;
+                              return `${label}${range}`;
+                            }
+                            return label;
+                          })
+                        : Array.isArray(selectedRequest.personnelNeeded)
+                          ? selectedRequest.personnelNeeded.map((item: string) => {
+                              const builtIn = personnelServices.find((s) => s.value === item);
+                              return builtIn?.label || formatPersonnelRoleLabel(item);
+                            })
+                          : [];
+
+                    if (personnelList.length === 0) return null;
+                    return (
                       <div className="mt-4">
                         <span className="text-gray-600 text-sm">
-                          Personnel Needed:
+                          Personnel Services Requested:
                         </span>
                         <div className="flex flex-wrap gap-2 mt-2">
-                          {selectedRequest.personnelNeeded.map((item: string, idx: number) => (
+                          {personnelList.map((item: string, idx: number) => (
                             <Badge
                               key={idx}
                               variant="outline"
@@ -1198,7 +1267,8 @@ export function RequestTracking({ currentUser }: RequestTrackingProps) {
                           ))}
                         </div>
                       </div>
-                    )}
+                    );
+                  })()}
                 </div>
 
                 {/* Timeline */}

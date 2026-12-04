@@ -10,10 +10,28 @@ import { Switch } from './ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from './ui/dialog';
 import { 
-  Package, Plus, Edit2, Save, X, AlertTriangle, Trash2, Search, Share2, Lock, Users
+  Package, Plus, Edit2, Save, X, AlertTriangle, Trash2, Search, Share2, Lock, Users, Archive, RotateCcw
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { User } from '../App';
+import {
+  rollupResourceFromAllocations,
+  type AllocationMode,
+  type ResourceLocationAllocationInput,
+} from '../lib/resourceAllocationUtils';
+import {
+  DEFAULT_PERSONNEL_SERVICES,
+  mergePersonnelServices,
+  type MergedPersonnelService,
+  type StaffCapacityRow,
+} from '../lib/personnelServiceUtils';
+
+const STORAGE_LOCATIONS = [
+  'GBMO Warehouse',
+  'GBMO Office',
+  'AV Storage Room',
+  'ICT Office',
+];
 
 interface DBEquipment {
   id: string;
@@ -32,6 +50,7 @@ interface DBEquipment {
   managedBy?: string;
   isShareable?: boolean;
   minStockAlert?: number | null;
+  locationAllocations?: ResourceLocationAllocationInput[];
 }
 
 const STAFF_CAPACITY_ROLES = [
@@ -62,7 +81,6 @@ interface EquipmentManagementProps {
 
 const CATEGORIES = [
   { value: 'physical', label: 'Physical Resources' },
-  { value: 'quantity', label: 'Physical (Quantity-based)' },
   { value: 'ict', label: 'ICT Resources' },
 ];
 
@@ -101,10 +119,17 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
   const [searchQuery, setSearchQuery] = useState('');
   const [conditionFilter, setConditionFilter] = useState('all');
   const [locationFilter, setLocationFilter] = useState('all');
+  const [personnelServicesList, setPersonnelServicesList] = useState<MergedPersonnelService[]>(() =>
+    mergePersonnelServices([], { includeArchived: true })
+  );
   const [capacityDrafts, setCapacityDrafts] = useState<Record<string, { available: number; note: string }>>(() =>
-    Object.fromEntries(STAFF_CAPACITY_ROLES.map(r => [r.role, { available: 0, note: '' }]))
+    Object.fromEntries(DEFAULT_PERSONNEL_SERVICES.map(r => [r.role, { available: 0, note: '' }]))
   );
   const [savingCapacityRole, setSavingCapacityRole] = useState<string | null>(null);
+  const [isAddServiceOpen, setIsAddServiceOpen] = useState(false);
+  const [newServiceDraft, setNewServiceDraft] = useState({ label: '', available: 1, note: '' });
+  const [addingService, setAddingService] = useState(false);
+  const [showArchivedServices, setShowArchivedServices] = useState(false);
 
   // Traceability states
   const [traceItem, setTraceItem] = useState<any | null>(null);
@@ -186,55 +211,148 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
       const res = await fetchWithAuth('/api/staff-capacity');
       if (res.ok) {
         const data = await res.json();
-        const next: Record<string, { available: number; note: string }> = Object.fromEntries(
-          STAFF_CAPACITY_ROLES.map(r => [r.role, { available: 0, note: '' }])
+        const rows: StaffCapacityRow[] = Array.isArray(data)
+          ? data
+          : data && typeof data === 'object'
+            ? Object.entries(data as Record<string, any>).map(([role, val]) => ({
+                role,
+                label: val?.label,
+                available: Number(val?.available) || 0,
+                note: val?.note || '',
+                isArchived: Boolean(val?.isArchived),
+              }))
+            : [];
+        const merged = mergePersonnelServices(rows, { includeArchived: true });
+        setPersonnelServicesList(merged);
+        setCapacityDrafts(
+          Object.fromEntries(merged.map(s => [s.role, { available: s.available, note: s.note }]))
         );
-        if (Array.isArray(data)) {
-          for (const row of data) {
-            if (row?.role) {
-              next[row.role] = {
-                available: Number(row.available) || 0,
-                note: row.note || '',
-              };
-            }
-          }
-        } else if (data && typeof data === 'object') {
-          for (const [role, val] of Object.entries(data as Record<string, any>)) {
-            next[role] = {
-              available: Number(val?.available) || 0,
-              note: val?.note || '',
-            };
-          }
-        }
-        setCapacityDrafts(next);
       }
     } catch (e) {
       console.error(e);
     }
   };
 
-  const handleSaveStaffCapacity = async (role: string) => {
-    const draft = capacityDrafts[role] || { available: 0, note: '' };
-    setSavingCapacityRole(role);
+  const handleSaveStaffCapacity = async (service: MergedPersonnelService) => {
+    const draft = capacityDrafts[service.role] || { available: 0, note: '' };
+    setSavingCapacityRole(service.role);
     try {
       const res = await fetchWithAuth('/api/staff-capacity', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          role,
+          role: service.role,
+          label: service.label,
           available: Number(draft.available) || 0,
           note: draft.note || '',
           userEmail: currentUser.email,
         }),
       });
       if (res.ok) {
-        toast.success(`Updated ${role.replace(/_/g, ' ')} capacity`);
+        toast.success(`Updated ${service.label} capacity`);
+        fetchStaffCapacity();
       } else {
         const err = await res.json().catch(() => ({}));
         toast.error(err.error || 'Failed to save staff capacity');
       }
     } catch {
       toast.error('Network error saving staff capacity');
+    } finally {
+      setSavingCapacityRole(null);
+    }
+  };
+
+  const handleAddPersonnelService = async () => {
+    const cleanLabel = newServiceDraft.label.trim();
+    if (!cleanLabel) {
+      toast.error('Please enter a service name');
+      return;
+    }
+    setAddingService(true);
+    try {
+      const res = await fetchWithAuth('/api/staff-capacity', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          label: cleanLabel,
+          available: Math.max(0, Number(newServiceDraft.available) || 0),
+          note: newServiceDraft.note.trim(),
+          userEmail: currentUser.email,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast.success(`Added personnel service "${cleanLabel}"`);
+        setNewServiceDraft({ label: '', available: 1, note: '' });
+        setIsAddServiceOpen(false);
+        fetchStaffCapacity();
+      } else {
+        toast.error(data.error || 'Failed to add personnel service');
+      }
+    } catch {
+      toast.error('Network error adding personnel service');
+    } finally {
+      setAddingService(false);
+    }
+  };
+
+  const handleArchiveOrDeleteService = async (service: MergedPersonnelService) => {
+    if (service.isProtected) {
+      toast.error('Core system personnel services cannot be archived or deleted.');
+      return;
+    }
+    const actionWord = service.isCustom ? 'remove or archive' : 'archive';
+    if (!confirm(`Are you sure you want to ${actionWord} "${service.label}"? It will be hidden from new requests.`)) {
+      return;
+    }
+    setSavingCapacityRole(service.role);
+    try {
+      const res = await fetchWithAuth('/api/staff-capacity', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          role: service.role,
+          userEmail: currentUser.email,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast.success(data.message || `Updated "${service.label}"`);
+        fetchStaffCapacity();
+      } else {
+        toast.error(data.error || 'Failed to remove personnel service');
+      }
+    } catch {
+      toast.error('Network error');
+    } finally {
+      setSavingCapacityRole(null);
+    }
+  };
+
+  const handleRestoreService = async (service: MergedPersonnelService) => {
+    setSavingCapacityRole(service.role);
+    try {
+      const res = await fetchWithAuth('/api/staff-capacity', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          role: service.role,
+          label: service.label,
+          available: capacityDrafts[service.role]?.available ?? service.available,
+          note: capacityDrafts[service.role]?.note ?? service.note,
+          isArchived: false,
+          userEmail: currentUser.email,
+        }),
+      });
+      if (res.ok) {
+        toast.success(`Restored "${service.label}" to active personnel services`);
+        fetchStaffCapacity();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || 'Failed to restore personnel service');
+      }
+    } catch {
+      toast.error('Network error');
     } finally {
       setSavingCapacityRole(null);
     }
@@ -297,6 +415,57 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
 
   const handleSave = async (id: string) => {
     try {
+      const trimmedName = String(editValues.name || '').trim();
+      if (!trimmedName) {
+        toast.error('Resource name is required');
+        return;
+      }
+      const allocs = Array.isArray(editValues.locationAllocations)
+        ? editValues.locationAllocations
+        : [];
+
+      if (allocs.length > 0) {
+        const seen = new Set<string>();
+        for (let i = 0; i < allocs.length; i++) {
+          const loc = String(allocs[i].location || '').trim();
+          if (!loc) {
+            toast.error(`Please select a location for row #${i + 1}`);
+            return;
+          }
+          const key = loc.toLowerCase();
+          if (seen.has(key)) {
+            toast.error(`Duplicate location "${loc}" — combine counts into one row.`);
+            return;
+          }
+          seen.add(key);
+        }
+
+        const rollup = rollupResourceFromAllocations(allocs);
+        const res = await fetchWithAuth('/api/resources', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id,
+            name: trimmedName,
+            category: editValues.category === 'quantity' ? 'physical' : editValues.category,
+            quantity: rollup.quantity,
+            location: rollup.locationSummary,
+            notes: editValues.notes,
+            isShareable: Boolean(editValues.isShareable),
+            locationAllocations: allocs,
+          }),
+        });
+        if (res.ok) {
+          toast.success('Equipment & location stock updated');
+          setEditingId(null);
+          fetchEquipment();
+        } else {
+          const error = await res.json();
+          toast.error(error.error || 'Failed to update equipment');
+        }
+        return;
+      }
+
       const breakdown = (editValues as Partial<DBEquipment> & {
         breakdown?: Record<string, number>;
       }).breakdown;
@@ -315,7 +484,8 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id,
-          category: editValues.category,
+          name: trimmedName,
+          category: editValues.category === 'quantity' ? 'physical' : editValues.category,
           quantity,
           location: editValues.location,
           notes: editValues.notes,
@@ -325,6 +495,7 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
           underRepairQuantity: breakdown.needs_repair || 0,
           damagedQuantity: breakdown.damaged || 0,
           unrepairableQuantity: breakdown.missing || 0,
+          locationAllocations: [],
         }),
       });
       if (res.ok) {
@@ -553,14 +724,13 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                   <Label>Location</Label>
                   <Select value={newItem.location} onValueChange={v => setNewItem(p => ({...p, location: v}))}>
                     <SelectTrigger className="mt-1"><SelectValue placeholder="Select facility..." /></SelectTrigger>
-                    <SelectContent>
+                    <SelectContent position="popper" className="max-h-60 overflow-y-auto">
                       {facilities.map(f => (
                         <SelectItem key={f.id} value={f.name}>{f.name}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
-                <div><Label>Notes</Label><Input value={newItem.notes} onChange={e => setNewItem(p => ({...p, notes: e.target.value}))} placeholder="Optional notes" /></div>
                 <div className="flex items-center justify-between rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5">
                   <div>
                     <Label className="text-xs font-semibold text-gray-800">Shareable — Approver-Gated</Label>
@@ -597,70 +767,203 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
         </div>
       )}
 
-      {/* GBMO Staff Capacity Notes */}
-      {isGBMO && (
-        <Card className="border-zinc-200 shadow-sm">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2 text-gray-800">
-              <Users className="w-4 h-4 text-[#C41E3A]" />
-              Staff Capacity Notes
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Track available support personnel counts and shift notes across units.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {STAFF_CAPACITY_ROLES.map(({ role, label }) => {
-                const draft = capacityDrafts[role] || { available: 0, note: '' };
-                const isSaving = savingCapacityRole === role;
-                return (
-                  <div
-                    key={role}
-                    className="flex flex-wrap sm:flex-nowrap items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50/60 p-2.5"
-                  >
-                    <span className="text-xs font-semibold text-gray-700 w-32 flex-shrink-0 truncate">
-                      {label}
-                    </span>
-                    <Input
-                      type="number"
-                      min="0"
-                      value={draft.available}
-                      onChange={e =>
-                        setCapacityDrafts(prev => ({
-                          ...prev,
-                          [role]: { ...(prev[role] || { available: 0, note: '' }), available: parseInt(e.target.value) || 0 },
-                        }))
-                      }
-                      className="h-8 w-16 text-center text-xs bg-white flex-shrink-0"
-                      title="Available count"
-                    />
-                    <Input
-                      value={draft.note}
-                      onChange={e =>
-                        setCapacityDrafts(prev => ({
-                          ...prev,
-                          [role]: { ...(prev[role] || { available: 0, note: '' }), note: e.target.value },
-                        }))
-                      }
-                      placeholder="Shift / availability note..."
-                      className="h-8 text-xs bg-white flex-1 min-w-[120px]"
-                    />
+      {/* GBMO Staff Capacity Notes & Custom Personnel Services */}
+      {isGBMO && (() => {
+        const activeServices = personnelServicesList.filter(s => !s.isArchived);
+        const archivedServices = personnelServicesList.filter(s => s.isArchived);
+        const visibleServices = showArchivedServices ? personnelServicesList : activeServices;
+
+        return (
+          <Card className="border-zinc-200 shadow-sm">
+            <CardHeader className="pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-sm font-semibold flex items-center gap-2 text-gray-800">
+                    <Users className="w-4 h-4 text-[#C41E3A]" />
+                    Staff Capacity Notes &amp; Personnel Services
+                  </CardTitle>
+                  <CardDescription className="text-xs mt-0.5">
+                    Track available support personnel counts and shift notes across units. Core roles are protected; custom services sync automatically to the Request Form.
+                  </CardDescription>
+                </div>
+                <div className="flex items-center gap-2">
+                  {archivedServices.length > 0 && (
                     <Button
+                      type="button"
                       size="sm"
-                      disabled={isSaving}
-                      onClick={() => handleSaveStaffCapacity(role)}
-                      className="h-8 px-2.5 text-xs bg-[#C41E3A] hover:bg-[#A01830] text-white flex-shrink-0"
+                      variant="outline"
+                      onClick={() => setShowArchivedServices(v => !v)}
+                      className="h-8 text-xs"
                     >
-                      {isSaving ? '...' : 'Save'}
+                      {showArchivedServices ? 'Hide Archived' : `Show Archived (${archivedServices.length})`}
                     </Button>
-                  </div>
-                );
-              })}
-            </div>
-          </CardContent>
-        </Card>
-      )}
+                  )}
+                  <Dialog open={isAddServiceOpen} onOpenChange={setIsAddServiceOpen}>
+                    <DialogTrigger asChild>
+                      <Button size="sm" className="h-8 text-xs bg-[#C41E3A] hover:bg-[#A01830] text-white">
+                        <Plus className="w-3.5 h-3.5 mr-1" />
+                        Add Personnel Service
+                      </Button>
+                    </DialogTrigger>
+                    <DialogContent className="sm:max-w-md">
+                      <DialogHeader>
+                        <DialogTitle>Add Personnel Service</DialogTitle>
+                        <DialogDescription>
+                          Add a custom support personnel unit (e.g., Stage Crew, Aircon Technician, Traffic Marshall). It will automatically appear in Step 4 of the Request Form.
+                        </DialogDescription>
+                      </DialogHeader>
+                      <div className="space-y-3 py-2">
+                        <div>
+                          <Label className="text-xs">Service Name *</Label>
+                          <Input
+                            value={newServiceDraft.label}
+                            onChange={e => setNewServiceDraft(p => ({ ...p, label: e.target.value }))}
+                            placeholder="e.g., Stage Crew, First Aid / Nurse"
+                            className="mt-1"
+                          />
+                        </div>
+                        <div>
+                          <Label className="text-xs">Available Staff Count</Label>
+                          <Input
+                            type="number"
+                            min="0"
+                            value={newServiceDraft.available}
+                            onChange={e => setNewServiceDraft(p => ({ ...p, available: Math.max(0, parseInt(e.target.value) || 0) }))}
+                            className="mt-1"
+                          />
+                        </div>
+                        <div>
+                          <Label className="text-xs">Shift / Availability Note</Label>
+                          <Input
+                            value={newServiceDraft.note}
+                            onChange={e => setNewServiceDraft(p => ({ ...p, note: e.target.value }))}
+                            placeholder="Optional shift or coordination note"
+                            className="mt-1"
+                          />
+                        </div>
+                      </div>
+                      <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsAddServiceOpen(false)}>Cancel</Button>
+                        <Button
+                          onClick={handleAddPersonnelService}
+                          disabled={addingService}
+                          className="bg-[#C41E3A] hover:bg-[#A01830] text-white"
+                        >
+                          {addingService ? 'Adding...' : 'Add Service'}
+                        </Button>
+                      </DialogFooter>
+                    </DialogContent>
+                  </Dialog>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {visibleServices.map((service) => {
+                  const draft = capacityDrafts[service.role] || { available: service.available, note: service.note };
+                  const isSaving = savingCapacityRole === service.role;
+                  return (
+                    <div
+                      key={service.role}
+                      className={`flex flex-wrap sm:flex-nowrap items-center gap-2 rounded-lg border p-2.5 ${
+                        service.isArchived
+                          ? 'border-zinc-200 bg-zinc-100/70 opacity-75'
+                          : 'border-zinc-200 bg-zinc-50/60'
+                      }`}
+                    >
+                      <div className="w-36 flex-shrink-0 min-w-0">
+                        <span className="text-xs font-semibold text-gray-700 block truncate" title={service.label}>
+                          {service.label}
+                        </span>
+                        <div className="flex items-center gap-1 mt-0.5">
+                          {service.isProtected && (
+                            <Badge variant="outline" className="text-[9px] px-1 py-0 border-blue-200 bg-blue-50 text-blue-700">
+                              Core
+                            </Badge>
+                          )}
+                          {service.isCustom && !service.isArchived && (
+                            <Badge variant="outline" className="text-[9px] px-1 py-0 border-emerald-200 bg-emerald-50 text-emerald-700">
+                              Custom
+                            </Badge>
+                          )}
+                          {service.isArchived && (
+                            <Badge variant="outline" className="text-[9px] px-1 py-0 border-zinc-300 bg-zinc-200 text-zinc-700">
+                              Archived
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
+                      <Input
+                        type="number"
+                        min="0"
+                        disabled={service.isArchived}
+                        value={draft.available}
+                        onChange={e =>
+                          setCapacityDrafts(prev => ({
+                            ...prev,
+                            [service.role]: { ...(prev[service.role] || { available: 0, note: '' }), available: parseInt(e.target.value) || 0 },
+                          }))
+                        }
+                        className="h-8 w-16 text-center text-xs bg-white flex-shrink-0"
+                        title="Available count"
+                      />
+                      <Input
+                        disabled={service.isArchived}
+                        value={draft.note}
+                        onChange={e =>
+                          setCapacityDrafts(prev => ({
+                            ...prev,
+                            [service.role]: { ...(prev[service.role] || { available: 0, note: '' }), note: e.target.value },
+                          }))
+                        }
+                        placeholder="Shift / availability note..."
+                        className="h-8 text-xs bg-white flex-1 min-w-[110px]"
+                      />
+                      {service.isArchived ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={isSaving}
+                          onClick={() => handleRestoreService(service)}
+                          className="h-8 px-2 text-xs text-emerald-700 border-emerald-200 hover:bg-emerald-50 flex-shrink-0"
+                          title="Restore service"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5 mr-1" />
+                          Restore
+                        </Button>
+                      ) : (
+                        <>
+                          <Button
+                            size="sm"
+                            disabled={isSaving}
+                            onClick={() => handleSaveStaffCapacity(service)}
+                            className="h-8 px-2.5 text-xs bg-[#C41E3A] hover:bg-[#A01830] text-white flex-shrink-0"
+                          >
+                            {isSaving ? '...' : 'Save'}
+                          </Button>
+                          {!service.isProtected && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={isSaving}
+                              onClick={() => handleArchiveOrDeleteService(service)}
+                              className="h-8 w-8 p-0 text-gray-400 hover:text-red-600 hover:bg-red-50 flex-shrink-0"
+                              title={service.isCustom ? 'Remove or archive custom service' : 'Archive unused service'}
+                            >
+                              {service.isCustom ? <Trash2 className="w-3.5 h-3.5" /> : <Archive className="w-3.5 h-3.5" />}
+                            </Button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+        );
+      })()}
 
       {/* Filters Container */}
       <div className="bg-white p-4 rounded-xl border border-zinc-200 shadow-sm space-y-4">
@@ -816,55 +1119,243 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                   }));
                 };
 
+                const editAllocs: ResourceLocationAllocationInput[] = Array.isArray(editValues.locationAllocations)
+                  ? editValues.locationAllocations
+                  : [];
+                const usingAllocations = editAllocs.length > 0;
+                const allocRollup = usingAllocations ? rollupResourceFromAllocations(editAllocs) : null;
+                const allLocationOptions = Array.from(
+                  new Set([
+                    ...STORAGE_LOCATIONS,
+                    ...facilities.map((f: any) => f.name),
+                  ])
+                );
+
+                const addLocationAllocation = () => {
+                  const used = new Set(editAllocs.map(a => a.location.toLowerCase()));
+                  const nextLoc = allLocationOptions.find(loc => !used.has(loc.toLowerCase())) || '';
+                  if (!usingAllocations) {
+                    const initialRow: ResourceLocationAllocationInput = {
+                      location: editValues.location || nextLoc || 'GBMO Warehouse',
+                      allocationMode: 'shared_pool',
+                      goodQuantity: bd.good || 0,
+                      fairQuantity: bd.fair || 0,
+                      underRepairQuantity: bd.needs_repair || 0,
+                      damagedQuantity: bd.damaged || 0,
+                      unrepairableQuantity: bd.missing || 0,
+                    };
+                    setEditValues(p => ({ ...p, locationAllocations: [initialRow] }));
+                  } else {
+                    const newRow: ResourceLocationAllocationInput = {
+                      location: nextLoc,
+                      allocationMode: editAllocs[0]?.allocationMode || 'shared_pool',
+                      goodQuantity: 1,
+                      fairQuantity: 0,
+                      underRepairQuantity: 0,
+                      damagedQuantity: 0,
+                      unrepairableQuantity: 0,
+                    };
+                    setEditValues(p => ({ ...p, locationAllocations: [...editAllocs, newRow] }));
+                  }
+                };
+
+                const updateAllocRow = (index: number, patch: Partial<ResourceLocationAllocationInput>) => {
+                  setEditValues(p => {
+                    const next = [...(p.locationAllocations || [])];
+                    next[index] = { ...next[index], ...patch };
+                    return { ...p, locationAllocations: next };
+                  });
+                };
+
+                const removeAllocRow = (index: number) => {
+                  setEditValues(p => {
+                    const next = (p.locationAllocations || []).filter((_, i) => i !== index);
+                    return { ...p, locationAllocations: next };
+                  });
+                };
+
                 return (
                   <tr key={item.id} className="bg-rose-50">
                     <td colSpan={canEdit ? 6 : 5} className="p-4">
                       <div className="space-y-3">
-                        <p className="text-sm font-semibold text-[#C41E3A]">Editing: {item.name}</p>
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <p className="text-sm font-semibold text-[#C41E3A]">Editing: {item.name}</p>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={addLocationAllocation}
+                            className="h-7 text-xs bg-white border-rose-200 text-[#C41E3A] hover:bg-rose-100"
+                          >
+                            <Plus className="w-3.5 h-3.5 mr-1" />
+                            {usingAllocations ? 'Add Another Location' : 'Split Across Locations'}
+                          </Button>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+                          <div className="md:col-span-2">
+                            <Label className="text-xs">Resource Name</Label>
+                            <Input
+                              value={editValues.name ?? ''}
+                              onChange={e => setEditValues(p => ({ ...p, name: e.target.value }))}
+                              placeholder="Resource name"
+                              className="h-8 mt-1 bg-white"
+                            />
+                          </div>
                           <div><Label className="text-xs">Category</Label>
-                            <Select value={editValues.category || 'physical'} onValueChange={v => setEditValues(p => ({...p, category: v}))}>
-                              <SelectTrigger className="h-8 mt-1"><SelectValue /></SelectTrigger>
+                            <Select value={editValues.category === 'quantity' ? 'physical' : (editValues.category || 'physical')} onValueChange={v => setEditValues(p => ({...p, category: v}))}>
+                              <SelectTrigger className="h-8 mt-1 bg-white"><SelectValue /></SelectTrigger>
                               <SelectContent>{CATEGORIES.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}</SelectContent>
                             </Select>
                           </div>
-                          <div><Label className="text-xs">Total Qty</Label><Input type="number" min="0" value={editValues.quantity ?? 0} onChange={e => setEditValues(p => ({...p, quantity: parseInt(e.target.value)||0}))} className="h-8 mt-1" /></div>
-                          <div className="col-span-2">
-                            <Label className="text-xs">Location</Label>
-                            <Select value={editValues.location || ''} onValueChange={v => setEditValues(p => ({...p, location: v}))}>
-                              <SelectTrigger className="h-8 mt-1"><SelectValue placeholder="Select facility..." /></SelectTrigger>
-                              <SelectContent>
-                                {facilities.map(f => (
-                                  <SelectItem key={f.id} value={f.name}>{f.name}</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                          <div>
+                            <Label className="text-xs">Total Qty</Label>
+                            <Input
+                              type="number"
+                              min="0"
+                              disabled={usingAllocations}
+                              value={usingAllocations ? (allocRollup?.quantity ?? 0) : (editValues.quantity ?? 0)}
+                              onChange={e => setEditValues(p => ({...p, quantity: parseInt(e.target.value)||0}))}
+                              className="h-8 mt-1 bg-white"
+                            />
                           </div>
-                        </div>
-
-                        {/* Condition Breakdown */}
-                        <div className="bg-white rounded-lg border border-rose-100 p-3">
-                          <p className="text-xs font-semibold text-gray-700 mb-2">Condition Breakdown <span className="font-normal text-gray-400">(must sum to {totalQty})</span></p>
-                          <div className="grid grid-cols-5 gap-2">
-                            {(['good', 'fair', 'needs_repair', 'damaged', 'missing'] as const).map(key => (
-                              <div key={key}>
-                                <Label className="text-[10px] capitalize text-gray-500">{key.replace('_', ' ')}</Label>
-                                <Input
-                                  type="number" min="0" max={totalQty}
-                                  value={bd[key] || 0}
-                                  onChange={e => updateBd(key, parseInt(e.target.value) || 0)}
-                                  className="h-8 mt-1 text-center"
-                                />
-                              </div>
-                            ))}
-                          </div>
-                          <p className="text-[10px] text-green-700 mt-2 font-medium">
-                            ✓ Available for requests: {autoAvailable} units (Good + Fair only)
-                          </p>
-                          {(bd.good||0)+(bd.fair||0)+(bd.needs_repair||0)+(bd.damaged||0)+(bd.missing||0) !== totalQty && (
-                            <p className="text-[10px] text-red-500 mt-1">⚠ Breakdown total doesn't match Total Qty</p>
+                          {!usingAllocations ? (
+                            <div>
+                              <Label className="text-xs">Location</Label>
+                              <Select value={editValues.location || ''} onValueChange={v => setEditValues(p => ({...p, location: v}))}>
+                                <SelectTrigger className="h-8 mt-1 bg-white"><SelectValue placeholder="Select facility..." /></SelectTrigger>
+                                <SelectContent position="popper" className="max-h-60 overflow-y-auto">
+                                  {allLocationOptions.map(loc => (
+                                    <SelectItem key={loc} value={loc}>{loc}</SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                          ) : (
+                            <div className="flex flex-col justify-end">
+                              <span className="text-[11px] font-medium text-green-700 bg-green-50 border border-green-200 rounded px-2 py-1.5">
+                                ✓ {allocRollup?.available ?? 0} / {allocRollup?.quantity ?? 0} usable ({editAllocs.length} loc)
+                              </span>
+                            </div>
                           )}
                         </div>
+
+                        {usingAllocations ? (
+                          <div className="bg-white rounded-lg border border-rose-100 p-3 space-y-2.5">
+                            <div className="flex items-center justify-between">
+                              <p className="text-xs font-semibold text-gray-800">
+                                Per-Location Stock & Condition Breakdown
+                              </p>
+                              <p className="text-[11px] text-gray-500">
+                                Fixed to Venue = exclusive to that facility · Shared Pool = borrowable across facilities
+                              </p>
+                            </div>
+                            <div className="space-y-2">
+                              {editAllocs.map((alloc, idx) => {
+                                const rowTotal =
+                                  (alloc.goodQuantity || 0) +
+                                  (alloc.fairQuantity || 0) +
+                                  (alloc.underRepairQuantity || 0) +
+                                  (alloc.damagedQuantity || 0) +
+                                  (alloc.unrepairableQuantity || 0);
+                                const rowUsable = (alloc.goodQuantity || 0) + (alloc.fairQuantity || 0);
+                                return (
+                                  <div key={idx} className="rounded-md border border-zinc-200 bg-zinc-50/70 p-2.5 space-y-2">
+                                    <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end">
+                                      <div className="md:col-span-5">
+                                        <Label className="text-[10px] text-gray-600">Location</Label>
+                                        <Select
+                                          value={alloc.location}
+                                          onValueChange={v => updateAllocRow(idx, { location: v })}
+                                        >
+                                          <SelectTrigger className="h-8 mt-0.5 bg-white text-xs"><SelectValue placeholder="Select location..." /></SelectTrigger>
+                                          <SelectContent position="popper" className="max-h-60 overflow-y-auto">
+                                            {allLocationOptions.map(loc => (
+                                              <SelectItem key={loc} value={loc}>{loc}</SelectItem>
+                                            ))}
+                                          </SelectContent>
+                                        </Select>
+                                      </div>
+                                      <div className="md:col-span-4">
+                                        <Label className="text-[10px] text-gray-600">Allocation Mode</Label>
+                                        <Select
+                                          value={alloc.allocationMode}
+                                          onValueChange={v => updateAllocRow(idx, { allocationMode: v as AllocationMode })}
+                                        >
+                                          <SelectTrigger className="h-8 mt-0.5 bg-white text-xs"><SelectValue /></SelectTrigger>
+                                          <SelectContent>
+                                            <SelectItem value="fixed_venue">Fixed to Venue</SelectItem>
+                                            <SelectItem value="shared_pool">Shared Pool (Borrowable)</SelectItem>
+                                          </SelectContent>
+                                        </Select>
+                                      </div>
+                                      <div className="md:col-span-2 text-right">
+                                        <span className="text-[11px] font-semibold text-gray-700 block">Total: {rowTotal}</span>
+                                        <span className="text-[10px] text-green-700">{rowUsable} usable</span>
+                                      </div>
+                                      <div className="md:col-span-1 flex justify-end">
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="sm"
+                                          onClick={() => removeAllocRow(idx)}
+                                          className="h-8 w-8 p-0 text-red-500 hover:bg-red-50"
+                                          title="Remove location"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </Button>
+                                      </div>
+                                    </div>
+                                    <div className="grid grid-cols-5 gap-2">
+                                      {([
+                                        ['goodQuantity', 'Good'],
+                                        ['fairQuantity', 'Fair'],
+                                        ['underRepairQuantity', 'Needs Repair'],
+                                        ['damagedQuantity', 'Damaged'],
+                                        ['unrepairableQuantity', 'Missing'],
+                                      ] as const).map(([field, label]) => (
+                                        <div key={field}>
+                                          <Label className="text-[10px] text-gray-500">{label}</Label>
+                                          <Input
+                                            type="number"
+                                            min="0"
+                                            value={alloc[field] ?? 0}
+                                            onChange={e => updateAllocRow(idx, { [field]: Math.max(0, parseInt(e.target.value) || 0) })}
+                                            className="h-7 mt-0.5 text-center bg-white text-xs"
+                                          />
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ) : (
+                          /* Condition Breakdown (Single Location) */
+                          <div className="bg-white rounded-lg border border-rose-100 p-3">
+                            <p className="text-xs font-semibold text-gray-700 mb-2">Condition Breakdown <span className="font-normal text-gray-400">(must sum to {totalQty})</span></p>
+                            <div className="grid grid-cols-5 gap-2">
+                              {(['good', 'fair', 'needs_repair', 'damaged', 'missing'] as const).map(key => (
+                                <div key={key}>
+                                  <Label className="text-[10px] capitalize text-gray-500">{key.replace('_', ' ')}</Label>
+                                  <Input
+                                    type="number" min="0" max={totalQty}
+                                    value={bd[key] || 0}
+                                    onChange={e => updateBd(key, parseInt(e.target.value) || 0)}
+                                    className="h-8 mt-1 text-center"
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                            <p className="text-[10px] text-green-700 mt-2 font-medium">
+                              ✓ Available for requests: {autoAvailable} units (Good + Fair only)
+                            </p>
+                            {(bd.good||0)+(bd.fair||0)+(bd.needs_repair||0)+(bd.damaged||0)+(bd.missing||0) !== totalQty && (
+                              <p className="text-[10px] text-red-500 mt-1">⚠ Breakdown total doesn't match Total Qty</p>
+                            )}
+                          </div>
+                        )}
 
                         <div className="flex items-center justify-between rounded-lg border border-rose-100 bg-white px-3 py-2">
                           <div>
@@ -971,7 +1462,41 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                       );
                     })()}
                   </td>
-                  <td className="py-3 px-2 text-xs text-gray-500 hidden md:table-cell">{item.location || '—'}</td>
+                  <td className="py-3 px-2 text-xs text-gray-500 hidden md:table-cell">
+                    {Array.isArray(item.locationAllocations) && item.locationAllocations.length > 0 ? (
+                      <div className="flex flex-col gap-1">
+                        {item.locationAllocations.map((alloc, idx) => {
+                          const conditionParts: string[] = [];
+                          if (alloc.goodQuantity > 0) conditionParts.push(`${alloc.goodQuantity} Good`);
+                          if (alloc.fairQuantity > 0) conditionParts.push(`${alloc.fairQuantity} Fair`);
+                          if (alloc.underRepairQuantity > 0) conditionParts.push(`${alloc.underRepairQuantity} Needs Repair`);
+                          if (alloc.damagedQuantity > 0) conditionParts.push(`${alloc.damagedQuantity} Damaged`);
+                          if (alloc.unrepairableQuantity > 0) conditionParts.push(`${alloc.unrepairableQuantity} Missing`);
+                          const conditionText = conditionParts.length > 0 ? conditionParts.join(', ') : '0';
+                          return (
+                            <div key={alloc.id || idx} className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-medium text-gray-700">{alloc.location}</span>
+                              <span className="text-[11px] text-gray-500">
+                                ({conditionText})
+                              </span>
+                              <Badge
+                                variant="outline"
+                                className={`text-[9px] px-1 py-0 ${
+                                  alloc.allocationMode === 'fixed_venue'
+                                    ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                    : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                }`}
+                              >
+                                {alloc.allocationMode === 'fixed_venue' ? 'Fixed' : 'Pool'}
+                              </Badge>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      item.location || '—'
+                    )}
+                  </td>
                   {canEdit && (
                     <td className="py-3 pl-2 pr-4 text-right">
                       {!canEditItem(item) ? (
@@ -993,6 +1518,7 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                         <Button variant="ghost" size="sm" onClick={() => {
                           setEditingId(item.id);
                           setEditValues({
+                            name: item.name,
                             category: item.category,
                             quantity: item.quantity,
                             available: item.available,
@@ -1000,6 +1526,9 @@ export function EquipmentManagement({ currentUser, categoryFilter }: EquipmentMa
                             location: item.location || '',
                             notes: item.notes || '',
                             isShareable: Boolean(item.isShareable),
+                            locationAllocations: Array.isArray(item.locationAllocations)
+                              ? item.locationAllocations.map(a => ({ ...a }))
+                              : [],
                             breakdown: {
                               good: item.goodQuantity ?? item.available ?? item.quantity,
                               fair: item.fairQuantity ?? 0,

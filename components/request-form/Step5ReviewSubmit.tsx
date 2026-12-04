@@ -24,6 +24,8 @@ import {
 } from "./constants";
 import { resolveResourceRecord } from "../../lib/resourceAvailabilityUtils";
 import { formatActivityType, formatTime12Hour } from "../../lib/displayFormatters";
+import { formatPersonnelRoleLabel } from "../../lib/personnelServiceUtils";
+import { FACILITY_BUNDLED_INFO } from "./Step3ResourcesEquipment";
 
 interface Step5Props {
   isGuestUser: boolean;
@@ -406,16 +408,51 @@ export function Step5ReviewSubmit({
               </div>
             </div>
           )}
-          {Object.keys(selectedResources).filter((k) => selectedResources[k])
-            .length === 0 &&
-            Object.keys(selectedICT).filter((k) => selectedICT[k]).length ===
-              0 &&
-            Object.keys(selectedVenueAmenities).filter((k) => selectedVenueAmenities[k]).length ===
-              0 && (
-              <p className="text-gray-500 italic">
-                No resources, venue amenities, or ICT selected
-              </p>
-            )}
+          {(() => {
+            const venueName = getVenueDisplay();
+            const venueBundle = venueName ? FACILITY_BUNDLED_INFO[venueName] : undefined;
+            const bundledItems = (venueBundle?.items || []).filter((item) => {
+              if (!item.resourceId) return false;
+              return !selectedResources[item.resourceId] && !selectedICT[item.resourceId];
+            });
+            const hasExplicitResources =
+              Object.keys(selectedResources).filter((k) => selectedResources[k]).length > 0;
+            const hasExplicitICT =
+              Object.keys(selectedICT).filter((k) => selectedICT[k]).length > 0;
+            const hasVenueAmenities =
+              Object.keys(selectedVenueAmenities).filter((k) => selectedVenueAmenities[k]).length > 0;
+
+            return (
+              <>
+                {bundledItems.length > 0 && (
+                  <div>
+                    <p className="font-medium text-gray-700 mb-1">
+                      Included Venue Bundle:
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {bundledItems.map((item, idx) => (
+                        <Badge
+                          key={`${item.resourceId || item.label}-${idx}`}
+                          variant="secondary"
+                          className="bg-rose-100 text-[#C41E3A]"
+                        >
+                          {item.label} (Bundle)
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {!hasExplicitResources &&
+                  !hasExplicitICT &&
+                  !hasVenueAmenities &&
+                  bundledItems.length === 0 && (
+                    <p className="text-gray-500 italic">
+                      No resources, venue amenities, or ICT selected
+                    </p>
+                  )}
+              </>
+            );
+          })()}
         </div>
       </div>
 
@@ -430,10 +467,12 @@ export function Step5ReviewSubmit({
           {Object.keys(selectedPersonnel).filter((k) => selectedPersonnel[k])
             .length > 0 ? (
             <div className="flex flex-wrap gap-2">
-              {personnelServices
-                .filter((s) => selectedPersonnel[s.value])
-                .map((s) => {
-                  const counts = personnelCounts[s.value];
+              {Object.keys(selectedPersonnel)
+                .filter((role) => selectedPersonnel[role])
+                .map((role) => {
+                  const builtIn = personnelServices.find((s) => s.value === role);
+                  const label = builtIn?.label || formatPersonnelRoleLabel(role);
+                  const counts = personnelCounts[role];
                   const rangeLabel = counts
                     ? counts.min === counts.max
                       ? ` (${counts.min})`
@@ -441,11 +480,11 @@ export function Step5ReviewSubmit({
                     : "";
                   return (
                     <Badge
-                      key={s.value}
+                      key={role}
                       variant="secondary"
                       className="bg-purple-100 text-purple-800"
                     >
-                      {s.label}
+                      {label}
                       {rangeLabel}
                     </Badge>
                   );

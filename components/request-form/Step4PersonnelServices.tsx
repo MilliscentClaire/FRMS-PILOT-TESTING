@@ -3,14 +3,11 @@ import { fetchWithAuth } from "../../lib/apiClient";
 import { Label } from "../ui/label";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
-import { personnelServices } from "./constants";
-
-interface StaffCapacityEntry {
-  id?: string;
-  role: string;
-  available: number;
-  note?: string | null;
-}
+import { Badge } from "../ui/badge";
+import {
+  mergePersonnelServices,
+  type StaffCapacityRow,
+} from "../../lib/personnelServiceUtils";
 
 interface Step4Props {
   isGuestUser: boolean;
@@ -27,7 +24,7 @@ export function Step4PersonnelServices({
   personnelCounts = {},
   setPersonnelCounts,
 }: Step4Props) {
-  const [staffCapacity, setStaffCapacity] = useState<StaffCapacityEntry[]>([]);
+  const [staffCapacity, setStaffCapacity] = useState<StaffCapacityRow[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -46,12 +43,9 @@ export function Step4PersonnelServices({
     };
   }, []);
 
-  const getCapacityForService = (value: string, label: string) =>
-    staffCapacity.find(
-      (c) =>
-        c.role.toLowerCase() === value.toLowerCase() ||
-        c.role.toLowerCase() === label.toLowerCase()
-    );
+  const activeServices = mergePersonnelServices(staffCapacity, {
+    includeArchived: false,
+  });
 
   const updateCount = (role: string, field: "min" | "max", rawVal: string) => {
     if (!setPersonnelCounts) return;
@@ -84,49 +78,48 @@ export function Step4PersonnelServices({
       </div>
 
       <div className="grid grid-cols-1 2xl:grid-cols-2 gap-3">
-        {personnelServices.map((service) => {
-          const isChecked = selectedPersonnel[service.value] || false;
-          const cap = getCapacityForService(service.value, service.label);
-          const counts = personnelCounts[service.value] || { min: 1, max: 1 };
+        {activeServices.map((service) => {
+          const isChecked = selectedPersonnel[service.role] || false;
+          const counts = personnelCounts[service.role] || { min: 1, max: 1 };
+          const hasCapacityRow = staffCapacity.some(
+            (c) => c.role.toLowerCase() === service.role.toLowerCase()
+          );
 
           return (
             <div
-              key={service.value}
+              key={service.role}
               className="p-3 border rounded-lg hover:bg-gray-50 space-y-2.5"
             >
               <div className="flex items-start space-x-2.5">
                 <Checkbox
-                  id={`personnel-${service.value}`}
+                  id={`personnel-${service.role}`}
                   checked={isChecked}
-                  onCheckedChange={() => handlePersonnelToggle(service.value)}
+                  onCheckedChange={() => handlePersonnelToggle(service.role)}
                   className="mt-0.5 shrink-0"
                 />
                 <div className="flex-1 min-w-0">
-                  <Label
-                    htmlFor={`personnel-${service.value}`}
-                    className="cursor-pointer block"
-                  >
-                    {service.label}
-                  </Label>
-                  {cap && (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <Label
+                      htmlFor={`personnel-${service.role}`}
+                      className="cursor-pointer block"
+                    >
+                      {service.label}
+                    </Label>
+                    {service.isCustom && (
+                      <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-emerald-200 bg-emerald-50 text-emerald-700">
+                        Custom Service
+                      </Badge>
+                    )}
+                  </div>
+                  {(hasCapacityRow || service.available > 0 || service.note) && (
                     <p className="text-xs text-gray-500 mt-0.5">
-                      GBMO Available: <span className="font-medium text-gray-700">{cap.available}</span>
-                      {cap.note ? ` — ${cap.note}` : ""}
+                      GBMO Available: <span className="font-medium text-gray-700">{service.available}</span>
+                      {service.note ? ` — ${service.note}` : ""}
                     </p>
                   )}
-                  {service.value === "security" && (
-                    <p className="text-[11px] text-amber-700 mt-0.5">
-                      Check only if active traffic/crowd control is needed (ideal 1:500 ratio). Unchecked events still send Security an awareness copy.
-                    </p>
-                  )}
-                  {service.value === "janitorial" && (
+                  {service.role === "janitorial" && (
                     <p className="text-[11px] text-gray-500 mt-0.5">
                       Every venue has assigned area janitors (26 total); standby reassignments are managed internally via Notice of Activity.
-                    </p>
-                  )}
-                  {service.value === "generator_operator" && (
-                    <p className="text-[11px] text-blue-700 mt-0.5">
-                      Auto-included when requesting Standby Generator (Engr. Badiola signatory; field crew SMS alert enabled).
                     </p>
                   )}
                 </div>
@@ -136,33 +129,33 @@ export function Step4PersonnelServices({
                 <div className="pl-6 flex items-center gap-3 pt-1">
                   <div className="flex items-center gap-1.5">
                     <Label
-                      htmlFor={`personnel-min-${service.value}`}
+                      htmlFor={`personnel-min-${service.role}`}
                       className="text-xs text-gray-600"
                     >
                       Min
                     </Label>
                     <Input
-                      id={`personnel-min-${service.value}`}
+                      id={`personnel-min-${service.role}`}
                       type="number"
                       min={1}
                       value={counts.min}
-                      onChange={(e) => updateCount(service.value, "min", e.target.value)}
+                      onChange={(e) => updateCount(service.role, "min", e.target.value)}
                       className="h-8 w-20 text-xs"
                     />
                   </div>
                   <div className="flex items-center gap-1.5">
                     <Label
-                      htmlFor={`personnel-max-${service.value}`}
+                      htmlFor={`personnel-max-${service.role}`}
                       className="text-xs text-gray-600"
                     >
                       Max
                     </Label>
                     <Input
-                      id={`personnel-max-${service.value}`}
+                      id={`personnel-max-${service.role}`}
                       type="number"
                       min={counts.min}
                       value={counts.max}
-                      onChange={(e) => updateCount(service.value, "max", e.target.value)}
+                      onChange={(e) => updateCount(service.role, "max", e.target.value)}
                       className="h-8 w-20 text-xs"
                     />
                   </div>

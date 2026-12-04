@@ -250,12 +250,16 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
     currentUser.role === "staff" && currentUser.subtype === "safety_officer";
   const isMechanicalEngineer =
     currentUser.role === "staff" && currentUser.subtype === "mechanical_engineer";
-  const isIctHead =
-    ["ict_head", "ict_tech_head", "ict_supervisor"].includes(currentUser.subtype || "") ||
-    (currentUser.department || "").toLowerCase().includes("information and communications technology") ||
-    (currentUser.department || "").toLowerCase() === "ict" ||
+  const isIctTechServices =
+    (currentUser.role === "staff" &&
+      ["ict_tech_head", "ict_supervisor"].includes(currentUser.subtype || "")) ||
     (currentUser.department || "").toLowerCase().includes("ict services") ||
     (currentUser.department || "").toLowerCase().includes("ict tech");
+  const isIctHead =
+    !isIctTechServices &&
+    (currentUser.subtype === "ict_head" ||
+      (currentUser.department || "").toLowerCase().includes("information and communications technology") ||
+      (currentUser.department || "").toLowerCase() === "ict");
 
   // Helper context checks — strictly separated by role/subtype
   const getMyStage = (request: any, requirePending = false) => {
@@ -374,14 +378,21 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
           (s.roleType === "nstp-coordinator" || s.roleType === "resource-nstp" || s.stageName.toLowerCase().includes("nstp")),
       );
     }
-    // ICT Head / ICT Director
+    // ICT Technical Services (ICT Resource Approval)
+    if (isIctTechServices) {
+      return stages.find(
+        (s: any) =>
+          (requirePending ? s.status === "pending" : true) &&
+          (s.roleType === "resource-ict" ||
+            s.stageName.toLowerCase().includes("ict technical services")),
+      );
+    }
+    // ICT Head / ICT Director (Computer Lab Approval only — not general ICT resource requests)
     if (isIctHead) {
       return stages.find(
         (s: any) =>
           (requirePending ? s.status === "pending" : true) &&
-          (s.roleType === "ict-director" ||
-            s.roleType === "resource-ict" ||
-            s.stageName.toLowerCase().includes("ict")),
+          s.roleType === "ict-director",
       );
     }
     // Faculty / Dean / Department Head: must belong to the same department as the requester
@@ -568,6 +579,7 @@ export function FacultyApprovals({ currentUser }: FacultyApprovalsProps) {
       if (isVenueCoord) return "Venue Coordinator";
       if (isSafetyOfficer) return "Safety Officer";
       if (isMechanicalEngineer) return "Mechanical Engineer — Engr. Badiola";
+      if (isIctTechServices) return "ICT Technical Services — ICT Resource Approval";
       if (isIctHead) return "ICT Head — Information and Communications Technology Office";
       if (currentUser.subtype === "sac") return "Student Activities Coordinator";
       if (currentUser.subtype === "dean")
