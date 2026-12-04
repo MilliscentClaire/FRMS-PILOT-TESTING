@@ -155,8 +155,8 @@ describe('Batch 1 Pilot Blockers Regression Suite', () => {
           {
             id: 'st-ict',
             stageOrder: 1,
-            stageName: 'ICT Head (ICT Resource Approval)',
-            roleType: 'ict-director',
+            stageName: 'ICT Technical Services (ICT Resource Approval)',
+            roleType: 'resource-ict',
             status: 'pending',
           },
         ],

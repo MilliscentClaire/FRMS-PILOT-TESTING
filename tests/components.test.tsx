@@ -94,7 +94,7 @@ describe('UI Components', () => {
         setOtherICT={() => {}}
       />
     );
-    expect(screen.getByText('Permanent Venue Inclusions (Sports Palace)')).toBeInTheDocument();
+    expect(screen.getByText('Permanent Venue Features')).toBeInTheDocument();
     expect(screen.queryByText('🏛️')).not.toBeInTheDocument();
     expect(screen.getAllByText('BUNDLE').length).toBeGreaterThan(0);
     expect(container.querySelector('.lucide-lock')).toBeNull();
